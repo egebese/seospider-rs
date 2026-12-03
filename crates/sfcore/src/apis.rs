@@ -1,0 +1,385 @@
+//! External API connections: Ahrefs, Moz, Majestic, Google Search Console and GA4.
+//! Credentials come from the crawl configuration or the environment; the tools never
+//! accept a key over MCP.
+
+use crate::config::SpiderConfig;
+use crate::model::{ContentKind, Crawl};
+use std::time::Duration;
+
+pub struct Connection {
+    pub name: &'static str,
+    pub configured: bool,
+    pub env_keys: &'static [&'static str],
+}
+
+pub fn list_connections(cfg: &SpiderConfig) -> serde_json::Value {
+    let env = |keys: &[&str]| {
+        keys.iter()
+            .any(|k| std::env::var(k).map(|v| !v.is_empty()).unwrap_or(false))
+    };
+    serde_json::json!({
+        "otherApis": [
+            {"name": "ahrefs", "connected": cfg.ahrefs.enabled || !cfg.ahrefs.token.is_empty() || env(&["AHREFS_API_TOKEN"]), "credential": "API token"},
+            {"name": "moz", "connected": cfg.moz.enabled || !cfg.moz.token.is_empty() || env(&["MOZ_ACCESS_ID"]), "credential": "Access ID + secret"},
+            {"name": "majestic", "connected": cfg.majestic.enabled || !cfg.majestic.token.is_empty() || env(&["MAJESTIC_API_KEY"]), "credential": "API key"},
+            {"name": "pagespeed", "connected": crate::psi::enabled(cfg), "credential": "API key (optional)"},
+            {"name": "openai", "connected": cfg.openai.enabled || !cfg.openai.token.is_empty() || env(&["OPENAI_API_KEY"]), "credential": "API key"},
+            {"name": "gemini", "connected": cfg.gemini.enabled || !cfg.gemini.token.is_empty() || env(&["GEMINI_API_KEY"]), "credential": "API key"},
+            {"name": "anthropic", "connected": cfg.anthropic.enabled || !cfg.anthropic.token.is_empty() || env(&["ANTHROPIC_API_KEY"]), "credential": "API key"},
+            {"name": "ollama", "connected": cfg.ollama.enabled || env(&["OLLAMA_HOST"]), "credential": "Local endpoint"},
+        ],
+        "googleApis": [
+            {"name": "googleSearchConsole", "connected": cfg.google_search_console.enabled || !cfg.google_search_console.token.is_empty() || env(&["GSC_ACCESS_TOKEN"]), "credential": "OAuth access token"},
+            {"name": "googleAnalytics4", "connected": cfg.google_analytics_4.enabled || !cfg.google_analytics_4.token.is_empty() || env(&["GA4_ACCESS_TOKEN"]), "credential": "OAuth access token"},
+            {"name": "googleSheets", "connected": crate::sheets::configured(cfg), "credential": "OAuth access token"},
+            {"name": "googleDrive", "connected": crate::sheets::configured(cfg), "credential": "OAuth access token"},
+        ]
+    })
+}
+
+fn token(primary: &str, env_keys: &[&str]) -> String {
+    if !primary.is_empty() {
+        return primary.to_string();
+    }
+    for k in env_keys {
+        if let Ok(v) = std::env::var(k) {
+            if !v.is_empty() {
+                return v;
+            }
+        }
+    }
+    String::new()
+}
+
+fn http() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+pub struct Ahrefs {
+    client: reqwest::Client,
+    token: String,
+}
+
+impl Ahrefs {
+    pub fn new(cfg: &SpiderConfig) -> Result<Self, String> {
+        Ok(Self {
+            client: http()?,
+            token: token(&cfg.ahrefs.token, &["AHREFS_API_TOKEN"]),
+        })
+    }
+
+    pub async fn url_metrics(&self, url: &str) -> Result<serde_json::Value, String> {
+        if self.token.is_empty() {
+            return Err("Ahrefs is not connected".into());
+        }
+        let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let resp = self
+            .client
+            .get("https://api.ahrefs.com/v3/site-explorer/metrics")
+            .bearer_auth(&self.token)
+            .query(&[("target", url), ("mode", "exact"), ("date", date.as_str())])
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let value: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("Ahrefs {status}: {}", value));
+        }
+        Ok(value)
+    }
+}
+
+pub struct Moz {
+    client: reqwest::Client,
+    access_id: String,
+    secret: String,
+}
+
+impl Moz {
+    pub fn new(cfg: &SpiderConfig) -> Result<Self, String> {
+        Ok(Self {
+            client: http()?,
+            access_id: token(&cfg.moz.token, &["MOZ_ACCESS_ID"]),
+            secret: token(&cfg.moz.secret, &["MOZ_SECRET"]),
+        })
+    }
+
+    pub async fn url_metrics(&self, urls: &[String]) -> Result<serde_json::Value, String> {
+        if self.access_id.is_empty() || self.secret.is_empty() {
+            return Err("Moz is not connected".into());
+        }
+        let resp = self
+            .client
+            .post("https://lsapi.seomoz.com/v2/url_metrics")
+            .basic_auth(&self.access_id, Some(&self.secret))
+            .json(&serde_json::json!({"targets": urls}))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let value: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("Moz {status}: {}", value));
+        }
+        Ok(value)
+    }
+}
+
+pub struct Majestic {
+    client: reqwest::Client,
+    key: String,
+}
+
+impl Majestic {
+    pub fn new(cfg: &SpiderConfig) -> Result<Self, String> {
+        Ok(Self {
+            client: http()?,
+            key: token(&cfg.majestic.token, &["MAJESTIC_API_KEY"]),
+        })
+    }
+
+    pub async fn url_metrics(&self, url: &str) -> Result<serde_json::Value, String> {
+        if self.key.is_empty() {
+            return Err("Majestic is not connected".into());
+        }
+        let resp = self
+            .client
+            .get("https://api.majestic.com/api/json")
+            .query(&[
+                ("app_api_key", self.key.as_str()),
+                ("cmd", "GetIndexItemInfo"),
+                ("items", "1"),
+                ("item0", url),
+            ])
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let value: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("Majestic {status}: {}", value));
+        }
+        Ok(value)
+    }
+}
+
+pub struct SearchConsole {
+    client: reqwest::Client,
+    token: String,
+    site: String,
+}
+
+impl SearchConsole {
+    pub fn new(cfg: &SpiderConfig) -> Result<Self, String> {
+        Ok(Self {
+            client: http()?,
+            token: token(&cfg.google_search_console.token, &["GSC_ACCESS_TOKEN"]),
+            site: if cfg.google_search_console.website.is_empty() {
+                cfg.start_url().unwrap_or("").to_string()
+            } else {
+                cfg.google_search_console.website.clone()
+            },
+        })
+    }
+
+    pub async fn analytics(&self, rows: u32) -> Result<serde_json::Value, String> {
+        if self.token.is_empty() {
+            return Err("Search Console is not connected".into());
+        }
+        let end = chrono::Utc::now().date_naive();
+        let start = end - chrono::Duration::days(28);
+        let url = format!(
+            "https://searchconsole.googleapis.com/webmasters/v3/sites/{}/searchAnalytics/query",
+            urlencoding(&self.site)
+        );
+        let body = serde_json::json!({
+            "startDate": start.format("%Y-%m-%d").to_string(),
+            "endDate": end.format("%Y-%m-%d").to_string(),
+            "dimensions": ["page"],
+            "rowLimit": rows,
+        });
+        let resp = self
+            .client
+            .post(&url)
+            .bearer_auth(&self.token)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let value: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("Search Console {status}: {}", value));
+        }
+        Ok(value)
+    }
+}
+
+pub struct Analytics4 {
+    client: reqwest::Client,
+    token: String,
+    property: String,
+}
+
+impl Analytics4 {
+    pub fn new(cfg: &SpiderConfig) -> Result<Self, String> {
+        Ok(Self {
+            client: http()?,
+            token: token(&cfg.google_analytics_4.token, &["GA4_ACCESS_TOKEN"]),
+            property: cfg.google_analytics_4.property.clone(),
+        })
+    }
+
+    pub async fn report(&self, rows: u32) -> Result<serde_json::Value, String> {
+        if self.token.is_empty() {
+            return Err("Google Analytics 4 is not connected".into());
+        }
+        let property = if self.property.starts_with("properties/") {
+            self.property.clone()
+        } else {
+            format!("properties/{}", self.property)
+        };
+        let url = format!("https://analyticsdata.googleapis.com/v1beta/{property}:runReport");
+        let body = serde_json::json!({
+            "dateRanges": [{"startDate": "28daysAgo", "endDate": "today"}],
+            "dimensions": [{"name": "pagePath"}],
+            "metrics": [{"name": "screenPageViews"}, {"name": "bounceRate"}],
+            "limit": rows,
+        });
+        let resp = self
+            .client
+            .post(&url)
+            .bearer_auth(&self.token)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let value: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("GA4 {status}: {}", value));
+        }
+        Ok(value)
+    }
+}
+
+fn urlencoding(s: &str) -> String {
+    percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
+/// Attach Search Console / GA data to pages, when connected.
+pub async fn enrich_gsc(crawl: &mut Crawl, cfg: &SpiderConfig) -> Result<u32, String> {
+    let gsc = SearchConsole::new(cfg)?;
+    let value = gsc.analytics(25_000).await?;
+    let rows = value
+        .get("rows")
+        .and_then(|r| r.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut matched = 0;
+    for row in rows {
+        let page = row
+            .pointer("/keys/0")
+            .and_then(|k| k.as_str())
+            .unwrap_or("")
+            .to_string();
+        let clicks = row
+            .pointer("/clicks")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let impressions = row
+            .pointer("/impressions")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let ctr = row.pointer("/ctr").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let position = row
+            .pointer("/position")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        if let Some(page) = crawl.pages.iter_mut().find(|p| p.address == page) {
+            page.extraction
+                .insert("GSC Clicks".into(), format!("{clicks:.0}"));
+            page.extraction
+                .insert("GSC Impressions".into(), format!("{impressions:.0}"));
+            page.extraction
+                .insert("GSC CTR".into(), format!("{:.2}", ctr * 100.0));
+            page.extraction
+                .insert("GSC Position".into(), format!("{position:.1}"));
+            matched += 1;
+        }
+    }
+    Ok(matched)
+}
+
+pub async fn enrich_ga4(crawl: &mut Crawl, cfg: &SpiderConfig) -> Result<u32, String> {
+    let ga = Analytics4::new(cfg)?;
+    let value = ga.report(25_000).await?;
+    let rows = value
+        .get("rows")
+        .and_then(|r| r.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut matched = 0;
+    for row in rows {
+        let path = row
+            .pointer("/dimensionValues/0/value")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if path.is_empty() {
+            continue;
+        }
+        let views = row
+            .pointer("/metricValues/0/value")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let bounce = row
+            .pointer("/metricValues/1/value")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0);
+        if let Some(page) = crawl
+            .pages
+            .iter_mut()
+            .find(|p| p.kind == ContentKind::Html && p.address.ends_with(path))
+        {
+            page.extraction
+                .insert("GA Pageviews".into(), format!("{views:.0}"));
+            page.extraction
+                .insert("GA Bounce Rate".into(), format!("{:.2}", bounce * 100.0));
+            matched += 1;
+        }
+    }
+    Ok(matched)
+}
+
+/// One-line status for `sf api --list`.
+pub fn status_text(cfg: &SpiderConfig) -> String {
+    let v = list_connections(cfg);
+    let mut lines = Vec::new();
+    for group in ["otherApis", "googleApis"] {
+        if let Some(arr) = v.get(group).and_then(|g| g.as_array()) {
+            for item in arr {
+                let name = item.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                let connected = item
+                    .get("connected")
+                    .and_then(|c| c.as_bool())
+                    .unwrap_or(false);
+                lines.push(format!(
+                    "{:<22} {}",
+                    name,
+                    if connected {
+                        "connected"
+                    } else {
+                        "not connected"
+                    }
+                ));
+            }
+        }
+    }
+    lines.join("\n")
+}

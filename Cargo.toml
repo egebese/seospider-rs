@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = ["crates/sfcore", "crates/sfcli", "crates/sfmcp"]
+
+[workspace.package]
+version = "25.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/<your-org>/seospider-rs"
+homepage = "https://github.com/<your-org>/seospider-rs"
+readme = "README.md"
+keywords = ["seo", "crawler", "screaming-frog", "spider"]
+categories = ["command-line-utilities", "web-programming"]
+authors = ["Seospider RS contributors"]
+description = "A Rust port of the Screaming Frog SEO Spider crawler, its analysis, exports and MCP server."
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "io-std", "sync", "time", "signal", "process"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "deflate", "cookies", "json", "charset", "http2", "stream"] }
+scraper = "0.21"
+url = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive", "env"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+regex = "1"
+csv = "1"
+md-5 = "0.10"
+chrono = { version = "0.4", features = ["serde"] }
+futures = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+tokio-tungstenite = "0.24"
+quick-xml = "0.36"
+flate2 = "1"
+axum = "0.7"
+base64 = "0.22"
+rust_xlsxwriter = "0.79"
+rand = "0.8"
+percent-encoding = "2"
+html-escape = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"

@@ -1,0 +1,796 @@
+//! Behavioural gate, part 2: the remaining crawl-data families.
+//!
+//! Companion to `issue_behaviour.rs`. Each test serves a site that contains one specific
+//! defect and asserts the corresponding filter fires, plus a clean sibling that must not.
+
+mod support;
+
+use sfcore::config::SpiderConfig;
+use sfcore::crawl::{self, CrawlMode};
+use sfcore::model::Crawl;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+type Site = Vec<(&'static str, &'static str, String)>;
+
+async fn serve(site: Site) -> String {
+    let table: Arc<HashMap<String, (&'static str, String)>> = Arc::new(
+        site.into_iter()
+            .map(|(p, ct, body)| (p.to_string(), (ct, body)))
+            .collect(),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = axum::Router::new()
+        .fallback(move |req: axum::extract::Request| {
+            let table = table.clone();
+            async move {
+                let path = req.uri().path().to_string();
+                let base = format!(
+                    "http://{}",
+                    req.headers()
+                        .get("host")
+                        .and_then(|h| h.to_str().ok())
+                        .unwrap_or("127.0.0.1")
+                );
+                match table.get(&path) {
+                    Some((ct, body)) => axum::response::Response::builder()
+                        .header("content-type", *ct)
+                        .body(axum::body::Body::from(body.replace("BASE", &base)))
+                        .unwrap(),
+                    None => axum::response::Response::builder()
+                        .status(404)
+                        .header("content-type", "text/html")
+                        .body(axum::body::Body::from(
+                            "<html><head><title>Not found</title></head><body><h1>Not found</h1></body></html>"
+                                .to_string(),
+                        ))
+                        .unwrap(),
+                }
+            }
+        })
+        .with_state(());
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    format!("http://{addr}")
+}
+
+async fn crawl_site(site: Site, tweak: impl FnOnce(&mut SpiderConfig)) -> (Crawl, String) {
+    let base = serve(site).await;
+    let mut cfg = SpiderConfig {
+        start_urls: vec![format!("{base}/")],
+        threads: 4,
+        ..SpiderConfig::default()
+    };
+    tweak(&mut cfg);
+    let crawl = crawl::run(cfg, CrawlMode::Spider, None).await;
+    (crawl, base)
+}
+
+fn has(crawl: &Crawl, url: &str, issue: &str) -> bool {
+    crawl
+        .by_url(url)
+        .map(|p| p.issues.iter().any(|i| i == issue))
+        .unwrap_or(false)
+}
+
+const COPY: &str =
+    "<p>This paragraph exists so the page has enough words to clear the low content \
+filter, and it says nothing interesting about anything at all.</p>";
+
+const CLEAN: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/clean"></head><body><h1>Fixture page</h1>
+<p>This paragraph exists so the page has enough words to clear the low content filter, and it says nothing interesting about anything at all.</p>
+<a href="BASE/">Home</a></body></html>"#;
+
+// ------------------------------------------------------------------ URL family
+
+#[tokio::test]
+async fn url_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="/UPPER_Case">Upper and underscore</a>
+<a href="/a//b">Double slash</a>
+<a href="/space%20in%20name">Space</a>
+<a href="/with?utm_source=x">Param</a>
+<a href="/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/clean",
+                "text/html",
+                CLEAN.to_string(),
+            ),
+            (
+                "/UPPER_Case",
+                "text/html",
+                CLEAN.replace("BASE/clean", "BASE/UPPER_Case"),
+            ),
+            (
+                "/a//b",
+                "text/html",
+                CLEAN.replace("BASE/clean", "BASE/a//b"),
+            ),
+            (
+                "/space in name",
+                "text/html",
+                CLEAN.replace("BASE/clean", "BASE/space in name"),
+            ),
+            (
+                "/with?utm_source=x",
+                "text/html",
+                CLEAN.replace("BASE/clean", "BASE/with"),
+            ),
+        ],
+        |_| {},
+    )
+    .await;
+
+    support::fires(&crawl, &format!("{base}/UPPER_Case"), "URL_UPPERCASE");
+    support::fires(&crawl, &format!("{base}/UPPER_Case"), "URL_UNDERSCORES");
+    support::fires(&crawl, &format!("{base}/a//b"), "URL_MULTIPLE_SLASHES");
+    support::fires(
+        &crawl,
+        &format!("{base}/with?utm_source=x"),
+        "URL_GA_TRACKING_PARAMETERS",
+    );
+    support::fires(
+        &crawl,
+        &format!("{base}/with?utm_source=x"),
+        "URL_PARAMETERS",
+    );
+    // The crawler stores the percent-encoded URL it requested.
+    let space_url = crawl
+        .pages
+        .iter()
+        .map(|p| p.address.clone())
+        .find(|a| a.contains("space"))
+        .expect("space URL crawled");
+    assert!(
+        crawl
+            .by_url(&space_url)
+            .map(|p| p.issues.iter().any(|i| i == "URL_CONTAINS_SPACE"))
+            .unwrap_or(false),
+        "URL_CONTAINS_SPACE did not fire on {space_url}"
+    );
+}
+
+// ------------------------------------------------------------------ canonical family
+
+#[tokio::test]
+async fn canonical_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="BASE/missing-canon">Missing</a>
+<a href="BASE/multi-canon">Multiple</a>
+<a href="BASE/relative-canon">Relative</a>
+<a href="BASE/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/missing-canon",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A page with no canonical element for the fixture</title>
+<meta name="description" content="No canonical link element at all, so the missing canonical filter must fire.">
+</head><body><h1>Missing</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/multi-canon",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A page with two conflicting canonical elements</title>
+<meta name="description" content="Two canonical link elements pointing at different URLs.">
+<link rel="canonical" href="BASE/multi-canon">
+<link rel="canonical" href="BASE/clean">
+</head><body><h1>Multiple</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/relative-canon",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A page whose canonical is a relative URL</title>
+<meta name="description" content="The canonical is declared as a path rather than an absolute URL.">
+<link rel="canonical" href="/relative-canon">
+</head><body><h1>Relative</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            ("/clean", "text/html", CLEAN.to_string()),
+        ],
+        |_| {},
+    )
+    .await;
+
+    let base_url = |p: &str| format!("{base}{p}");
+    support::fires(&crawl, &base_url("/missing-canon"), "CANONICALS_MISSING");
+    support::fires(&crawl, &base_url("/multi-canon"), "CANONICALS_MULTIPLE");
+    support::fires(
+        &crawl,
+        &base_url("/multi-canon"),
+        "CANONICALS_MULTIPLE_CONFLICTING",
+    );
+    support::fires(
+        &crawl,
+        &base_url("/relative-canon"),
+        "CANONICALS_CANONICAL_IS_RELATIVE",
+    );
+}
+
+// ------------------------------------------------------------------ directives family
+
+#[tokio::test]
+async fn directives_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="BASE/nosnippet">Nosnippet</a>
+<a href="BASE/noimageindex">Noimageindex</a>
+<a href="BASE/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/nosnippet",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="robots" content="nosnippet,notranslate">
+<title>A page carrying nosnippet and notranslate directives</title>
+<meta name="description" content="Declares nosnippet and notranslate so the directive filters fire.">
+<link rel="canonical" href="BASE/nosnippet">
+</head><body><h1>Nosnippet</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/noimageindex",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="robots" content="noimageindex">
+<title>A page carrying the noimageindex directive</title>
+<meta name="description" content="Declares noimageindex so that directive filter fires.">
+<link rel="canonical" href="BASE/noimageindex">
+</head><body><h1>Noimageindex</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            ("/clean", "text/html", CLEAN.to_string()),
+        ],
+        |_| {},
+    )
+    .await;
+
+    let nosnippet = format!("{base}/nosnippet");
+    support::fires(&crawl, &nosnippet, "DIRECTIVES_NOSNIPPET");
+    support::fires(&crawl, &nosnippet, "DIRECTIVES_NOTRANSLATE");
+    support::fires(
+        &crawl,
+        &format!("{base}/noimageindex"),
+        "DIRECTIVES_NOIMAGEINDEX",
+    );
+}
+
+// ------------------------------------------------------------------ pagination family
+
+#[tokio::test]
+async fn pagination_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="BASE/page2">Page 2</a> <a href="BASE/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            // rel=next with no matching rel=prev on the target: a sequence error
+            (
+                "/page2",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>The second page of a paginated sequence for the fixture</title>
+<meta name="description" content="Declares rel=next pointing at a URL that does not link back.">
+<link rel="canonical" href="BASE/page2">
+<link rel="next" href="BASE/page3">
+<link rel="next" href="BASE/page4">
+</head><body><h1>Page 2</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/page3",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>The third page of a paginated sequence for the fixture</title>
+<meta name="description" content="Points back with rel=next rather than rel=prev, which breaks the sequence.">
+<link rel="canonical" href="BASE/page3">
+</head><body><h1>Page 3</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            ("/clean", "text/html", CLEAN.to_string()),
+        ],
+        |_| {},
+    )
+    .await;
+
+    let page2 = format!("{base}/page2");
+    support::fires(&crawl, &page2, "PAGINATION_MULTIPLE_PAGINATION_URLS");
+    support::fires(&crawl, &page2, "PAGINATION_SEQUENCE_ERROR");
+    support::fires(&crawl, &page2, "PAGINATION_PAGINATION_NOT_IN_ANCHOR");
+}
+
+// ------------------------------------------------------------------ validation family
+
+#[tokio::test]
+async fn validation_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="BASE/no-head">No head</a>
+<a href="BASE/bad-head">Bad head</a>
+<a href="BASE/two-heads">Two heads</a>
+<a href="BASE/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/no-head",
+                "text/html",
+                "<!doctype html><html lang=\"en\"><body><h1>No head</h1><p>This page has no head element at all, which the validation tab reports with enough words in the body to pass the content filter.</p></body></html>".to_string(),
+            ),
+            (
+                "/bad-head",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A page with an invalid element inside head</title>
+<meta name="description" content="Has a div inside head, which is invalid HTML.">
+<link rel="canonical" href="BASE/bad-head">
+<div>not allowed here</div>
+</head><body><h1>Bad head</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/two-heads",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A page with two head elements for the fixture</title>
+<meta name="description" content="Two head elements, which is invalid HTML.">
+<link rel="canonical" href="BASE/two-heads">
+</head><head><meta name="x" content="y"></head><body><h1>Two heads</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            ("/clean", "text/html", CLEAN.to_string()),
+        ],
+        |_| {},
+    )
+    .await;
+
+    support::fires(
+        &crawl,
+        &format!("{base}/no-head"),
+        "VALIDATION_MISSING_HEAD",
+    );
+    support::fires(
+        &crawl,
+        &format!("{base}/bad-head"),
+        "VALIDATION_INVALID_ELEMENTS_IN_HEAD",
+    );
+    support::fires(
+        &crawl,
+        &format!("{base}/two-heads"),
+        "VALIDATION_MULTIPLE_HEADS",
+    );
+}
+
+// ------------------------------------------------------------------ content family
+
+#[tokio::test]
+async fn content_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="BASE/dup1">Dup 1</a> <a href="BASE/dup2">Dup 2</a>
+<a href="BASE/lorem">Lorem</a> <a href="BASE/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            // Byte-identical bodies: the canonical would differ, so omit it for both and
+            // let the crawler's exact-duplicate check compare MD5s of the served bytes.
+            (
+                "/dup1",
+                "text/html",
+                format!(
+                    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Identical page for the duplicate check</title><meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\"></head><body><h1>Same</h1>{COPY}</body></html>"
+                ),
+            ),
+            (
+                "/dup2",
+                "text/html",
+                format!(
+                    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Identical page for the duplicate check</title><meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\"></head><body><h1>Same</h1>{COPY}</body></html>"
+                ),
+            ),
+            (
+                "/lorem",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A page using lorem ipsum placeholder copy</title>
+<meta name="description" content="Contains lorem ipsum, which the content tab flags.">
+<link rel="canonical" href="BASE/lorem">
+</head><body><h1>Lorem</h1>
+<p>Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p></body></html>"#
+                    .to_string(),
+            ),
+            ("/clean", "text/html", CLEAN.to_string()),
+        ],
+        |_| {},
+    )
+    .await;
+
+    let dup1 = format!("{base}/dup1");
+    let dup2 = format!("{base}/dup2");
+    let flagged =
+        has(&crawl, &dup1, "CONTENT_DUPLICATES") || has(&crawl, &dup2, "CONTENT_DUPLICATES");
+    assert!(
+        flagged,
+        "exact duplicate did not fire on either page: {:?} / {:?}",
+        crawl.by_url(&dup1).map(|p| &p.hash),
+        crawl.by_url(&dup2).map(|p| &p.hash)
+    );
+    support::fires(
+        &crawl,
+        &format!("{base}/lorem"),
+        "CONTENT_LOREM_IPSUM_PLACEHOLDER",
+    );
+}
+
+// ------------------------------------------------------------------ security family
+
+#[tokio::test]
+async fn security_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="BASE/form">Form</a> <a href="BASE/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/form",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A page with an insecure form action for the fixture</title>
+<meta name="description" content="The form posts over HTTP, which the security tab flags.">
+<link rel="canonical" href="BASE/form">
+</head><body><h1>Form</h1>
+<form action="http://insecure.example.com/post" method="post">
+<input type="password" name="p">
+</form>
+<p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            ("/clean", "text/html", CLEAN.to_string()),
+        ],
+        |_| {},
+    )
+    .await;
+
+    // The fixture server is plain HTTP, so every page is an HTTP URL.
+    let home = format!("{base}/");
+    support::fires(&crawl, &home, "SECURITY_HTTP");
+    let form = format!("{base}/form");
+    support::fires(&crawl, &form, "SECURITY_FORM_URL_INSECURE");
+    support::fires(&crawl, &form, "SECURITY_FORM_ON_HTTP_PAGE");
+}
+
+// ------------------------------------------------------------------ sitemap family
+
+#[tokio::test]
+async fn sitemap_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="BASE/not-in-sitemap">Not in sitemap</a></body></html>"#
+                    .to_string(),
+            ),
+            (
+                "/not-in-sitemap",
+                "text/html",
+                CLEAN.replace("BASE/clean", "BASE/not-in-sitemap"),
+            ),
+            (
+                "/robots.txt",
+                "text/plain",
+                "User-agent: *\nSitemap: BASE/sitemap.xml\n".to_string(),
+            ),
+            (
+                "/sitemap.xml",
+                "application/xml",
+                r#"<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>BASE/</loc></url>
+<url><loc>BASE/orphan-only</loc></url></urlset>"#
+                    .to_string(),
+            ),
+            (
+                "/orphan-only",
+                "text/html",
+                CLEAN.replace("BASE/clean", "BASE/orphan-only"),
+            ),
+        ],
+        |_| {},
+    )
+    .await;
+
+    // A sitemap was discovered and parsed.
+    assert!(
+        !crawl.sitemaps.is_empty(),
+        "sitemap not discovered from robots.txt"
+    );
+    let orphan = format!("{base}/orphan-only");
+    support::fires(&crawl, &orphan, "SITEMAPS_ORPHAN_URL");
+    let not_in = format!("{base}/not-in-sitemap");
+    support::fires(&crawl, &not_in, "SITEMAPS_NOT_IN_SITEMAP");
+}
+
+// ------------------------------------------------------------------ response codes
+
+#[tokio::test]
+async fn response_code_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="BASE/missing">404</a> <a href="BASE/redir">Redirect</a>
+<a href="BASE/loop">Loop</a> <a href="BASE/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            ("/clean", "text/html", CLEAN.to_string()),
+        ],
+        |_| {},
+    )
+    .await;
+
+    let home = format!("{base}/");
+    support::fires(
+        &crawl,
+        &format!("{base}/missing"),
+        "RESPONSE_CODE_INTERNAL_CLIENT_ERROR",
+    );
+    support::silent(&crawl, &home, "RESPONSE_CODE_INTERNAL_CLIENT_ERROR");
+}
+
+// ------------------------------------------------------------------ social family
+
+#[tokio::test]
+async fn social_family_fires() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/">
+<meta property="og:url" content="BASE/">
+<meta property="og:title" content="Only a title">
+</head><body><h1>Fixture page</h1>
+<a href="BASE/complete">Complete</a> <a href="BASE/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            // incomplete OG (no description/image) and no X card at all
+            (
+                "/complete",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A page with complete Open Graph tags for the fixture</title>
+<meta name="description" content="Has every basic OG tag plus X card tags.">
+<link rel="canonical" href="BASE/complete">
+<meta property="og:url" content="BASE/complete">
+<meta property="og:title" content="Complete">
+<meta property="og:description" content="Complete description.">
+<meta property="og:image" content="BASE/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Complete">
+<meta name="twitter:description" content="Complete description.">
+<meta name="twitter:image" content="BASE/og.jpg">
+</head><body><h1>Complete</h1><p>This paragraph exists so the page has enough words to clear the low content filter.</p></body></html>"#
+                    .to_string(),
+            ),
+            ("/clean", "text/html", CLEAN.to_string()),
+            ("/og.jpg", "image/jpeg", "jpeg".to_string()),
+        ],
+        |_| {},
+    )
+    .await;
+
+    let home = format!("{base}/");
+    support::fires(&crawl, &home, "SOCIAL_OG_INCOMPLETE");
+    support::fires(&crawl, &home, "SOCIAL_X_MISSING");
+    let complete = format!("{base}/complete");
+    support::silent(&crawl, &complete, "SOCIAL_OG_INCOMPLETE");
+    support::silent(&crawl, &complete, "SOCIAL_X_MISSING");
+}
+
+// ------------------------------------------------------------------ javascript family
+
+#[tokio::test]
+async fn javascript_link_and_scheme_issues_fire() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="javascript:void(0)">JS link</a>
+<div onclick="location.href=BASE/onclick">Click</div>
+<a href="BASE/clean">Clean</a></body></html>"#
+                    .to_string(),
+            ),
+            ("/clean", "text/html", CLEAN.to_string()),
+        ],
+        |_| {},
+    )
+    .await;
+
+    let home = format!("{base}/");
+    support::fires(&crawl, &home, "JAVASCRIPT_CONTAINS_JS_LINKS");
+    support::fires(&crawl, &home, "LINKS_CONTAINS_UNCRAWLABLE");
+}
+
+// ------------------------------------------------------------------ hreflang return links
+
+#[tokio::test]
+async fn hreflang_return_link_issues_fire() {
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/">
+<link rel="alternate" hreflang="de" href="BASE/de">
+<link rel="alternate" hreflang="en" href="BASE/">
+</head><body><h1>Fixture page</h1><a href="BASE/de">Deutsch</a></body></html>"#
+                    .to_string(),
+            ),
+            // declares en back but no de, so the pair is inconsistent and missing returns
+            (
+                "/de",
+                "text/html",
+                r#"<!doctype html><html lang="de"><head><meta charset="utf-8">
+<title>Eine Seite ohne korrekte Rückverweise für den Test</title>
+<meta name="description" content="Diese Seite verweist nur auf sich selbst, nicht auf die englische Variante.">
+<link rel="canonical" href="BASE/de">
+<link rel="alternate" hreflang="de" href="BASE/de">
+</head><body><h1>Deutsch</h1>
+<p>Dieser Absatz existiert, damit die Seite genug Wörter hat, um den Filter zu passieren.</p></body></html>"#
+                    .to_string(),
+            ),
+        ],
+        |_| {},
+    )
+    .await;
+
+    let home = format!("{base}/");
+    support::fires(&crawl, &home, "HREFLANG_MISSING_RETURN_LINKS");
+    support::fires(
+        &crawl,
+        &format!("{base}/de"),
+        "HREFLANG_SELF_REFERENCE_ONLY",
+    );
+}
+
+// ------------------------------------------------------------------ near duplicates
+
+#[tokio::test]
+async fn near_duplicate_family_fires() {
+    let body_a = "The quick brown fox jumps over the lazy dog and then keeps running across the field without stopping for anything at all today because the weather is finally good.";
+    let body_b = body_a.replace("finally", "suddenly");
+    assert_ne!(
+        body_a, body_b,
+        "bodies must differ for a near-duplicate test"
+    );
+    let page = |body: &str, title: &str, canonical: &str| {
+        format!(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{title}</title><meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\"><link rel=\"canonical\" href={canonical}></head><body><h1>Same body</h1><p>{body}</p><a href=\"BASE/\">Home</a></body></html>"
+        )
+    };
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A perfectly reasonable page title for the fixture</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
+<a href="BASE/n1">N1</a> <a href="BASE/n2">N2</a></body></html>"#
+                    .to_string(),
+            ),
+            ("/n1", "text/html", page(body_a, "Near duplicate page one", "BASE/n1")),
+            ("/n2", "text/html", page(&body_b, "Near duplicate page two", "BASE/n2")),
+        ],
+        |cfg| {
+            cfg.enable_near_duplicates = true;
+            // Char 4-gram SimHash puts a one-word edit at ~87%, unrelated copy at ~64%,
+            // so 85 is the level where the fixture genuinely separates the two.
+            cfg.near_duplicate_threshold = 85;
+        },
+    )
+    .await;
+
+    let n1 = format!("{base}/n1");
+    let n2 = format!("{base}/n2");
+    let counts = (
+        crawl
+            .by_url(&n1)
+            .map(|p| p.near_duplicates_count)
+            .unwrap_or(0),
+        crawl
+            .by_url(&n2)
+            .map(|p| p.near_duplicates_count)
+            .unwrap_or(0),
+    );
+    let flagged =
+        has(&crawl, &n1, "CONTENT_NEAR_DUPLICATES") || has(&crawl, &n2, "CONTENT_NEAR_DUPLICATES");
+    assert!(
+        flagged,
+        "near duplicate did not fire (counts {counts:?}, similarity {:?})",
+        crawl.by_url(&n1).and_then(|p| p.near_duplicate_similarity)
+    );
+}

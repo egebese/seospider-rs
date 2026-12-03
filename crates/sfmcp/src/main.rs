@@ -1,0 +1,1169 @@
+//! MCP server for the SEO Spider port.
+//!
+//! Tool names, arguments and semantics mirror the SEO Spider 25.2.0 inbuilt MCP server
+//! (`sf_*`), so an agent written against the original works here. Transports: stdio
+//! (newline-delimited JSON-RPC) and streamable HTTP (POST /mcp).
+
+use clap::Parser;
+use serde_json::{json, Value};
+use sfcore::{
+    brief, config::SpiderConfig, crawl, dashboard, exports, model::Crawl, psi, reports, spec, store,
+};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::sync::Mutex;
+
+#[derive(Parser, Debug)]
+#[command(name = "sf-mcp", version, about = "MCP server for the SEO Spider port")]
+struct Args {
+    #[arg(long, default_value = "stdio")]
+    transport: String,
+    #[arg(long, default_value = "11435")]
+    port: u16,
+    #[arg(long)]
+    allowed_directory: Option<PathBuf>,
+}
+
+#[derive(Default)]
+struct State {
+    cfg: SpiderConfig,
+    crawl: Option<Crawl>,
+    mode: String,
+    progress: ProgressState,
+    task: TaskState,
+}
+
+#[derive(Default, Clone)]
+struct ProgressState {
+    running: bool,
+    paused: bool,
+    cancelled: bool,
+    done: u32,
+    queued: u32,
+    current: String,
+    phase: String,
+    issues: u32,
+}
+
+#[derive(Default, Clone)]
+struct TaskState {
+    id: String,
+    kind: String,
+    status: String,
+    result: Option<Value>,
+    error: Option<String>,
+    started: String,
+}
+
+struct Server {
+    state: Arc<Mutex<State>>,
+    allowed_dir: PathBuf,
+}
+
+type RpcResult = Result<Value, String>;
+
+impl Server {
+    fn new(allowed_dir: PathBuf) -> Self {
+        let _ = std::fs::create_dir_all(&allowed_dir);
+        Server {
+            state: Arc::new(Mutex::new(State {
+                cfg: SpiderConfig::default(),
+                mode: "SPIDER".into(),
+                ..Default::default()
+            })),
+            allowed_dir,
+        }
+    }
+
+    fn resolve_path(&self, path: &str) -> Result<PathBuf, String> {
+        let p = PathBuf::from(path);
+        let absolute = if p.is_absolute() {
+            p
+        } else {
+            self.allowed_dir.join(p)
+        };
+        let canonical_dir = self
+            .allowed_dir
+            .canonicalize()
+            .unwrap_or_else(|_| self.allowed_dir.clone());
+        let canonical = absolute.canonicalize().unwrap_or_else(|_| absolute.clone());
+        if !canonical.starts_with(&canonical_dir) && canonical != canonical_dir {
+            return Err(format!(
+                "path '{}' is outside the allowed directory {}",
+                canonical.display(),
+                canonical_dir.display()
+            ));
+        }
+        Ok(canonical)
+    }
+
+    async fn call(&self, name: &str, args: &Value) -> RpcResult {
+        let arg = |k: &str| {
+            args.get(k).and_then(|v| {
+                v.as_str()
+                    .map(|s| s.to_string())
+                    .or_else(|| v.as_i64().map(|n| n.to_string()))
+            })
+        };
+        let arg_i64 = |k: &str| {
+            args.get(k).and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+            })
+        };
+        match name {
+            // ---------------- crawl lifecycle ----------------
+            "sf_list_crawls" => {
+                let limit = arg_i64("limit").unwrap_or(10).max(1) as u32;
+                let store = store::Store::open_default()?;
+                let crawls = store.list_crawls(limit)?;
+                if crawls.is_empty() {
+                    return Err("No crawls are available on the SEO Spider".into());
+                }
+                Ok(json!(crawls
+                    .iter()
+                    .map(|c| c.to_json())
+                    .collect::<Vec<_>>()))
+            }
+            "sf_load_crawl" => {
+                let arg = arg("database_id")
+                    .or_else(|| arg("crawl_id"))
+                    .or_else(|| arg("path"))
+                    .ok_or_else(|| "sf_load_crawl needs database_id or path".to_string())?;
+                let crawl = store::resolve_crawl(&arg)?;
+                let summary = crawl_summary(&crawl);
+                let mut state = self.state.lock().await;
+                state.crawls_len_update(&crawl);
+                state.crawl = Some(crawl);
+                Ok(json!({"loaded": true, "summary": summary}))
+            }
+            "sf_export_crawl" => {
+                let output = arg("output_path").ok_or("output_path is required")?;
+                let path = self.resolve_path(&output)?;
+                let mode = arg("mode").unwrap_or_else(|| "csv".into());
+                let format = exports::OutFormat::parse(&mode)
+                    .ok_or_else(|| format!("unknown export mode '{mode}'"))?;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let cfg = state.cfg.clone();
+                let tab = arg("tab").unwrap_or_else(|| "Internal".into());
+                let filter = arg("filter").unwrap_or_else(|| "All".into());
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                let out_dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                let written = exports::export_tab(crawl, &cfg, &tab, &filter, format, &out_dir)?;
+                Ok(
+                    json!({"exported": written.display().to_string(), "tab": tab, "filter": filter, "format": mode}),
+                )
+            }
+            "sf_set_crawl_mode" => {
+                let mode = arg("mode")
+                    .unwrap_or_else(|| "SPIDER".into())
+                    .to_uppercase();
+                if !matches!(mode.as_str(), "SPIDER" | "LIST" | "SITEMAP") {
+                    return Err(format!("mode must be SPIDER, LIST or SITEMAP (got {mode})"));
+                }
+                let mut state = self.state.lock().await;
+                state.mode = mode.clone();
+                Ok(
+                    json!({"crawlMode": mode, "keptPerMode": ["startUrls", "listModeFile", "listModeUrls", "sitemapUrls"]}),
+                )
+            }
+            "sf_crawl" => {
+                let url = arg("url")
+                    .or_else(|| arg("crawl_url"))
+                    .ok_or("url is required")?;
+                let mut state = self.state.lock().await;
+                if state.mode != "SPIDER" {
+                    return Err(format!(
+                        "sf_crawl is refused in {} mode: call sf_set_crawl_mode SPIDER first",
+                        state.mode
+                    ));
+                }
+                if let Some(cfg_json) = args.get("config") {
+                    state.cfg.merge_json(cfg_json)?;
+                }
+                let mut cfg = state.cfg.clone();
+                cfg.start_urls = vec![url.clone()];
+                state.progress = ProgressState {
+                    running: true,
+                    phase: "Starting".into(),
+                    ..Default::default()
+                };
+                state.task = TaskState {
+                    id: format!("crawl-{}", chrono::Utc::now().timestamp_millis()),
+                    kind: "crawl".into(),
+                    status: "running".into(),
+                    started: chrono::Local::now().to_rfc3339(),
+                    ..Default::default()
+                };
+                drop(state);
+                let handle = tokio::spawn(run_crawl_task(cfg.clone(), crawl::CrawlMode::Spider));
+                let server_state = self_progress_handle(&self.state);
+                tokio::spawn(monitor(handle, server_state));
+                Ok(
+                    json!({"started": true, "url": url, "crawlMode": "SPIDER", "note": "poll sf_crawl_progress"}),
+                )
+            }
+            "sf_crawl_from_list" => {
+                let urls: Vec<String> = args
+                    .get("list_mode_urls")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let file = arg("list_mode_file");
+                if urls.is_empty() && file.is_none() {
+                    return Err("provide list_mode_urls or list_mode_file".into());
+                }
+                let mut state = self.state.lock().await;
+                let mut cfg = state.cfg.clone();
+                cfg.list_mode_urls = urls.clone();
+                cfg.list_mode_file = file.clone().unwrap_or_default();
+                if let Some(s) = urls.first() {
+                    cfg.start_urls = vec![s.clone()];
+                } else if let Some(f) = file.as_ref() {
+                    cfg.start_urls = vec![format!("file://{f}")];
+                }
+                state.progress = ProgressState {
+                    running: true,
+                    phase: "Starting".into(),
+                    ..Default::default()
+                };
+                state.task = TaskState {
+                    id: format!("list-{}", chrono::Utc::now().timestamp_millis()),
+                    kind: "crawl_from_list".into(),
+                    status: "running".into(),
+                    started: chrono::Local::now().to_rfc3339(),
+                    ..Default::default()
+                };
+                drop(state);
+                let handle = tokio::spawn(run_crawl_task(cfg, crawl::CrawlMode::List));
+                let server_state = self_progress_handle(&self.state);
+                tokio::spawn(monitor(handle, server_state));
+                Ok(json!({"started": true, "urls": urls.len(), "crawlMode": "LIST"}))
+            }
+            "sf_pause_crawl" => {
+                let mut state = self.state.lock().await;
+                state.progress.paused = true;
+                Ok(json!({"paused": true}))
+            }
+            "sf_resume_crawl" => {
+                let mut state = self.state.lock().await;
+                state.progress.paused = false;
+                Ok(json!({"resumed": true, "running": state.progress.running}))
+            }
+            "sf_crawl_progress" => {
+                let state = self.state.lock().await;
+                let p = &state.progress;
+                let issues = state
+                    .crawl
+                    .as_ref()
+                    .map(|c| c.issue_counts().values().sum::<u32>())
+                    .unwrap_or(0);
+                Ok(json!({
+                    "crawlRunning": p.running,
+                    "paused": p.paused,
+                    "done": p.done,
+                    "queued": p.queued,
+                    "current": p.current,
+                    "phase": p.phase,
+                    "issues": issues,
+                    "crawledUrls": state.crawl.as_ref().map(|c| c.pages.len()).unwrap_or(0),
+                }))
+            }
+            "sf_clear_crawl" => {
+                let mut state = self.state.lock().await;
+                state.crawl = None;
+                Ok(json!({"cleared": true}))
+            }
+            "sf_task_status" => {
+                let state = self.state.lock().await;
+                Ok(json!({
+                    "taskId": state.task.id,
+                    "kind": state.task.kind,
+                    "status": state.task.status,
+                    "started": state.task.started,
+                    "result": state.task.result,
+                    "error": state.task.error,
+                }))
+            }
+            "sf_cancel_task" => {
+                let mut state = self.state.lock().await;
+                state.progress.cancelled = true;
+                state.progress.running = false;
+                state.task.status = "cancelled".into();
+                Ok(json!({"cancelled": true}))
+            }
+
+            // ---------------- URL data ----------------
+            "sf_url_info" => {
+                let url = arg("url").ok_or("url is required")?;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let page = find_page(crawl, &url)?;
+                Ok(serde_json::to_value(page).unwrap_or_default())
+            }
+            "sf_url_links" => {
+                let url = arg("url").ok_or("url is required")?;
+                let direction = arg("links_direction").unwrap_or_else(|| "inlinks".into());
+                let limit = arg_i64("limit").unwrap_or(500).max(1) as usize;
+                let link_type = arg("link_type");
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let page = find_page(crawl, &url)?;
+                let rows: Vec<Value> = match direction.to_ascii_lowercase().as_str() {
+                    "outlinks" => crawl
+                        .links
+                        .iter()
+                        .filter(|l| l.from == page.address)
+                        .filter(|l| {
+                            link_type
+                                .as_deref()
+                                .map(|t| l.link_type.eq_ignore_ascii_case(t))
+                                .unwrap_or(true)
+                        })
+                        .take(limit)
+                        .map(|l| serde_json::to_value(l).unwrap_or_default())
+                        .collect(),
+                    _ => crawl
+                        .links
+                        .iter()
+                        .filter(|l| l.to == page.address)
+                        .filter(|l| {
+                            link_type
+                                .as_deref()
+                                .map(|t| l.link_type.eq_ignore_ascii_case(t))
+                                .unwrap_or(true)
+                        })
+                        .take(limit)
+                        .map(|l| serde_json::to_value(l).unwrap_or_default())
+                        .collect(),
+                };
+                Ok(
+                    json!({"url": page.address, "direction": direction, "count": rows.len(), "links": rows}),
+                )
+            }
+            "sf_url_content" => {
+                let url = arg("url").ok_or("url is required")?;
+                let format = arg("format").unwrap_or_else(|| "text".into());
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let page = find_page(crawl, &url)?;
+                let content = match format.as_str() {
+                    "html" | "source" => page.html.clone().unwrap_or_default(),
+                    "rendered" => page.rendered_html.clone().unwrap_or_default(),
+                    "markdown" => format!(
+                        "# {}\n\n{}\n\n{}\n",
+                        page.title().unwrap_or(""),
+                        page.h1.join("\n"),
+                        page.meta_descriptions.first().cloned().unwrap_or_default()
+                    ),
+                    _ => format!(
+                        "Title: {}\nDescription: {}\nH1: {}\nH2: {}\nWords: {}\nCanonical: {}\n",
+                        page.title().unwrap_or(""),
+                        page.meta_descriptions.first().cloned().unwrap_or_default(),
+                        page.h1.join(" | "),
+                        page.h2.join(" | "),
+                        page.word_count.unwrap_or(0),
+                        page.canonical().unwrap_or("")
+                    ),
+                };
+                Ok(json!({"url": page.address, "format": format, "content": content}))
+            }
+            "sf_get_url_screenshot" => {
+                let url = arg("url").ok_or("url is required")?;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let page = find_page(crawl, &url)?;
+                let shot =
+                    page.js.as_ref().and_then(|j| j.screenshot.clone()).ok_or(
+                        "no screenshot stored for this URL (enable rendering screenshots)",
+                    )?;
+                if let Some(path) = arg("file_path") {
+                    let p = self.resolve_path(&path)?;
+                    let bytes = base64_decode(&shot)?;
+                    std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
+                    Ok(json!({"saved": p.display().to_string()}))
+                } else {
+                    Ok(json!({"url": page.address, "image": shot, "encoding": "base64"}))
+                }
+            }
+
+            // ---------------- filters / exports ----------------
+            "sf_list_filters_for_seo_element" => {
+                let element = arg("seo_element").ok_or("seo_element is required")?;
+                let tab = exports::tab_from_title(&element)
+                    .unwrap_or_else(|| element.to_ascii_lowercase());
+                let filters = spec::filters_for_tab(&tab);
+                Ok(json!(filters
+                    .iter()
+                    .map(|f| json!({"name": f.label, "filterKey": f.filter_key, "kind": f.kind}))
+                    .collect::<Vec<_>>()))
+            }
+            "sf_list_fields_for_seo_element_filter" => {
+                let element = arg("seo_element").ok_or("seo_element is required")?;
+                let tab = exports::tab_from_title(&element)
+                    .unwrap_or_else(|| element.to_ascii_lowercase());
+                let state = self.state.lock().await;
+                let columns = exports::columns_for_tab(&tab, &state.cfg);
+                Ok(json!(columns
+                    .iter()
+                    .map(|c| json!({"field": c}))
+                    .collect::<Vec<_>>()))
+            }
+            "sf_list_issue_filter_keys" => Ok(json!(spec::issues()
+                .iter()
+                .map(|i| json!({
+                    "filterKey": i.filter_key,
+                    "name": i.label,
+                    "tab": i.tab,
+                    "type": i.severity,
+                    "priority": i.priority,
+                }))
+                .collect::<Vec<_>>())),
+            "sf_list_segment_query_columns" => Ok(json!(sfcore::segments::columns()
+                .iter()
+                .map(|(c, l)| json!({"column": c, "label": l}))
+                .collect::<Vec<_>>())),
+            "sf_export_seo_element_urls" => {
+                let element = arg("seo_element").ok_or("seo_element is required")?;
+                let filter = arg("filter_name").unwrap_or_else(|| "All".into());
+                let output = arg("output_path").ok_or("output_path is required")?;
+                let path = self.resolve_path(&output)?;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let cfg = state.cfg.clone();
+                let tab = exports::tab_from_title(&element).unwrap_or(element.clone());
+                let filter_key = exports::find_filter_key(&tab, &filter);
+                let pages = exports::rows_for(crawl, &tab, filter_key.as_deref());
+                let fields: Vec<String> = args
+                    .get("data_fields")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_else(|| exports::columns_for_tab(&tab, &cfg));
+                let mut out = String::new();
+                for p in pages.iter() {
+                    let mut obj = serde_json::Map::new();
+                    for f in &fields {
+                        obj.insert(f.clone(), Value::String(exports::cell(p, f)));
+                    }
+                    out.push_str(&serde_json::to_string(&obj).unwrap_or_default());
+                    out.push('\n');
+                }
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&path, out).map_err(|e| e.to_string())?;
+                Ok(json!({"exported": path.display().to_string(), "rows": pages.len()}))
+            }
+            "sf_list_bulk_exports" => Ok(json!(exports::bulk_export_names()
+                .iter()
+                .map(|n| json!({"name": n}))
+                .collect::<Vec<_>>())),
+            "sf_generate_bulk_export" => {
+                let name = arg("export_type")
+                    .or_else(|| arg("bulk_export"))
+                    .or_else(|| arg("name"))
+                    .ok_or("export_type is required")?;
+                let output = arg("output_path").ok_or("output_path is required")?;
+                let path = self.resolve_path(&output)?;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let cfg = state.cfg.clone();
+                let out_dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                let written = exports::run_bulk_export(
+                    crawl,
+                    &cfg,
+                    &name,
+                    exports::OutFormat::Ndjson,
+                    &out_dir,
+                )?;
+                Ok(json!({"exported": written.display().to_string(), "name": name}))
+            }
+            "sf_bulk_export_page_content" => {
+                let output = arg("output_path").ok_or("output_path is required")?;
+                let path = self.resolve_path(&output)?;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let mut out = String::new();
+                for p in crawl
+                    .pages
+                    .iter()
+                    .filter(|p| p.kind == sfcore::model::ContentKind::Html)
+                {
+                    let row = json!({
+                        "Address": p.address,
+                        "Title": p.title(),
+                        "MetaDescription": p.meta_descriptions.first(),
+                        "H1": p.h1,
+                        "H2": p.h2,
+                        "WordCount": p.word_count,
+                        "TextRatio": p.text_ratio,
+                        "Canonical": p.canonical(),
+                        "Hash": p.hash,
+                    });
+                    out.push_str(&serde_json::to_string(&row).unwrap_or_default());
+                    out.push('\n');
+                }
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&path, out).map_err(|e| e.to_string())?;
+                Ok(json!({"exported": path.display().to_string()}))
+            }
+            "sf_list_reports" => Ok(json!(reports::available_reports()
+                .iter()
+                .map(|r| {
+                    let coverage = match r.coverage {
+                        reports::Coverage::Table => "table",
+                        reports::Coverage::Bulk => "bulk",
+                        reports::Coverage::Overview => "dashboard",
+                        reports::Coverage::Gated(why) => why,
+                    };
+                    json!({"name": r.key, "label": r.label, "coverage": coverage})
+                })
+                .collect::<Vec<_>>())),
+            "sf_generate_report" => {
+                let name = arg("report_type")
+                    .or_else(|| arg("report"))
+                    .ok_or("report_type is required")?;
+                let output = arg("output_path").ok_or("output_path is required")?;
+                let path = self.resolve_path(&output)?;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let cfg = state.cfg.clone();
+                let out_dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                let written =
+                    reports::generate(crawl, &cfg, &name, exports::OutFormat::Csv, &out_dir)?;
+                Ok(json!({"report": name, "written": written.display().to_string()}))
+            }
+
+            // ---------------- configuration ----------------
+            "sf_get_config_spider" => {
+                let state = self.state.lock().await;
+                let category = arg("category");
+                Ok(state.cfg.to_json(category.as_deref()))
+            }
+            "sf_set_config_spider" => {
+                let config = args.get("config").cloned().unwrap_or_else(|| args.clone());
+                let mut state = self.state.lock().await;
+                state.cfg.merge_json(&config)?;
+                Ok(json!({"updated": true, "categories": sfcore::config::CONFIG_CATEGORIES}))
+            }
+            "sf_list_config_categories" => Ok(json!(sfcore::config::CONFIG_CATEGORIES
+                .iter()
+                .map(|c| json!({"name": c}))
+                .collect::<Vec<_>>())),
+            "sf_get_config_sub_schema" => {
+                let category = arg("category").ok_or("category is required")?;
+                let keys = sfcore::config::category_keys(&category);
+                let default = SpiderConfig::default().to_json(Some(&category));
+                Ok(json!({
+                    "category": category,
+                    "type": "object",
+                    "properties": default,
+                    "keys": keys,
+                }))
+            }
+
+            // ---------------- APIs ----------------
+            "sf_list_api_connections" => {
+                let state = self.state.lock().await;
+                Ok(sfcore::apis::list_connections(&state.cfg))
+            }
+            "sf_connect_api" => {
+                let api = arg("api_name")
+                    .or_else(|| arg("api"))
+                    .ok_or("api_name is required")?;
+                let mut state = self.state.lock().await;
+                match api.to_ascii_lowercase().as_str() {
+                    "pagespeed" => state.cfg.pagespeed.enabled = true,
+                    "ahrefs" => state.cfg.ahrefs.enabled = true,
+                    "moz" | "mozscape" => state.cfg.moz.enabled = true,
+                    "majestic" => state.cfg.majestic.enabled = true,
+                    "gsc" | "googlesearchconsole" | "google_search_console" => {
+                        state.cfg.google_search_console.enabled = true
+                    }
+                    "ga4" | "googleanalytics4" => state.cfg.google_analytics_4.enabled = true,
+                    "googlesheets" | "sheets" | "gsheet" => state.cfg.google_sheets.enabled = true,
+                    "openai" => state.cfg.openai.enabled = true,
+                    "gemini" => state.cfg.gemini.enabled = true,
+                    "anthropic" => state.cfg.anthropic.enabled = true,
+                    "ollama" => state.cfg.ollama.enabled = true,
+                    other => return Err(format!("unknown API '{other}'")),
+                }
+                Ok(
+                    json!({"connected": api, "note": "credentials come from config or environment, never MCP"}),
+                )
+            }
+            "sf_disconnect_api" => {
+                let api = arg("api_name")
+                    .or_else(|| arg("api"))
+                    .ok_or("api_name is required")?;
+                let mut state = self.state.lock().await;
+                match api.to_ascii_lowercase().as_str() {
+                    "pagespeed" => state.cfg.pagespeed.enabled = false,
+                    "ahrefs" => state.cfg.ahrefs.enabled = false,
+                    "moz" | "mozscape" => state.cfg.moz.enabled = false,
+                    "majestic" => state.cfg.majestic.enabled = false,
+                    "gsc" | "googlesearchconsole" => {
+                        state.cfg.google_search_console.enabled = false
+                    }
+                    "ga4" => state.cfg.google_analytics_4.enabled = false,
+                    "googlesheets" | "sheets" | "gsheet" => state.cfg.google_sheets.enabled = false,
+                    "openai" => state.cfg.openai.enabled = false,
+                    "gemini" => state.cfg.gemini.enabled = false,
+                    "anthropic" => state.cfg.anthropic.enabled = false,
+                    "ollama" => state.cfg.ollama.enabled = false,
+                    other => return Err(format!("unknown API '{other}'")),
+                }
+                Ok(json!({"disconnected": api}))
+            }
+            "sf_list_ai_prompt_targets" => Ok(json!(sfcore::ai::PROMPT_TARGETS
+                .iter()
+                .map(|(k, d)| json!({"promptTarget": k, "description": d}))
+                .collect::<Vec<_>>())),
+            "sf_export_embeddings" => {
+                let output = arg("output_path").ok_or("output_path is required")?;
+                let path = self.resolve_path(&output)?;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let mut out = String::from("Address,Embedding\n");
+                for p in &crawl.pages {
+                    if let Some(ai) = &p.ai {
+                        if let Some(e) = &ai.embedding {
+                            let joined: Vec<String> = e.iter().map(|v| format!("{v:.6}")).collect();
+                            out.push_str(&format!(
+                                "\"{}\",\"{}\"\n",
+                                p.address.replace('"', "\"\""),
+                                joined.join(" ")
+                            ));
+                        }
+                    }
+                }
+                std::fs::write(&path, out).map_err(|e| e.to_string())?;
+                Ok(json!({"exported": path.display().to_string()}))
+            }
+
+            // ---------------- files / system ----------------
+            "sf_allowed_base_directory" => {
+                Ok(json!({"directory": self.allowed_dir.display().to_string()}))
+            }
+            "sf_create_directory" => {
+                let path = arg("path").ok_or("path is required")?;
+                let p = self.resolve_path(&path)?;
+                std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+                Ok(json!({"created": p.display().to_string()}))
+            }
+            "sf_list_directories" => {
+                let path = arg("path").unwrap_or_else(|| ".".into());
+                let p = self.resolve_path(&path)?;
+                let mut entries = Vec::new();
+                for entry in std::fs::read_dir(&p).map_err(|e| e.to_string())? {
+                    let entry = entry.map_err(|e| e.to_string())?;
+                    let meta = entry.metadata().map_err(|e| e.to_string())?;
+                    entries.push(json!({
+                        "name": entry.file_name().to_string_lossy(),
+                        "type": if meta.is_dir() { "DIR" } else { "FILE" },
+                        "size": meta.len(),
+                    }));
+                }
+                entries.sort_by(|a, b| {
+                    a["name"]
+                        .as_str()
+                        .unwrap_or("")
+                        .cmp(b["name"].as_str().unwrap_or(""))
+                });
+                Ok(json!({"path": p.display().to_string(), "entries": entries}))
+            }
+            "sf_read_text_file" => {
+                let path = arg("path").ok_or("path is required")?;
+                let p = self.resolve_path(&path)?;
+                let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+                if meta.len() > 4 * 1024 * 1024 {
+                    return Err(format!(
+                        "file is {} bytes, over the 4MB response limit",
+                        meta.len()
+                    ));
+                }
+                let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+                Ok(json!({"path": p.display().to_string(), "content": text}))
+            }
+            "sf_write_text_file" => {
+                let path = arg("path").ok_or("path is required")?;
+                let content = arg("content").unwrap_or_default();
+                let p = self.resolve_path(&path)?;
+                if let Some(parent) = p.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&p, content).map_err(|e| e.to_string())?;
+                Ok(json!({"written": p.display().to_string()}))
+            }
+            "sf_open_url_in_browser" => {
+                let url = arg("url")
+                    .or_else(|| arg("path"))
+                    .ok_or("url is required")?;
+                open_in_browser(&url)?;
+                Ok(json!({"opened": url}))
+            }
+            "sf_run_node_script" => {
+                let script = arg("script_path").ok_or("script_path is required")?;
+                let p = self.resolve_path(&script)?;
+                let mut cmd = tokio::process::Command::new("node");
+                cmd.arg(&p);
+                if let Some(arr) = args.get("args").and_then(|v| v.as_array()) {
+                    for a in arr {
+                        if let Some(s) = a.as_str() {
+                            cmd.arg(s);
+                        }
+                    }
+                }
+                let out = cmd.output().await.map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "exitCode": out.status.code(),
+                    "stdout": String::from_utf8_lossy(&out.stdout),
+                    "stderr": String::from_utf8_lossy(&out.stderr),
+                }))
+            }
+            "sf_npm_install" => {
+                let dependency = arg("dependency").ok_or("dependency is required")?;
+                if dependency.starts_with('-') {
+                    return Err("dependency must be a package name".into());
+                }
+                let out = tokio::process::Command::new("npm")
+                    .arg("install")
+                    .arg(&dependency)
+                    .current_dir(&self.allowed_dir)
+                    .output()
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "exitCode": out.status.code(),
+                    "stdout": String::from_utf8_lossy(&out.stdout),
+                    "stderr": String::from_utf8_lossy(&out.stderr),
+                }))
+            }
+            "sf_check_faq_before_answering" => Ok(json!({
+                "note": "This port implements the SEO Spider 25.2.0 crawl model: tabs are filters, indexability is computed from status, directives, canonicals and pagination, and issue severities/priorities come from the original's registry.",
+                "facts": [
+                    "Tabs are filters: a URL can be in many tabs. Internal > HTML contains 200 HTML internal URLs.",
+                    "Indexability status values: No Response, Redirected, Client Error, Server Error, Blocked by robots.txt, Max Page Size Exceeded, noindex, Canonicalised, Paginated.",
+                    "Page titles are measured in characters and pixels with the Spider's defaults (60 chars / 561px).",
+                    "Bulk export names match the UI's Bulk Export menu and are listed by sf_list_bulk_exports.",
+                    "The MCP server never accepts API keys; credentials live in the configuration or environment.",
+                ]
+            })),
+
+            // ---------------- extras (agent ergonomics) ----------------
+            "sf_crawl_summary" => {
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                Ok(crawl_summary(crawl))
+            }
+            "sf_brief" => {
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let b = brief::build(crawl, &state.cfg);
+                Ok(json!({"markdown": b.markdown, "json": b.json}))
+            }
+            "sf_query" => {
+                let query = arg("query").ok_or("query is required")?;
+                let limit = arg_i64("limit").unwrap_or(50).max(1) as usize;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let seg = sfcore::segments::Segment::parse(&query)?;
+                let rows: Vec<Value> = crawl
+                    .pages
+                    .iter()
+                    .filter(|p| seg.matches(p))
+                    .take(limit)
+                    .map(|p| {
+                        json!({
+                            "Address": p.address,
+                            "Status Code": p.status_code,
+                            "Indexability": p.indexability.label(),
+                            "Indexability Status": p.indexability_status,
+                            "Title 1": p.title(),
+                            "H1-1": p.h1.first(),
+                            "Unique Inlinks": p.unique_inlinks,
+                            "Crawl Depth": p.crawl_depth,
+                        })
+                    })
+                    .collect();
+                Ok(json!({"query": query, "count": rows.len(), "rows": rows}))
+            }
+            "sf_report_html" => {
+                let output = arg("output_path").unwrap_or_else(|| "report.html".into());
+                let path = self.resolve_path(&output)?;
+                let state = self.state.lock().await;
+                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                let b = brief::build(crawl, &state.cfg);
+                let html = dashboard::render_html(crawl, &state.cfg, &b.markdown);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&path, html).map_err(|e| e.to_string())?;
+                Ok(json!({"report": path.display().to_string()}))
+            }
+            "sf_semantic_search" => {
+                let query = arg("query").ok_or("query is required")?;
+                let mut state = self.state.lock().await;
+                let cfg = state.cfg.clone();
+                let crawl = state.crawl.take().ok_or("no crawl loaded")?;
+                drop(state);
+                let results = sfcore::ai::semantic_search(&crawl, &cfg, &query, 10).await;
+                let mut state = self.state.lock().await;
+                state.crawl = Some(crawl);
+                drop(state);
+                Ok(json!(results?
+                    .iter()
+                    .map(|(u, s)| json!({"url": u, "score": s}))
+                    .collect::<Vec<_>>()))
+            }
+            "sf_psi_analyze" => {
+                let mut state = self.state.lock().await;
+                let cfg = state.cfg.clone();
+                let mut crawl = state.crawl.take().ok_or("no crawl loaded")?;
+                drop(state);
+                let result = psi::analyze_crawl(&mut crawl, &cfg, None).await;
+                let mut state = self.state.lock().await;
+                state.crawl = Some(crawl);
+                drop(state);
+                Ok(json!({"analyzed": result?}))
+            }
+            other => Err(format!("unknown tool '{other}'")),
+        }
+    }
+}
+
+impl State {
+    fn crawls_len_update(&mut self, _crawl: &Crawl) {}
+}
+
+fn find_page<'a>(crawl: &'a Crawl, url: &str) -> Result<&'a sfcore::model::Page, String> {
+    crawl
+        .by_url(url)
+        .or_else(|| crawl.pages.iter().find(|p| p.address.contains(url)))
+        .ok_or_else(|| format!("URL not found in the loaded crawl: {url}"))
+}
+
+fn crawl_summary(crawl: &Crawl) -> Value {
+    let counts = crawl.issue_counts();
+    let by_priority = |p: &str| -> u32 {
+        counts
+            .iter()
+            .filter(|(k, _)| spec::issue(k).map(|i| i.priority == p).unwrap_or(false))
+            .map(|(_, v)| *v)
+            .sum()
+    };
+    json!({
+        "name": crawl.meta.name,
+        "project": crawl.meta.project,
+        "mode": crawl.meta.mode,
+        "startUrls": crawl.meta.start_urls,
+        "startedAt": crawl.meta.started_at,
+        "finishedAt": crawl.meta.finished_at,
+        "durationMs": crawl.meta.duration_ms,
+        "urls": crawl.meta.urls_encountered,
+        "internalUrls": crawl.meta.internal_urls,
+        "externalUrls": crawl.meta.external_urls,
+        "indexable": crawl.meta.indexable_urls,
+        "nonIndexable": crawl.meta.non_indexable_urls,
+        "issueTypes": counts.len(),
+        "issueHits": counts.values().sum::<u32>(),
+        "highPriorityHits": by_priority("HIGH"),
+        "mediumPriorityHits": by_priority("MEDIUM"),
+        "lowPriorityHits": by_priority("LOW"),
+        "sitemaps": crawl.sitemaps.len(),
+        "topIssues": counts.iter().take(10).map(|(k, v)| json!({"issue": spec::filter_label(k), "key": k, "urls": v})).collect::<Vec<_>>(),
+    })
+}
+
+fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    STANDARD.decode(s).map_err(|e| e.to_string())
+}
+
+fn open_in_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(target_os = "linux")]
+    let mut cmd = std::process::Command::new("xdg-open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = std::process::Command::new("cmd");
+    #[cfg(target_os = "windows")]
+    cmd.arg("/C").arg("start");
+    cmd.arg(url);
+    cmd.spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+async fn run_crawl_task(cfg: SpiderConfig, mode: crawl::CrawlMode) -> Crawl {
+    crawl::run(cfg, mode, None).await
+}
+
+fn self_progress_handle(state: &Arc<Mutex<State>>) -> Arc<Mutex<State>> {
+    state.clone()
+}
+
+async fn monitor(handle: tokio::task::JoinHandle<Crawl>, state: Arc<Mutex<State>>) {
+    match handle.await {
+        Ok(crawl) => {
+            let summary = crawl_summary(&crawl);
+            let mut st = state.lock().await;
+            st.progress.running = false;
+            st.progress.phase = "Complete".into();
+            st.progress.done = crawl.pages.len() as u32;
+            st.progress.issues = crawl.issue_counts().values().sum();
+            st.task.status = "succeeded".into();
+            st.task.result = Some(summary);
+            st.crawl = Some(crawl);
+        }
+        Err(e) => {
+            let mut st = state.lock().await;
+            st.progress.running = false;
+            st.task.status = "failed".into();
+            st.task.error = Some(format!("crawl task failed: {e}"));
+        }
+    }
+}
+
+// ---------------- MCP protocol ----------------
+
+fn tools_spec() -> Vec<Value> {
+    let mut tools: Vec<Value> = spec::mcp_tools()
+        .iter()
+        .map(|t| {
+            let mut props = serde_json::Map::new();
+            for (name, p) in &t.properties {
+                props.insert(name.clone(), json!({"type": p.prop_type}));
+            }
+            if props.is_empty() {
+                props.insert("note".into(), json!({"type": "string"}));
+            }
+            json!({
+                "name": t.name,
+                "description": t.description,
+                "inputSchema": {"type": "object", "properties": props}
+            })
+        })
+        .collect();
+    // refine the schemas the extraction could not infer, and add the extras
+    let overrides: &[(&str, &str, Value)] = &[
+        ("sf_crawl", "Start a SPIDER crawl of one URL. Returns as soon as the crawl starts; poll sf_crawl_progress.", json!({"url": {"type": "string"}, "config": {"type": "object"}})),
+        ("sf_crawl_from_list", "Crawl URLs from a list file or inline array.", json!({"list_mode_file": {"type": "string"}, "list_mode_urls": {"type": "array", "items": {"type": "string"}}})),
+        ("sf_crawl_progress", "Progress of the running crawl; poll until crawlRunning is false.", json!({})),
+        ("sf_load_crawl", "Load a crawl by Database Id or file path.", json!({"database_id": {"type": "integer"}, "path": {"type": "string"}})),
+        ("sf_export_crawl", "Export the loaded crawl as a tab export.", json!({"output_path": {"type": "string"}, "tab": {"type": "string"}, "filter": {"type": "string"}, "mode": {"type": "string", "enum": ["csv", "xlsx", "json", "ndjson", "html"]}})),
+        ("sf_url_info", "Every stored field for one URL.", json!({"url": {"type": "string"}})),
+        ("sf_url_links", "Inlinks or outlinks for one URL.", json!({"url": {"type": "string"}, "links_direction": {"type": "string", "enum": ["inlinks", "outlinks"]}, "link_type": {"type": "string"}, "limit": {"type": "integer"}})),
+        ("sf_url_content", "Page content in text, markdown, html or rendered form.", json!({"url": {"type": "string"}, "format": {"type": "string"}})),
+        ("sf_get_url_screenshot", "Screenshot of a rendered page, inline or saved.", json!({"url": {"type": "string"}, "file_path": {"type": "string"}})),
+        ("sf_export_seo_element_urls", "Export URLs in one tab filter as NDJSON.", json!({"seo_element": {"type": "string"}, "filter_name": {"type": "string"}, "data_fields": {"type": "array", "items": {"type": "string"}}, "output_path": {"type": "string"}})),
+        ("sf_list_filters_for_seo_element", "Filters of one tab.", json!({"seo_element": {"type": "string"}})),
+        ("sf_generate_bulk_export", "Run one bulk export to a file.", json!({"export_type": {"type": "string"}, "output_path": {"type": "string"}})),
+        ("sf_bulk_export_page_content", "NDJSON page content for all HTML URLs.", json!({"output_path": {"type": "string"}})),
+        ("sf_generate_report", "Run one report to a file.", json!({"report_type": {"type": "string"}, "output_path": {"type": "string"}})),
+        ("sf_get_config_spider", "Current crawl configuration, optionally one category.", json!({"category": {"type": "string"}})),
+        ("sf_set_config_spider", "Merge a partial JSON configuration.", json!({"config": {"type": "object"}})),
+        ("sf_get_config_sub_schema", "Schema for one configuration category.", json!({"category": {"type": "string"}})),
+        ("sf_connect_api", "Enable an API connection using saved credentials.", json!({"api_name": {"type": "string"}})),
+        ("sf_disconnect_api", "Disable an API connection.", json!({"api_name": {"type": "string"}})),
+        ("sf_set_crawl_mode", "SPIDER, LIST or SITEMAP.", json!({"mode": {"type": "string", "enum": ["SPIDER", "LIST", "SITEMAP"]}})),
+        ("sf_export_embeddings", "CSV of URL embeddings.", json!({"output_path": {"type": "string"}})),
+        ("sf_create_directory", "Create a directory inside the allowed base directory.", json!({"path": {"type": "string"}})),
+        ("sf_list_directories", "List files and directories.", json!({"path": {"type": "string"}})),
+        ("sf_read_text_file", "Read a UTF-8 text file.", json!({"path": {"type": "string"}})),
+        ("sf_write_text_file", "Write UTF-8 text to a file.", json!({"path": {"type": "string"}, "content": {"type": "string"}})),
+        ("sf_open_url_in_browser", "Open a URL or file in the default browser.", json!({"url": {"type": "string"}})),
+        ("sf_run_node_script", "Run a Node.js script.", json!({"script_path": {"type": "string"}, "args": {"type": "array", "items": {"type": "string"}}})),
+        ("sf_npm_install", "npm install a package.", json!({"dependency": {"type": "string"}})),
+        ("sf_check_faq_before_answering", "Facts about this Spider's behaviour.", json!({"question": {"type": "string"}})),
+        ("sf_brief", "The AI brief and machine JSON for the loaded crawl.", json!({})),
+        ("sf_query", "Segment query over the loaded crawl.", json!({"query": {"type": "string"}, "limit": {"type": "integer"}})),
+        ("sf_report_html", "Write the visual HTML report.", json!({"output_path": {"type": "string"}})),
+        ("sf_crawl_summary", "Summary of the loaded crawl.", json!({})),
+        ("sf_semantic_search", "Semantic search over embedded pages.", json!({"query": {"type": "string"}})),
+        ("sf_psi_analyze", "Run PageSpeed Insights over loaded pages.", json!({})),
+    ];
+    for (name, description, schema) in overrides {
+        if let Some(existing) = tools.iter_mut().find(|t| t["name"] == *name) {
+            existing["description"] = json!(description);
+            existing["inputSchema"] = json!({"type": "object", "properties": schema});
+        } else {
+            tools.push(json!({
+                "name": name,
+                "description": description,
+                "inputSchema": {"type": "object", "properties": schema}
+            }));
+        }
+    }
+    tools
+}
+
+async fn handle_request(server: &Server, request: &Value) -> Option<Value> {
+    let id = request.get("id").cloned();
+    let method = request.get("method").and_then(|m| m.as_str()).unwrap_or("");
+    let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
+    let is_notification = id.is_none();
+    let respond = |result: Value| -> Option<Value> {
+        if is_notification {
+            None
+        } else {
+            Some(json!({"jsonrpc": "2.0", "id": id.clone(), "result": result}))
+        }
+    };
+    let error = |code: i64, message: String| -> Option<Value> {
+        if is_notification {
+            None
+        } else {
+            Some(
+                json!({"jsonrpc": "2.0", "id": id.clone(), "error": {"code": code, "message": message}}),
+            )
+        }
+    };
+    match method {
+        "initialize" => respond(json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {"tools": {"listChanged": false}},
+            "serverInfo": {"name": "sf-mcp", "version": env!("CARGO_PKG_VERSION")},
+            "instructions": "SEO Spider crawl data for AI agents. Load a crawl (sf_load_crawl) or start one (sf_crawl), then read sf_url_info, sf_url_links and sf_brief. The report and exports are written inside the allowed base directory (sf_allowed_base_directory)."
+        })),
+        "notifications/initialized" | "initialized" => None,
+        "ping" => respond(json!({})),
+        "tools/list" => respond(json!({"tools": tools_spec()})),
+        "tools/call" | "tools/execute" => {
+            let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            match server.call(name, &args).await {
+                Ok(value) => respond(json!({
+                    "content": [{"type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default()}],
+                    "isError": false
+                })),
+                Err(e) => respond(json!({
+                    "content": [{"type": "text", "text": e}],
+                    "isError": true
+                })),
+            }
+        }
+        "resources/list" => respond(json!({"resources": []})),
+        "prompts/list" => respond(json!({"prompts": []})),
+        other => error(-32601, format!("method not found: {other}")),
+    }
+}
+
+async fn stdio_loop(server: Server) -> Result<(), String> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let stdin = tokio::io::stdin();
+    let mut stdout = tokio::io::stdout();
+    let mut lines = BufReader::new(stdin).lines();
+    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let request: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(e) => {
+                let resp = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": format!("parse error: {e}")}});
+                stdout
+                    .write_all(resp.to_string().as_bytes())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                stdout.write_all(b"\n").await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
+        };
+        if let Some(response) = handle_request(&server, &request).await {
+            stdout
+                .write_all(response.to_string().as_bytes())
+                .await
+                .map_err(|e| e.to_string())?;
+            stdout.write_all(b"\n").await.map_err(|e| e.to_string())?;
+            stdout.flush().await.map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+async fn http_loop(server: Server, port: u16) -> Result<(), String> {
+    use axum::extract::State as AxumState;
+    use axum::response::IntoResponse;
+    use axum::routing::{get, post};
+    let shared = Arc::new(server);
+    let app = axum::Router::new()
+        .route(
+            "/mcp",
+            post(
+                |AxumState(state): AxumState<Arc<Server>>, body: String| async move {
+                    let request: Value = match serde_json::from_str(&body) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            return (
+                                axum::http::StatusCode::BAD_REQUEST,
+                                axum::Json(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":format!("parse error: {e}")}})),
+                            )
+                                .into_response()
+                        }
+                    };
+                    match handle_request(&state, &request).await {
+                        Some(resp) => (axum::http::StatusCode::OK, axum::Json(resp)).into_response(),
+                        None => axum::http::StatusCode::ACCEPTED.into_response(),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/mcp",
+            get(|AxumState(state): AxumState<Arc<Server>>| async move {
+                let _ = state;
+                axum::Json(json!({
+                    "name": "sf-mcp",
+                    "transport": "streamable-http",
+                    "protocolVersion": "2024-11-05",
+                    "tools": tools_spec().len(),
+                    "hint": "POST JSON-RPC to /mcp"
+                }))
+            }),
+        )
+        .route("/health", get(|| async { axum::Json(json!({"ok": true})) }))
+        .with_state(shared);
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| format!("bind {addr}: {e}"))?;
+    eprintln!("sf-mcp listening on http://{addr}/mcp");
+    axum::serve(listener, app).await.map_err(|e| e.to_string())
+}
+
+#[tokio::main]
+async fn main() {
+    let args = Args::parse();
+    let allowed = args
+        .allowed_directory
+        .clone()
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let server = Server::new(allowed);
+    let result = match args.transport.as_str() {
+        "stdio" => stdio_loop(server).await,
+        "http" | "streamable-http" | "sse" => http_loop(server, args.port).await,
+        other => Err(format!("unknown transport '{other}' (stdio|http)")),
+    };
+    if let Err(e) = result {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}

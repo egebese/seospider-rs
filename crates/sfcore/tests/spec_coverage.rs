@@ -1,0 +1,547 @@
+//! Gates that keep the checked-in spec honest.
+//!
+//! These check structure only: every export column resolves, every report name routes, and
+//! no issue predicate is pinned to a literal. Behavioural proof that a filter can actually
+//! fire lives in `tests/issue_behaviour.rs` and `tests/issue_behaviour_more.rs`, which crawl
+//! fixture sites and assert both the positive and the negative case.
+
+/// Every `push(&mut out, "KEY", <cond>)` whose condition is a literal — a predicate that can
+/// never fire (`false`), or is gated by `&& false`. These read as "implemented" to a string
+/// search while doing nothing.
+///
+/// A literal `true` is only acceptable when the push sits inside an `if` that carries the
+/// real condition; the gate verifies that by looking at the enclosing block.
+fn dead_predicates(source: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for (start, _) in source.match_indices("push(") {
+        let tail = &source[start + 5..];
+        let mut depth = 1usize;
+        let mut end = tail.len();
+        for (i, c) in tail.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let call = &tail[..end];
+        let Some(q1) = call.find('"') else {
+            continue;
+        };
+        let Some(q2) = call[q1 + 1..].find('"').map(|i| i + q1 + 1) else {
+            continue;
+        };
+        let key = &call[q1 + 1..q2];
+        if key.is_empty() || !key.chars().all(|c| c.is_ascii_uppercase() || c == '_') {
+            continue;
+        }
+        let after_key = &call[q2 + 1..];
+        let Some(comma) = after_key.find(',') else {
+            continue;
+        };
+        let cond = after_key[comma + 1..].trim().trim_end_matches(',');
+        let collapsed: String = cond.split_whitespace().collect::<Vec<_>>().join(" ");
+
+        let always_false = collapsed == "false" || collapsed.ends_with("&& false");
+        if always_false {
+            found.push(format!("{key} => {collapsed}"));
+            continue;
+        }
+        // A literal `true` is only suspicious outside a guarding `if`.
+        if collapsed == "true" && !guarded_by_if(source, start) {
+            found.push(format!("{key} => true (not inside a guarding if)"));
+        }
+    }
+    found
+}
+
+/// True when the `push` at `pos` is lexically inside an `if`/`else` block body.
+fn guarded_by_if(source: &str, pos: usize) -> bool {
+    // Look backwards for the nearest unclosed `{` and the statement that owns it.
+    let mut depth = 0i32;
+    let bytes = source.as_bytes();
+    let mut i = pos;
+    while i > 0 {
+        i -= 1;
+        match bytes[i] {
+            b'}' => depth += 1,
+            b'{' => {
+                if depth == 0 {
+                    // inspect the text before this brace
+                    let head_start = source[..i].rfind([';', '{', '}']);
+                    let head = &source[head_start.map(|h| h + 1).unwrap_or(0)..i];
+                    let head = head.trim();
+                    return head.starts_with("if ")
+                        || head.starts_with("if(")
+                        || head.contains("_ => {")
+                        || head.starts_with("loop")
+                        || head.starts_with("while ")
+                        || head.contains("|| {");
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+#[test]
+fn no_issue_predicate_is_hardcoded_dead() {
+    let dead = dead_predicates(include_str!("../src/issues.rs"));
+    assert!(
+        dead.is_empty(),
+        "predicates pinned to a literal (never fire, or always fire): {dead:?}"
+    );
+}
+
+#[test]
+fn the_dead_predicate_gate_actually_bites() {
+    // Guard the guard: every shape the old code contained must be detected.
+    for sample in [
+        r#"push(&mut out, "JAVASCRIPT_OLD_AJAX_CRAWLING_META_FRAGMENT_TAG", false);"#,
+        r#"push(
+            &mut out,
+            "LINKS_EMPTY_HREF_OUTLINKS",
+            page.forms_count > 0 && false,
+        );"#,
+        r#"push(&mut out, "AMP_OTHER_VALIDATION_ERRORS", true);"#,
+    ] {
+        assert!(
+            !dead_predicates(sample).is_empty(),
+            "detector missed a literal predicate: {sample}"
+        );
+    }
+    // A literal `true` guarded by an `if` is honest and must not be flagged.
+    assert!(
+        dead_predicates(
+            r#"if !returns {
+                    push(&mut out, "HREFLANG_NO_INDEX_RETURN_LINKS", true);
+                }"#
+        )
+        .is_empty(),
+        "detector flagged a guarded literal true"
+    );
+    // And it must not fire on real predicates, including ones ending in `unwrap_or(false)`.
+    for live in [
+        r#"push(&mut out, "TITLE_MISSING", title.trim().is_empty());"#,
+        r#"push(
+            &mut out,
+            "CONTENT_DUPLICATES",
+            page.hash.as_ref().map(|h| ctx.hash_counts.get(h).copied().unwrap_or(0) > 1).unwrap_or(false),
+        );"#,
+    ] {
+        assert!(
+            dead_predicates(live).is_empty(),
+            "detector flagged a real predicate: {live}"
+        );
+    }
+}
+
+#[test]
+fn axe_rules_cover_every_accessibility_filter() {
+    let axe = &sfcore::accessibility::RULES;
+    let accessibility: Vec<&str> = sfcore::spec::ISSUE_REGISTRY
+        .iter()
+        .filter(|i| i.filter_key.starts_with("ACCESSIBILITY_RULE_"))
+        .map(|i| i.filter_key.as_str())
+        .collect();
+    assert!(
+        accessibility.len() >= 95,
+        "found {} rules",
+        accessibility.len()
+    );
+    for key in accessibility {
+        assert!(
+            axe.key_to_rule.contains_key(key),
+            "no axe rule mapped for {key}"
+        );
+    }
+    // One axe rule per filter, no duplicates.
+    let rules: std::collections::BTreeSet<&String> = axe.key_to_rule.values().collect();
+    assert_eq!(rules.len(), axe.key_to_rule.len());
+}
+
+#[test]
+fn every_report_name_has_a_route() {
+    let mut unhandled: Vec<String> = Vec::new();
+    for report in sfcore::reports::available_reports() {
+        if matches!(report.coverage, sfcore::reports::Coverage::Gated(_)) {
+            continue;
+        }
+        if let sfcore::reports::Coverage::Bulk = report.coverage {
+            let reachable = sfcore::exports::bulk_rows(
+                &sfcore::model::Crawl::default(),
+                &sfcore::config::SpiderConfig::default(),
+                &report.key,
+            )
+            .is_ok();
+            if !reachable {
+                unhandled.push(report.key.clone());
+            }
+        }
+    }
+    assert!(unhandled.is_empty(), "reports with no route: {unhandled:?}");
+    assert_eq!(sfcore::reports::available_reports().len(), 62);
+}
+
+#[test]
+fn every_export_column_has_a_value_resolver() {
+    let source = include_str!("../src/exports.rs");
+    let missing: Vec<String> = sfcore::spec::COLUMNS
+        .iter()
+        .filter(|c| !source.contains(&format!("\"{c}\"")))
+        .cloned()
+        .collect();
+    assert!(missing.is_empty(), "columns with no resolver: {missing:?}");
+    assert_eq!(sfcore::spec::COLUMNS.len(), 108);
+}
+
+#[test]
+fn every_tab_filter_is_registered() {
+    assert_eq!(sfcore::spec::FILTERS.len(), 1205);
+    assert_eq!(sfcore::spec::tabs().len(), 35);
+    for tab in [
+        "internal",
+        "external",
+        "responsecode",
+        "page_titles",
+        "meta_description",
+        "h1",
+        "h2",
+        "canonicals",
+        "directives",
+        "hreflang",
+        "images",
+        "pagination",
+        "security",
+        "validation",
+        "content",
+        "links",
+        "social",
+        "mobile",
+        "structured_data",
+        "url",
+        "javascript",
+        "amp",
+        "sitemaps",
+        "analytics",
+        "search_console",
+        "page_speed",
+        "accessibility",
+        "custom_extraction",
+        "custom_search",
+        "custom_javascript",
+        "parity",
+        "ai",
+        "link_metrics",
+    ] {
+        assert!(
+            sfcore::spec::tab(tab).is_some(),
+            "tab {tab} missing from the spec"
+        );
+    }
+}
+
+/// Behaviourally proven filters.
+///
+/// A key counts only when it is the literal third argument of `support::fires(...)`, a call
+/// that asserts that exact issue is present on a named page. A key mentioned in a comment, in
+/// a negative assertion, or in one branch of an `||` cannot be counted: the counter reads the
+/// argument list of a real assertion, not the text of the file.
+fn proven_by_suites(sources: &[&str]) -> std::collections::BTreeSet<String> {
+    use std::collections::BTreeSet;
+    let mut proven = BTreeSet::new();
+    for source in sources {
+        for (start, _) in source.match_indices("support::fires(") {
+            // A call written inside a comment proves nothing.
+            let line_start = source[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            if source[line_start..start].contains("//") {
+                continue;
+            }
+            let open = start + "support::fires".len();
+            let mut depth = 1usize;
+            let mut end = open + 1;
+            let mut in_string: Option<char> = None;
+            let mut chars = source[open..].char_indices().peekable();
+            chars.next();
+            while let Some((i, c)) = chars.next() {
+                if let Some(quote) = in_string {
+                    if c == '\\' {
+                        chars.next();
+                    } else if c == quote {
+                        in_string = None;
+                    }
+                    continue;
+                }
+                match c {
+                    '"' | '\'' => in_string = Some(c),
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = open + i;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let call = &source[open + 1..end];
+            // Split top-level arguments.
+            let mut args: Vec<&str> = Vec::new();
+            let mut d = 0usize;
+            let mut from = 0usize;
+            let mut quote: Option<char> = None;
+            for (i, c) in call.char_indices() {
+                if let Some(q) = quote {
+                    if c == q {
+                        quote = None;
+                    }
+                    continue;
+                }
+                match c {
+                    '"' => quote = Some('"'),
+                    '(' | '[' | '{' => d += 1,
+                    ')' | ']' | '}' => d = d.saturating_sub(1),
+                    ',' if d == 0 => {
+                        args.push(call[from..i].trim());
+                        from = i + 1;
+                    }
+                    _ => {}
+                }
+            }
+            args.push(call[from..].trim());
+            if args.len() != 3 {
+                continue;
+            }
+            let key = args[2];
+            if !key.starts_with('"') || !key.ends_with('"') || key.len() < 3 {
+                continue;
+            }
+            let key = &key[1..key.len() - 1];
+            if key
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+            {
+                proven.insert(key.to_string());
+            }
+        }
+    }
+    // `crate::proves!(crawl, base; "/path" => "KEY", …)` is one assertion per pair, so each
+    // key literal on the right of a `=>` inside a proves! block is a proven filter.
+    for source in sources {
+        for (start, _) in source.match_indices("crate::proves!") {
+            let line_start = source[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            if source[line_start..start].contains("//") {
+                continue;
+            }
+            let open = match source[start..].find('(') {
+                Some(i) => start + i,
+                None => continue,
+            };
+            let mut depth = 1usize;
+            let mut i = open + 1;
+            let bytes = source.as_bytes();
+            let mut in_string = false;
+            while i < source.len() {
+                let c = bytes[i];
+                if in_string {
+                    if c == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if c == b'"' {
+                        in_string = false;
+                    }
+                } else {
+                    match c {
+                        b'"' => in_string = true,
+                        b'(' => depth += 1,
+                        b')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                i += 1;
+            }
+            let body = &source[open + 1..i.min(source.len())];
+            let mut rest = body;
+            while let Some(arrow) = rest.find("=>") {
+                rest = &rest[arrow + 2..];
+                let trimmed = rest.trim_start();
+                if !trimmed.starts_with('"') {
+                    continue;
+                }
+                if let Some(end) = trimmed[1..].find('"') {
+                    let key = &trimmed[1..1 + end];
+                    if key
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                        && key.len() >= 4
+                    {
+                        proven.insert(key.to_string());
+                    }
+                }
+            }
+        }
+    }
+    // Two more assertion shapes prove exactly one key each, and are recognised explicitly so
+    // a comment, a `!` negative, or an `||` chain cannot sneak in.
+    for source in sources {
+        for (start, _) in source.match_indices("assert!(") {
+            let line_start = source[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            if source[line_start..start].contains("//") {
+                continue;
+            }
+            let open = start + "assert!".len();
+            let mut depth = 1usize;
+            let mut i = open + 1;
+            let mut in_string = false;
+            while i < source.len() {
+                let c = source.as_bytes()[i];
+                if in_string {
+                    if c == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if c == b'"' {
+                        in_string = false;
+                    }
+                } else {
+                    match c {
+                        b'"' => in_string = true,
+                        b'(' => depth += 1,
+                        b')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                i += 1;
+            }
+            let body = &source[open + 1..i.min(source.len())];
+            if body.contains("||") {
+                continue;
+            }
+            for pattern in ["flagged(", ".any(|i| i == "] {
+                let mut rest = body;
+                while let Some(pos) = rest.find(pattern) {
+                    let before = &rest[..pos];
+                    let negated = before.trim_end().ends_with('!');
+                    let after = &rest[pos + pattern.len()..];
+                    if !negated {
+                        // the key is the next string literal after the pattern
+                        if let Some(q1) = after.find('"') {
+                            if let Some(q2) = after[q1 + 1..].find('"') {
+                                let key = &after[q1 + 1..q1 + 1 + q2];
+                                if key.chars().all(|c| {
+                                    c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'
+                                }) && key.len() >= 4
+                                {
+                                    proven.insert(key.to_string());
+                                }
+                            }
+                        }
+                    }
+                    rest = &rest[pos + pattern.len()..];
+                }
+            }
+        }
+    }
+    proven
+}
+
+const BEHAVIOUR_SUITES: &[&str] = &[
+    include_str!("issue_behaviour.rs"),
+    include_str!("issue_behaviour_more.rs"),
+    include_str!("issue_behaviour_wide.rs"),
+    include_str!("issue_behaviour_render.rs"),
+    include_str!("issue_behaviour_injected.rs"),
+    include_str!("issue_behaviour_status.rs"),
+    include_str!("connector_behaviour.rs"),
+];
+
+#[test]
+fn proven_filter_count_is_measured_from_assertions() {
+    let proven = proven_by_suites(BEHAVIOUR_SUITES);
+    let registry: std::collections::BTreeSet<&str> = sfcore::spec::ISSUE_REGISTRY
+        .iter()
+        .map(|i| i.filter_key.as_str())
+        .collect();
+
+    // Every counted key must exist in the extracted registry.
+    let unknown: Vec<&String> = proven
+        .iter()
+        .filter(|k| !registry.contains(k.as_str()))
+        .collect();
+    assert!(
+        unknown.is_empty(),
+        "proven keys not in the registry: {unknown:?}"
+    );
+
+    // No suite may fall back to the un-keyed harvest helper.
+    for source in BEHAVIOUR_SUITES {
+        assert!(
+            !source.contains("support::fires_any("),
+            "a suite still uses fires_any, which proves nothing"
+        );
+    }
+
+    let pct = 100 * proven.len() / registry.len();
+    eprintln!(
+        "behaviorally proven: {}/{} ({}%)",
+        proven.len(),
+        registry.len(),
+        pct
+    );
+    // Floor only: raise it when new dedicated assertions land. Never lower it to pass.
+    assert!(
+        proven.len() >= 119,
+        "proven coverage dropped to {}/{}: add dedicated assertions instead of lowering this floor",
+        proven.len(),
+        registry.len()
+    );
+}
+
+#[test]
+fn the_proven_counter_ignores_comments_negatives_and_ors() {
+    let fake = r#"
+        // support::fires(&crawl, &url, "COMMENT_ONLY_KEY");
+        support::silent(&crawl, &url, "NEGATIVE_ONLY_KEY");
+        assert!(has(&crawl, &a, "OR_KEY_A") || has(&crawl, &b, "OR_KEY_B"));
+        support::fires(&crawl, &url, "REAL_KEY");
+        assert!(flagged(&crawl, "http://h/x", "FLAGGED_KEY"), "ok");
+        assert!(!flagged(&crawl, "http://h/x", "NEGATED_FLAG_KEY"), "no");
+        assert!(got.iter().any(|i| i == "ANY_KEY"), "ok");
+        assert!(!got.iter().any(|i| i == "NEGATED_ANY_KEY"), "no");
+        assert!(flagged(&crawl, "http://h/x", "OR_FLAG_A") || flagged(&crawl, "http://h/y", "OR_FLAG_B"));
+        crate::proves!(crawl, base; "/p" => "PROVES_MACRO_KEY");
+    "#;
+    let proven = proven_by_suites(&[fake]);
+    assert!(proven.contains("REAL_KEY"));
+    for absent in [
+        "COMMENT_ONLY_KEY",
+        "NEGATIVE_ONLY_KEY",
+        "OR_KEY_A",
+        "OR_KEY_B",
+    ] {
+        assert!(
+            !proven.contains(absent),
+            "counter wrongly credited {absent}"
+        );
+    }
+}

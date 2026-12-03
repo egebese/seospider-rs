@@ -1,0 +1,250 @@
+[
+ {
+  "key": "accessibility",
+  "label": "Accessibility"
+ },
+ {
+  "key": "all_hreflang",
+  "label": "all_hreflang_urls"
+ },
+ {
+  "key": "alt_text_too_long",
+  "label": "Images with Alt Text Over X Characters"
+ },
+ {
+  "key": "canonical_chains",
+  "label": "Canonicals Chain Report {0}"
+ },
+ {
+  "key": "canonicals",
+  "label": "Canonicals"
+ },
+ {
+  "key": "chains_reports",
+  "label": "chains_reports"
+ },
+ {
+  "key": "combined_images_missing_alt",
+  "label": "Images Missing Alt Attribute & Text Inlinks"
+ },
+ {
+  "key": "cookies",
+  "label": "Cookies"
+ },
+ {
+  "key": "coverage",
+  "label": "coverage"
+ },
+ {
+  "key": "crawl_path",
+  "label": "crawl_path"
+ },
+ {
+  "key": "crawldiffoverview",
+  "label": "Comparison Crawl Overview Report by the Screaming Frog SEO Spider ({0})"
+ },
+ {
+  "key": "crawloverview",
+  "label": "Crawl Overview"
+ },
+ {
+  "key": "custom_extraction",
+  "label": "custom_extraction"
+ },
+ {
+  "key": "custom_summary_report",
+  "label": "custom_summary_report"
+ },
+ {
+  "key": "duplicate_content",
+  "label": "duplicate_content"
+ },
+ {
+  "key": "exporting",
+  "label": "exporting"
+ },
+ {
+  "key": "failure",
+  "label": "failure"
+ },
+ {
+  "key": "hreflang",
+  "label": "Hreflang"
+ },
+ {
+  "key": "hreflang_inconsistent_links",
+  "label": "hreflang_inconsistent_language_return_links"
+ },
+ {
+  "key": "hreflang_missing_links",
+  "label": "hreflang_missing_return_links"
+ },
+ {
+  "key": "hreflang_no_index_return_links",
+  "label": "hreflang_no_index_return_links"
+ },
+ {
+  "key": "hreflang_non_canonical_links",
+  "label": "hreflang_non_canonical_return_links"
+ },
+ {
+  "key": "http_headers",
+  "label": "HTTP Headers"
+ },
+ {
+  "key": "images_missing_alt_attribute",
+  "label": "Images Missing Alt Attribute Inlinks"
+ },
+ {
+  "key": "images_missing_alt_text",
+  "label": "Images Missing Alt Text Inlinks"
+ },
+ {
+  "key": "images_missing_image_title",
+  "label": "Images Missing Title Inlinks"
+ },
+ {
+  "key": "incorrectly_sized_images",
+  "label": "Incorrectly Sized Images"
+ },
+ {
+  "key": "insecure_form_urls",
+  "label": "insecure_form_urls"
+ },
+ {
+  "key": "issues_bulk_export",
+  "label": "issues_bulk_export"
+ },
+ {
+  "key": "issues_diff_summary",
+  "label": "issues_diff_summary"
+ },
+ {
+  "key": "issues_overview",
+  "label": "Issues Overview"
+ },
+ {
+  "key": "javascript_error_reporting",
+  "label": "javascript_error_reporting"
+ },
+ {
+  "key": "javascript_error_summary",
+  "label": "chrome_console_log_summary_report"
+ },
+ {
+  "key": "language_error",
+  "label": "spelling_and_grammar_errors"
+ },
+ {
+  "key": "language_error_summary",
+  "label": "language_error_summary"
+ },
+ {
+  "key": "language_errors",
+  "label": "language_errors"
+ },
+ {
+  "key": "links",
+  "label": "links"
+ },
+ {
+  "key": "near_duplicates",
+  "label": "near_duplicates"
+ },
+ {
+  "key": "orphan_pages",
+  "label": "orphan_pages"
+ },
+ {
+  "key": "oversized_images",
+  "label": "Images Over X kB Inlinks"
+ },
+ {
+  "key": "page_speed",
+  "label": "page_speed"
+ },
+ {
+  "key": "pagespeed",
+  "label": "PageSpeed"
+ },
+ {
+  "key": "pagespeed_opportunities",
+  "label": "pagespeed_opportunities_summary"
+ },
+ {
+  "key": "path_type",
+  "label": "path_type"
+ },
+ {
+  "key": "progress",
+  "label": "progress"
+ },
+ {
+  "key": "queued_urls",
+  "label": "Queued URLs Report"
+ },
+ {
+  "key": "redirect_and_canonical_chains",
+  "label": "Redirect and Canonical Chain Report {0}"
+ },
+ {
+  "key": "redirect_chains",
+  "label": "Redirects Chain Report {0}"
+ },
+ {
+  "key": "redirect_to_error",
+  "label": "redirect_to_error"
+ },
+ {
+  "key": "redirects",
+  "label": "Redirects"
+ },
+ {
+  "key": "redirects_error",
+  "label": "redirects_to_error"
+ },
+ {
+  "key": "segments",
+  "label": "segments"
+ },
+ {
+  "key": "semantic_similarity",
+  "label": "semantic_similarity"
+ },
+ {
+  "key": "serp_summary",
+  "label": "serp_summary"
+ },
+ {
+  "key": "structured_data",
+  "label": "structured_data"
+ },
+ {
+  "key": "structured_data_detailed",
+  "label": "structured_data_detailed"
+ },
+ {
+  "key": "structured_data_error",
+  "label": "structured_data_error_report"
+ },
+ {
+  "key": "structured_data_error_summary",
+  "label": "structured_data_error_summary_report"
+ },
+ {
+  "key": "structured_data_google_features",
+  "label": "google_rich_results_features_report"
+ },
+ {
+  "key": "structured_data_google_features_summary",
+  "label": "google_rich_results_features_summary_report"
+ },
+ {
+  "key": "url_inspection",
+  "label": "url_inspection"
+ },
+ {
+  "key": "writing_report_to_file",
+  "label": "writing_report_to_file"
+ }
+]

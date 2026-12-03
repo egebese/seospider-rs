@@ -1,0 +1,458 @@
+[
+ {
+  "name": "sf_get_config_spider",
+  "description": "Returns the current JSON configuration for SEO Spider. If a category is specified, only that category's configuration is returned, still keyed by its category name; otherwise the full configuration is returned. Either result can be passed straight back to sf_set_config_spider unchanged. Use sf_list_config_categories and sf_get_config_sub_schema to discover valid category names and their schemas.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_get_config_spider",
+   "id1274404172": "Returns the current JSON configuration for SEO Spider. If a category is specified, only that category's configuration is returned, still keyed by its category name; otherwise the full configuration is returned. Either result can be passed straight back to sf_set_config_spider unchanged. Use sf_list_config_categories and sf_get_config_sub_schema to discover valid category names and their schemas."
+  }
+ },
+ {
+  "name": "sf_export_seo_element_urls",
+  "description": "Export the URLs in one SEO element filter, with their data fields, as NDJSON to the file path you supply. Call sf_list_filters_for_seo_element for the filter names. A null value means the data is unavailable; do not guess or infer it. The 'urlContent' field is only exported when named in data_fields. It holds the visible text of HTML pages and base64 encoded images, so it can make the file very large: limit rows with max_rows and read the file line by line, not whole. The result is export metadata with one sample row, not the rows. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_export_seo_element_urls",
+   "id1274404172": "urlContent",
+   "id2015206484": "Export the URLs in one SEO element filter, with their data fields, as NDJSON to the file path you supply. Call sf_list_filters_for_seo_element for the filter names. A null value means the data is unavailable; do not guess or infer it. The 'urlContent' field is only exported when named in data_fields. It holds the visible text of HTML pages and base64 encoded images, so it can make the file very large: limit rows with max_rows and read the file line by line, not whole. The result is export metadata with one sample row, not the rows. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes.",
+   "id398034486": "segment_name",
+   "id2075756542": "Optional segment name. If omitted, will export all segments"
+  }
+ },
+ {
+  "name": "sf_list_config_categories",
+  "description": "Lists every top-level configuration category in SEO Spider. Each entry gives the category's 'name' - what sf_get_config_sub_schema and sf_get_config_spider take as their category, and what a sf_set_config_spider payload keys that category's contents under - and a one-line 'description' of what that category covers. Call sf_get_config_sub_schema for a category's full description and the fields it accepts.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_config_categories",
+   "id1274404172": "Lists every top-level configuration category in SEO Spider. Each entry gives the category's 'name' - what sf_get_config_sub_schema and sf_get_config_spider take as their category, and what a sf_set_config_spider payload keys that category's contents under - and a one-line 'description' of what that category covers. Call sf_get_config_sub_schema for a category's full description and the fields it accepts."
+  }
+ },
+ {
+  "name": "sf_list_issue_filter_keys",
+  "description": "Lists every issue the Spider can report, for the configuration currently loaded. Each entry gives the 'filterKey' to use as a key in issueOverridesConfig.overrides, the 'name' and 'tab' the UI shows it under, and the 'defaultType' and 'defaultPriority' it is classified as when nothing overrides it. Call this before writing issueOverridesConfig: filter keys are internal identifiers rather than UI filter names, and only the ones listed here can be overridden.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_issue_filter_keys",
+   "id1274404172": "Lists every issue the Spider can report, for the configuration currently loaded. Each entry gives the 'filterKey' to use as a key in issueOverridesConfig.overrides, the 'name' and 'tab' the UI shows it under, and the 'defaultType' and 'defaultPriority' it is classified as when nothing overrides it. Call this before writing issueOverridesConfig: filter keys are internal identifiers rather than UI filter names, and only the ones listed here can be overridden.",
+   "id2015206484": "filter",
+   "id398034486": "Optional case-insensitive substring. Only issues whose filterKey, name or tab contains it are returned, in English as well as the app's language. Underscores, hyphens and spaces are interchangeable, so 'meta description', 'META_DESCRIPTION' and 'meta-description' all match the same issues. If omitted, every issue is returned."
+  }
+ },
+ {
+  "name": "sf_cancel_task",
+  "description": "Cancels the background task currently running, freeing the SEO Spider to serve other tools. Use this when a task is taking too long or was started by mistake. Any partly completed work is discarded.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_cancel_task",
+   "id1274404172": "Cancels the background task currently running, freeing the SEO Spider to serve other tools. Use this when a task is taking too long or was started by mistake. Any partly completed work is discarded."
+  }
+ },
+ {
+  "name": "sf_generate_report",
+  "description": "Generates a report for the requested category and writes it to the file path you supply. Returns export metadata not the report contents. Use the sf_list_reports tool to get a list of all available reports. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes.",
+  "properties": {},
+  "statics": {
+   "id1274404172": "sf_generate_report",
+   "id398034486": "Format of export. The default is ",
+   "id2015206484": "Generates a report for the requested category and writes it to the file path you supply. Returns export metadata not the report contents. Use the sf_list_reports tool to get a list of all available reports. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes."
+  }
+ },
+ {
+  "name": "sf_crawl_from_list",
+  "description": "",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_crawl_from_list",
+   "id1274404172": "Starts a List mode crawl with URLs from a file or inline.",
+   "id2015206484": "list_mode_file",
+   "id398034486": "Path to a file containing URLs (one per line)",
+   "id2075756542": "list_mode_urls",
+   "id888437425": "Inline URLs to crawl (one per line)"
+  }
+ },
+ {
+  "name": "sf_list_fields_for_seo_element_filter",
+  "description": "List the available data fields for the supplied seo element name and filter type. The filter must be one this crawl actually filled, which for AI, Custom Extraction, Custom Search and Custom JavaScript means one configured before the crawl ran; call sf_list_filters_for_seo_element for the names and sf_get_config_spider for what is configured.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_fields_for_seo_element_filter",
+   "id1274404172": "List the available data fields for the supplied seo element name and filter type. The filter must be one this crawl actually filled, which for AI, Custom Extraction, Custom Search and Custom JavaScript means one configured before the crawl ran; call sf_list_filters_for_seo_element for the names and sf_get_config_spider for what is configured."
+  }
+ },
+ {
+  "name": "sf_url_content",
+  "description": "Optional the form to render the page content in. Defaults to ",
+  "properties": {},
+  "statics": {
+   "id1274404172": "sf_url_content",
+   "id398034486": "Optional the form to render the page content in. Defaults to ",
+   "id2015206484": "Get the content of a specific URL in the loaded crawl\\n- If the URL is an image, generates base64 encoded image content.\\n- If the URL has HTML content type, generates the page content in the form asked for.\\n"
+  }
+ },
+ {
+  "name": "sf_connect_api",
+  "description": "Connects SEO Spider to an external API using credentials already saved on this machine. It never accepts an API key: keys stay in the desktop app's config and must never be sent over MCP. Where sf_list_api_connections reports no stored credentials for the provider, the user must enter the key or authorise the account in the desktop app first. The account argument is the only choice on offer: the Search Console site, and the Google Analytics 4 account, property and data stream, are whatever the desktop app last saved. The reply names them, so read it before trusting that provider's data and ask the user to change the selection in the desktop app if it is wrong. Connecting an AI provider means prompts in a later crawl consume quota, so connect only when the user has asked for API analysis. Refused while a crawl is running: connect before starting one.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_connect_api",
+   "id2015206484": "gSCUrlInspectionConfig.configSelected",
+   "id1274404172": "Connects SEO Spider to an external API using credentials already saved on this machine. It never accepts an API key: keys stay in the desktop app's config and must never be sent over MCP. Where sf_list_api_connections reports no stored credentials for the provider, the user must enter the key or authorise the account in the desktop app first. The account argument is the only choice on offer: the Search Console site, and the Google Analytics 4 account, property and data stream, are whatever the desktop app last saved. The reply names them, so read it before trusting that provider's data and ask the user to change the selection in the desktop app if it is wrong. Connecting an AI provider means prompts in a later crawl consume quota, so connect only when the user has asked for API analysis. Refused while a crawl is running: connect before starting one.",
+   "id398034486": "provider",
+   "id2075756542": "The API to connect. See sf_list_api_connections for each API's connection state and stored-credential status.",
+   "id888437425": "account",
+   "id1394126125": "Optional Google account name for Google APIs such as ga4 and gsc. Valid values are that provider's 'googleAccount.savedAccounts' on sf_list_api_connections; an account not authorised in the desktop app is rejected. Omit to connect the saved default. Ignored by key-based providers."
+  }
+ },
+ {
+  "name": "sf_set_config_spider",
+  "description": "Applies a partial JSON configuration to SEO Spider. Only the fields present in the JSON are updated; all other settings retain their current values. A field holding a list is replaced by the list you send rather than merged into it, so send every entry you want to keep, not just the ones you are adding. Use sf_list_config_categories and sf_get_config_sub_schema to discover valid category names and their schemas.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_set_config_spider",
+   "id1274404172": "Applies a partial JSON configuration to SEO Spider. Only the fields present in the JSON are updated; all other settings retain their current values. A field holding a list is replaced by the list you send rather than merged into it, so send every entry you want to keep, not just the ones you are adding. Use sf_list_config_categories and sf_get_config_sub_schema to discover valid category names and their schemas.",
+   "id2015206484": "config",
+   "id398034486": "JSON configuration string containing one or more top-level config categories. Example: {\\\"crawlConfig\\\": {\\\"crawlerMode\\\": \\\"RENDER\\\"}, \\\"performanceConfig\\\": {\\\"limitPerformance\\\": true, \\\"urlRequestsPerSecond\\\": 4}}"
+  }
+ },
+ {
+  "name": "sf_read_text_file",
+  "description": "Read the contents of a text file. The whole file is returned only if it fits within the server's maximum response size; a file over that limit is rejected outright rather than truncated, so a large export has to be read a page at a time with the 'skip' and 'limit' arguments.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_read_text_file",
+   "id2075756542": "skip",
+   "id1394126125": "limit",
+   "id1274404172": "Read the contents of a text file. The whole file is returned only if it fits within the server's maximum response size; a file over that limit is rejected outright rather than truncated, so a large export has to be read a page at a time with the 'skip' and 'limit' arguments.",
+   "id2015206484": "path",
+   "id398034486": "Path to the text file to read, relative to the allowed base directory",
+   "id888437425": "Start reading the text file after first skipping the supplied number of lines",
+   "id1220036145": "Limit the number of lines read. Use with 'skip' to page through a file that is too large to return in one response"
+  }
+ },
+ {
+  "name": "sf_clear_crawl",
+  "description": "",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_clear_crawl",
+   "id1274404172": "Clear a paused crawl"
+  }
+ },
+ {
+  "name": "sf_pause_crawl",
+  "description": "",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_pause_crawl",
+   "id1274404172": "Pauses a running crawl"
+  }
+ },
+ {
+  "name": "sf_resume_crawl",
+  "description": "",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_resume_crawl",
+   "id1274404172": "Resumes a paused crawl"
+  }
+ },
+ {
+  "name": "sf_url_info",
+  "description": "",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_url_info",
+   "id1274404172": "Generates a JSON report with information on the supplied URL"
+  }
+ },
+ {
+  "name": "sf_url_links",
+  "description": "Lists all of the URL inlinks or outlinks depending on the links_direction argument.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_url_links",
+   "id2015206484": "inlinks",
+   "id398034486": "outlinks",
+   "id2075756542": "unique_outlinks",
+   "id1394126125": "Lists all of the URL inlinks or outlinks depending on the links_direction argument.",
+   "id1274404172": "links_direction",
+   "id888437425": "links_category"
+  }
+ },
+ {
+  "name": "sf_list_ai_prompt_targets",
+  "description": "Lists the prompt targets an AI prompt may use, for the configuration currently loaded. A prompt target is the crawled data sent to the model: it goes in a prompt's 'promptTarget' field when its promptType is SIMPLE, or inside curly braces in the prompt text when its promptType is ADVANCED. Each entry gives the 'promptTarget' name to write, the 'label' the UI shows for it, the 'group' it is filed under, and the 'contentType' of prompt it belongs to. Call this before writing a prompt: the names are internal identifiers rather than UI column headings, and an unrecognised one is rejected when the config is applied. Custom extractor and custom JavaScript targets are only listed once the extractor or snippet they read has itself been configured.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_ai_prompt_targets",
+   "id1274404172": "Lists the prompt targets an AI prompt may use, for the configuration currently loaded. A prompt target is the crawled data sent to the model: it goes in a prompt's 'promptTarget' field when its promptType is SIMPLE, or inside curly braces in the prompt text when its promptType is ADVANCED. Each entry gives the 'promptTarget' name to write, the 'label' the UI shows for it, the 'group' it is filed under, and the 'contentType' of prompt it belongs to. Call this before writing a prompt: the names are internal identifiers rather than UI column headings, and an unrecognised one is rejected when the config is applied. Custom extractor and custom JavaScript targets are only listed once the extractor or snippet they read has itself been configured.",
+   "id2015206484": "contentType",
+   "id398034486": "Optional prompt content type - HTML, PDF or IMAGE. Only the targets a prompt of that content type may use are returned. If omitted, every target is returned."
+  }
+ },
+ {
+  "name": "sf_generate_bulk_export",
+  "description": "Generates a bulk export for the requested category and writes it to the output path you supply. Returns export metadata, not the exported data. Use the sf_list_bulk_exports tool to get a list of all available bulk exports. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes.",
+  "properties": {},
+  "statics": {
+   "id1274404172": "sf_generate_bulk_export",
+   "id398034486": "output_path",
+   "id888437425": "Format of export: ",
+   "id2015206484": "Generates a bulk export for the requested category and writes it to the output path you supply. Returns export metadata, not the exported data. Use the sf_list_bulk_exports tool to get a list of all available bulk exports. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes.",
+   "id2075756542": "Output path (relative to the allowed base directory) to write the export to. For single-file exports this is a file path; for multi-file exports this is a directory path, created if it does not exist. Use '.' for the allowed base directory",
+   "id1394126125": "The data fields to export. If empty all available data fields will be exported. For multi-file exports this has no effect."
+  }
+ },
+ {
+  "name": "sf_export_embeddings",
+  "description": "Generates a CSV file with the URL and embeddings. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_export_embeddings",
+   "id1274404172": "Generates a CSV file with the URL and embeddings. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes."
+  }
+ },
+ {
+  "name": "sf_get_config_sub_schema",
+  "description": "Returns the full JSON Schema for a configuration sub-category. It describes the object that goes under the category name in a sf_set_config_spider payload, not the payload itself. Use sf_list_config_categories first to discover available category names.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_get_config_sub_schema",
+   "id1274404172": "Returns the full JSON Schema for a configuration sub-category. It describes the object that goes under the category name in a sf_set_config_spider payload, not the payload itself. Use sf_list_config_categories first to discover available category names."
+  }
+ },
+ {
+  "name": "sf_open_url_in_browser",
+  "description": "The destination to open in the web browser. This can be a standard web address (e.g., https://google.com) or a local file path relative to the allowed base directory.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_open_url_in_browser",
+   "id1274404172": "Opens the URL or absolute file path in an external browser",
+   "id2015206484": "The destination to open in the web browser. This can be a standard web address (e.g., https://google.com) or a local file path relative to the allowed base directory."
+  }
+ },
+ {
+  "name": "sf_list_crawls",
+  "description": "",
+  "properties": {},
+  "statics": {
+   "id2015206484": "sf_list_crawls",
+   "id2075756542": "limit",
+   "id888437425": "The number of recent crawls to return. Defaults to 10"
+  }
+ },
+ {
+  "name": "sf_create_directory",
+  "description": "Create a new directory or ensure a directory exists. Can create multiple nested directories in one operation. If the directory already exists, this operation will succeed silently. Perfect for setting up directory structures for projects or ensuring required paths exist. Only works within allowed directories.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_create_directory",
+   "id1274404172": "Create a new directory or ensure a directory exists. Can create multiple nested directories in one operation. If the directory already exists, this operation will succeed silently. Perfect for setting up directory structures for projects or ensuring required paths exist. Only works within allowed directories.",
+   "id2015206484": "path",
+   "id398034486": "Path to the directory to create, relative to the allowed base directory"
+  }
+ },
+ {
+  "name": "sf_crawl_progress",
+  "description": "Get the progress of a running crawl. 'crawlRunning' is false once the crawl has stopped, whether it finished on its own, was paused or has not started yet - poll this to find out when a crawl launched by sf_crawl is over. If the crawl stopped with only the start URL completed, it most likely failed: call sf_check_faq_before_answering before telling the user why. 'crawlProgress.percentComplete' reaching 100 does not mean the crawl is over: it is the share of queued URLs already done, and more can still be queued. Post-crawl work continues after that, so wait for 'postCrawlAnalysisProgress.percentComplete' to reach 100 as well before reading results that crawl analysis populates. While 'crawlRunning' is true the tools that export or report, read a crawled URL, change the configuration, load a crawl or start one are refused as busy, so wait for it to be false before calling them - crawl analysis and a crawl being saved count as running too. 'crawlId' identifies the crawl the SEO Spider has open.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_crawl_progress",
+   "id1274404172": "Get the progress of a running crawl. 'crawlRunning' is false once the crawl has stopped, whether it finished on its own, was paused or has not started yet - poll this to find out when a crawl launched by sf_crawl is over. If the crawl stopped with only the start URL completed, it most likely failed: call sf_check_faq_before_answering before telling the user why. 'crawlProgress.percentComplete' reaching 100 does not mean the crawl is over: it is the share of queued URLs already done, and more can still be queued. Post-crawl work continues after that, so wait for 'postCrawlAnalysisProgress.percentComplete' to reach 100 as well before reading results that crawl analysis populates. While 'crawlRunning' is true the tools that export or report, read a crawled URL, change the configuration, load a crawl or start one are refused as busy, so wait for it to be false before calling them - crawl analysis and a crawl being saved count as running too. 'crawlId' identifies the crawl the SEO Spider has open."
+  }
+ },
+ {
+  "name": "sf_list_bulk_exports",
+  "description": "",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_bulk_exports",
+   "id1274404172": "Lists all available bulk exports"
+  }
+ },
+ {
+  "name": "sf_list_reports",
+  "description": "",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_reports",
+   "id1274404172": "Lists all available reports"
+  }
+ },
+ {
+  "name": "sf_export_crawl",
+  "description": "Export the currently loaded crawl. Only the following modes are supported: ",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_export_crawl",
+   "id1274404172": "Export the currently loaded crawl. Only the following modes are supported: "
+  }
+ },
+ {
+  "name": "sf_write_text_file",
+  "description": "Writes UTF-8 content to a text file. Caution, will overwrite existing files without warning",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_write_text_file",
+   "id1274404172": "Writes UTF-8 content to a text file. Caution, will overwrite existing files without warning",
+   "id2015206484": "path",
+   "id398034486": "Path where the text file will be written, relative to the allowed base directory",
+   "id2075756542": "content",
+   "id888437425": "The text content to write to file"
+  }
+ },
+ {
+  "name": "sf_list_segment_query_columns",
+  "description": "Lists the columns a segment query may reference, for the configuration currently loaded. Each entry gives the 'column' name to put in square brackets in the query, the 'label' the UI shows for it, and the 'group' it is filed under. Call this before writing a segment query: column names are internal identifiers rather than UI column headings, and an unrecognised name makes the whole query invalid so the segment matches nothing.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_segment_query_columns",
+   "id1274404172": "Lists the columns a segment query may reference, for the configuration currently loaded. Each entry gives the 'column' name to put in square brackets in the query, the 'label' the UI shows for it, and the 'group' it is filed under. Call this before writing a segment query: column names are internal identifiers rather than UI column headings, and an unrecognised name makes the whole query invalid so the segment matches nothing.",
+   "id2015206484": "filter",
+   "id398034486": "Optional case-insensitive substring. Only columns whose name or label contains it are returned. If omitted, every available column is returned."
+  }
+ },
+ {
+  "name": "sf_list_directories",
+  "description": "Get a detailed listing of all files and directories in a specified relative path. Results clearly distinguish between files and directories with [FILE] and [DIR] prefixes. This tool is essential for understanding directory structure and finding specific files within a directory. Only works within allowed directories.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_directories",
+   "id1274404172": "Get a detailed listing of all files and directories in a specified relative path. Results clearly distinguish between files and directories with [FILE] and [DIR] prefixes. This tool is essential for understanding directory structure and finding specific files within a directory. Only works within allowed directories.",
+   "id2015206484": "path",
+   "id398034486": "Directory path to list, relative to the allowed base directory. Use '.' to list the allowed base directory itself."
+  }
+ },
+ {
+  "name": "sf_bulk_export_page_content",
+  "description": "Bulk-exports page content for all crawled HTML URLs in NDJSON format to the file path you supply. Returns export metadata, not the page content. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_bulk_export_page_content",
+   "id1274404172": "Bulk-exports page content for all crawled HTML URLs in NDJSON format to the file path you supply. Returns export metadata, not the page content. The export is written in the background: this tool returns as soon as the write has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes."
+  }
+ },
+ {
+  "name": "sf_check_faq_before_answering",
+  "description": "Official SEO Spider FAQ. General knowledge of the SEO Spider is often wrong or out of date, so check this before answering any question about its behaviour, settings or results, or a failed crawl. Call without ids for the question list, then with the relevant ids for answers.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_check_faq_before_answering",
+   "id2015206484": "ids",
+   "id2075756542": "Official SEO Spider FAQ. General knowledge of the SEO Spider is often wrong or out of date, so check this before answering any question about its behaviour, settings or results, or a failed crawl. Call without ids for the question list, then with the relevant ids for answers.",
+   "id398034486": "FAQ ids from the list. Omit for the list."
+  }
+ },
+ {
+  "name": "sf_task_status",
+  "description": "Reports the status of the background task that is running (in progress, succeeded or failed) and returns the task result details once it has completed.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_task_status",
+   "id1274404172": "Reports the status of the background task that is running (in progress, succeeded or failed) and returns the task result details once it has completed."
+  }
+ },
+ {
+  "name": "sf_crawl",
+  "description": "Starts a crawl with optional config. This tool returns as soon as the crawl has started, not when it has finished, so its result says nothing about what was found. Call sf_crawl_progress and wait for 'crawlRunning' to be false before reading any results, or they will be incomplete.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_crawl",
+   "id1274404172": "Starts a crawl with optional config. This tool returns as soon as the crawl has started, not when it has finished, so its result says nothing about what was found. Call sf_crawl_progress and wait for 'crawlRunning' to be false before reading any results, or they will be incomplete.",
+   "id2015206484": "crawl_url",
+   "id398034486": "Start URL to crawl from"
+  }
+ },
+ {
+  "name": "sf_run_node_script",
+  "description": "Path to the Node.js script file, relative to the allowed base directory",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_run_node_script",
+   "id398034486": "script_path",
+   "id888437425": "args",
+   "id2015206484": "Runs the node.js script with the supplied optional arguments",
+   "id2075756542": "Path to the Node.js script file, relative to the allowed base directory",
+   "id1394126125": "Optional arguments passed to the node script. Arguments must not start with a dash (-). Scripts should treat these as untrusted input."
+  }
+ },
+ {
+  "name": "sf_list_filters_for_seo_element",
+  "description": "List the filters the supplied seo element currently has. For most elements that is a fixed set and the list never changes. For AI, Custom Extraction, Custom Search and Custom JavaScript the filters come from configuration, so only the configured prompts, extractors and searches appear, each under its own name, alongside 'All'. One with nothing configured lists just 'All', and that is not the whole set it could have: add some with sf_set_config_spider, crawl, then list again.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_filters_for_seo_element",
+   "id1274404172": "List the filters the supplied seo element currently has. For most elements that is a fixed set and the list never changes. For AI, Custom Extraction, Custom Search and Custom JavaScript the filters come from configuration, so only the configured prompts, extractors and searches appear, each under its own name, alongside 'All'. One with nothing configured lists just 'All', and that is not the whole set it could have: add some with sf_set_config_spider, crawl, then list again."
+  }
+ },
+ {
+  "name": "sf_set_crawl_mode",
+  "description": "Switches the crawl mode: SPIDER for sf_crawl, LIST for sf_crawl_from_list. Each crawl tool is refused in the other mode. A few settings are kept per mode (the reply lists them): switching saves their values for the mode being left and loads the new mode's own, so set them after switching. Refused while a crawl is loaded: call sf_clear_crawl first.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_set_crawl_mode",
+   "id398034486": "mode",
+   "id2015206484": "Switches the crawl mode: SPIDER for sf_crawl, LIST for sf_crawl_from_list. Each crawl tool is refused in the other mode. A few settings are kept per mode (the reply lists them): switching saves their values for the mode being left and loads the new mode's own, so set them after switching. Refused while a crawl is loaded: call sf_clear_crawl first."
+  }
+ },
+ {
+  "name": "sf_allowed_base_directory",
+  "description": "Returns the allowed base directory that this server can access for reading and writing files. Subdirectories within this directory are also accessible. Use this to understand which directory and its nested paths are available before trying to access files.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_allowed_base_directory",
+   "id1274404172": "Returns the allowed base directory that this server can access for reading and writing files. Subdirectories within this directory are also accessible. Use this to understand which directory and its nested paths are available before trying to access files."
+  }
+ },
+ {
+  "name": "sf_get_url_screenshot",
+  "description": "Get the stored screenshot of the web page for the URL. If a file path is supplied will save the image to that file.  If no file path is supplied will return the base64 encoded image string.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_get_url_screenshot",
+   "id1274404172": "Get the stored screenshot of the web page for the URL. If a file path is supplied will save the image to that file.  If no file path is supplied will return the base64 encoded image string."
+  }
+ },
+ {
+  "name": "sf_list_api_connections",
+  "description": "Lists every external API SEO Spider can use and its live connection state, as 'googleApis' and 'otherApis'. An API's data reaches a crawl only when it is connected here; a crawl using a disconnected provider still succeeds, its columns just come back empty, so check here before trusting empty columns. Each entry's 'api' is the provider argument for sf_connect_api, and 'configCategory' is the category sf_set_config_spider takes for its options, or null where none of them can be set over MCP. 'hasStoredCredentials: false' means the user must supply the key or authorise the account in the desktop app first - retrying will not help. 'googleApis' also report 'googleAccount': 'savedAccounts', the only valid account arguments, plus 'defaultAccount', 'connectedAccount' and 'selection' - what that account connects, such as a Search Console site or a GA4 account, property and data stream. A selection cannot be chosen over MCP; where there is none, name a saved account or ask the user to select one in the desktop app.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_list_api_connections",
+   "id1274404172": "Lists every external API SEO Spider can use and its live connection state, as 'googleApis' and 'otherApis'. An API's data reaches a crawl only when it is connected here; a crawl using a disconnected provider still succeeds, its columns just come back empty, so check here before trusting empty columns. Each entry's 'api' is the provider argument for sf_connect_api, and 'configCategory' is the category sf_set_config_spider takes for its options, or null where none of them can be set over MCP. 'hasStoredCredentials: false' means the user must supply the key or authorise the account in the desktop app first - retrying will not help. 'googleApis' also report 'googleAccount': 'savedAccounts', the only valid account arguments, plus 'defaultAccount', 'connectedAccount' and 'selection' - what that account connects, such as a Search Console site or a GA4 account, property and data stream. A selection cannot be chosen over MCP; where there is none, name a saved account or ask the user to select one in the desktop app."
+  }
+ },
+ {
+  "name": "sf_disconnect_api",
+  "description": "Disconnects SEO Spider from an external API. Saved credentials are untouched: the desktop app keeps the key or authorised account, so sf_connect_api can reconnect without the user doing anything. A later crawl then collects no data for that API, leaving its columns empty, so disconnect an API the user no longer wants requested - an AI provider, whose prompts consume quota on every crawl, most of all. A provider that is not connected is reported as such rather than failing. Refused while a crawl is running: disconnect between crawls.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_disconnect_api",
+   "id1274404172": "Disconnects SEO Spider from an external API. Saved credentials are untouched: the desktop app keeps the key or authorised account, so sf_connect_api can reconnect without the user doing anything. A later crawl then collects no data for that API, leaving its columns empty, so disconnect an API the user no longer wants requested - an AI provider, whose prompts consume quota on every crawl, most of all. A provider that is not connected is reported as such rather than failing. Refused while a crawl is running: disconnect between crawls.",
+   "id2015206484": "provider",
+   "id398034486": "The API to disconnect. See sf_list_api_connections for each API's connection state."
+  }
+ },
+ {
+  "name": "sf_npm_install",
+  "description": "Executes npm install <dependency> to install a specific package.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_npm_install",
+   "id1274404172": "Executes npm install <dependency> to install a specific package.",
+   "id2015206484": "dependency",
+   "id398034486": "Node dependency to install"
+  }
+ },
+ {
+  "name": "sf_load_crawl",
+  "description": "Loads a crawl into the SEO Spider application. The load runs in the background: this tool returns as soon as the load has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes.",
+  "properties": {},
+  "statics": {
+   "id1494053512": "sf_load_crawl",
+   "id1274404172": "Loads a crawl into the SEO Spider application. The load runs in the background: this tool returns as soon as the load has started. Call sf_task_status to check its progress and to retrieve the result once it has completed, or sf_cancel_task to stop it before it finishes."
+  }
+ }
+]

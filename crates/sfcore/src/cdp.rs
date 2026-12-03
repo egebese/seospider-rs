@@ -1,0 +1,481 @@
+//! Browser automation over the Chrome DevTools Protocol.
+//!
+//! The original renders pages in a bundled Chromium and runs axe-core inside the page
+//! (`seo/spider/spider/b/a/id556384947` injects `/axe-core/axe.min.js` then calls
+//! `axe.run({runOnly: rules})`). This module does the same against an installed Chrome:
+//! launch headless, open a target, navigate, inject, evaluate, screenshot.
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio_tungstenite::tungstenite::Message;
+
+#[derive(Debug, Clone, Default)]
+pub struct Rendered {
+    pub html: String,
+    pub console: Vec<String>,
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+    pub info: Vec<String>,
+    pub debug: Vec<String>,
+    pub screenshot: Option<Vec<u8>>,
+    pub error: Option<String>,
+}
+
+pub fn find_chrome() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("SF_CHROME") {
+        let path = PathBuf::from(p);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    for candidate in [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/google-chrome-stable",
+        "/snap/bin/chromium",
+    ] {
+        if Path::new(candidate).exists() {
+            return Some(PathBuf::from(candidate));
+        }
+    }
+    None
+}
+
+fn free_port() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    drop(listener);
+    Some(port)
+}
+
+/// A headless Chrome process driven over CDP. Drop kills it and removes the profile.
+pub struct Browser {
+    child: Option<tokio::process::Child>,
+    pub http_base: String,
+    user_data: PathBuf,
+}
+
+impl Drop for Browser {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.start_kill();
+            let _ = std::fs::remove_dir_all(&self.user_data);
+        }
+    }
+}
+
+impl Browser {
+    pub async fn launch() -> Result<Browser, String> {
+        let chrome = find_chrome().ok_or_else(|| {
+            "no Chrome/Chromium found; install Google Chrome or set SF_CHROME".to_string()
+        })?;
+        let port = free_port().ok_or_else(|| "no free TCP port".to_string())?;
+        let user_data = std::env::temp_dir().join(format!(
+            "sf-cdp-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&user_data);
+        let child = tokio::process::Command::new(&chrome)
+            .arg("--headless=new")
+            .args([
+                "--disable-gpu",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-dev-shm-usage",
+                "--disable-extensions",
+                "--mute-audio",
+                "--hide-scrollbars",
+            ])
+            .arg(format!("--remote-debugging-port={port}"))
+            .arg(format!("--user-data-dir={}", user_data.display()))
+            .arg("about:blank")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("launch {}: {e}", chrome.display()))?;
+        let browser = Browser {
+            child: Some(child),
+            http_base: format!("http://127.0.0.1:{port}"),
+            user_data,
+        };
+        for _ in 0..120 {
+            if devtools_ready(&browser.http_base).await {
+                return Ok(browser);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Err("Chrome DevTools endpoint did not start".into())
+    }
+
+    pub async fn open(&self, url: &str) -> Result<Target, String> {
+        let encoded =
+            percent_encoding::utf8_percent_encode(url, percent_encoding::NON_ALPHANUMERIC);
+        let body = reqwest::Client::new()
+            .put(format!("{}/json/new?{encoded}", self.http_base))
+            .send()
+            .await
+            .map_err(|e| format!("create target: {e}"))?
+            .text()
+            .await
+            .map_err(|e| e.to_string())?;
+        let value: Value = serde_json::from_str(&body).map_err(|e| format!("bad target: {e}"))?;
+        let ws = value
+            .get("webSocketDebuggerUrl")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target had no webSocketDebuggerUrl".to_string())?
+            .to_string();
+        Target::connect(&ws).await
+    }
+}
+
+async fn devtools_ready(base: &str) -> bool {
+    reqwest::Client::new()
+        .get(format!("{base}/json/version"))
+        .timeout(Duration::from_millis(500))
+        .send()
+        .await
+        .map(|r| r.status().is_success())
+        .unwrap_or(false)
+}
+
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// One CDP connection to one page target.
+pub struct Target {
+    ws: Ws,
+    next_id: u32,
+    events: Vec<Value>,
+}
+
+impl Target {
+    async fn connect(ws_url: &str) -> Result<Target, String> {
+        let (ws, _) = tokio_tungstenite::connect_async(ws_url)
+            .await
+            .map_err(|e| format!("cdp connect: {e}"))?;
+        Ok(Target {
+            ws,
+            next_id: 1,
+            events: Vec::new(),
+        })
+    }
+
+    async fn read_frame(&mut self, timeout: Duration) -> Result<Value, String> {
+        let frame = tokio::time::timeout(timeout, self.ws.next())
+            .await
+            .map_err(|_| "cdp timeout".to_string())?
+            .ok_or_else(|| "cdp socket closed".to_string())?
+            .map_err(|e| format!("cdp frame: {e}"))?;
+        match frame {
+            Message::Text(t) => serde_json::from_str(&t).map_err(|e| format!("cdp json: {e}")),
+            Message::Close(_) => Err("cdp closed".into()),
+            _ => Err("cdp non-text frame".into()),
+        }
+    }
+
+    /// Send a command and wait for its reply, buffering any events that arrive first.
+    pub async fn send(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let message = serde_json::json!({"id": id, "method": method, "params": params});
+        self.ws
+            .send(Message::Text(message.to_string()))
+            .await
+            .map_err(|e| format!("cdp send: {e}"))?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(format!("cdp timeout waiting for {method}"));
+            }
+            let value = self.read_frame(remaining).await?;
+            if value.get("id").and_then(|v| v.as_u64()) == Some(id as u64) {
+                if let Some(err) = value.get("error") {
+                    return Err(format!("cdp {method}: {err}"));
+                }
+                return Ok(value.get("result").cloned().unwrap_or(Value::Null));
+            }
+            self.events.push(value);
+        }
+    }
+
+    /// Evaluate a page expression (awaiting promises) and return its value.
+    pub async fn evaluate(&mut self, expression: &str) -> Result<Value, String> {
+        let result = self
+            .send(
+                "Runtime.evaluate",
+                serde_json::json!({
+                    "expression": expression,
+                    "awaitPromise": true,
+                    "returnByValue": true,
+                    "userGesture": true,
+                    "timeout": 90_000
+                }),
+            )
+            .await?;
+        if let Some(exc) = result.get("exceptionDetails") {
+            let text = exc
+                .pointer("/exception/description")
+                .and_then(|v| v.as_str())
+                .or_else(|| exc.get("text").and_then(|v| v.as_str()))
+                .unwrap_or("page threw");
+            return Err(format!("page error: {text}"));
+        }
+        Ok(result
+            .pointer("/result/value")
+            .cloned()
+            .unwrap_or(Value::Null))
+    }
+
+    /// Navigate and wait for the load event, then settle for `settle_ms`.
+    pub async fn goto(&mut self, url: &str, settle_ms: u64) -> Result<(), String> {
+        self.send("Page.enable", Value::Null).await?;
+        self.send("Runtime.enable", Value::Null).await?;
+        self.send("Log.enable", Value::Null).await.ok();
+        self.send("Page.navigate", serde_json::json!({"url": url}))
+            .await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
+        loop {
+            if let Some(pos) = self.events.iter().position(|e| {
+                e.get("method").and_then(|m| m.as_str()) == Some("Page.loadEventFired")
+            }) {
+                self.events.remove(pos);
+                break;
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let value = self
+                .read_frame(remaining.min(Duration::from_millis(250)))
+                .await;
+            match value {
+                Ok(v) => self.events.push(v),
+                Err(e) if e.starts_with("cdp timeout") => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        if settle_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(settle_ms)).await;
+        }
+        Ok(())
+    }
+
+    pub async fn html(&mut self) -> String {
+        self.evaluate("document.documentElement.outerHTML")
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(|s| s.to_string()))
+            .unwrap_or_default()
+    }
+
+    pub async fn screenshot(&mut self) -> Result<Vec<u8>, String> {
+        let result = self
+            .send(
+                "Page.captureScreenshot",
+                serde_json::json!({"format": "png", "captureBeyondViewport": true}),
+            )
+            .await?;
+        let data = result
+            .get("data")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "no screenshot data".to_string())?;
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Console messages and uncaught exceptions, in arrival order.
+    pub fn console_messages(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for event in &self.events {
+            match event.get("method").and_then(|m| m.as_str()) {
+                Some("Runtime.consoleAPICalled") => {
+                    let level = event
+                        .pointer("/params/type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("log")
+                        .to_string();
+                    let text = event
+                        .pointer("/params/args")
+                        .and_then(|a| a.as_array())
+                        .map(|args| {
+                            args.iter()
+                                .map(|a| {
+                                    a.get("value")
+                                        .map(|v| {
+                                            v.as_str()
+                                                .map(|s| s.to_string())
+                                                .unwrap_or_else(|| v.to_string())
+                                        })
+                                        .or_else(|| {
+                                            a.get("description")
+                                                .and_then(|d| d.as_str())
+                                                .map(|s| s.to_string())
+                                        })
+                                        .unwrap_or_default()
+                                })
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .unwrap_or_default();
+                    out.push((level, text));
+                }
+                Some("Runtime.exceptionThrown") => {
+                    let text = event
+                        .pointer("/params/exceptionDetails/text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("exception");
+                    let desc = event
+                        .pointer("/params/exceptionDetails/exception/description")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    out.push(("error".into(), format!("{text} {desc}").trim().to_string()));
+                }
+                Some("Log.entryAdded") => {
+                    let level = event
+                        .pointer("/params/entry/level")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("info")
+                        .to_string();
+                    let text = event
+                        .pointer("/params/entry/text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    out.push((level, text));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    pub async fn close(mut self) {
+        let _ = self.send("Page.close", Value::Null).await;
+    }
+}
+
+/// Inject axe-core and run `rule_ids` over the document.
+/// Returns `ruleId -> target selectors` for every violation.
+pub async fn run_axe(
+    target: &mut Target,
+    axe_source: &str,
+    rule_ids: &[String],
+) -> Result<HashMap<String, Vec<String>>, String> {
+    // Inject once per page; guard against re-definition when several pages share a target.
+    if target
+        .evaluate("typeof axe === 'undefined'")
+        .await
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+    {
+        target.evaluate(axe_source).await?;
+    }
+    let rules_json = serde_json::to_string(rule_ids).unwrap_or_else(|_| "[]".into());
+    let script = format!(
+        r#"(async function(){{
+  const rules = {rules_json};
+  const result = await axe.run(document, {{runOnly: {{type: 'rule', values: rules}}}});
+  const out = {{}};
+  for (const v of result.violations) {{
+    out[v.id] = v.nodes.slice(0, 50).map(function(n) {{
+      return (n.target && n.target.join(' ')) || '';
+    }});
+  }}
+  return JSON.stringify(out);
+}})()"#
+    );
+    let value = target.evaluate(&script).await?;
+    let text = value.as_str().unwrap_or("{}");
+    let parsed: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    if let Some(map) = parsed.as_object() {
+        for (rule, targets) in map {
+            out.insert(
+                rule.clone(),
+                targets
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// Render a URL: HTML, console output, optional screenshot.
+pub async fn render_page(
+    browser: &Browser,
+    url: &str,
+    wait_ms: u64,
+    screenshot: bool,
+    console: bool,
+) -> Result<Rendered, String> {
+    let mut target = browser.open(url).await?;
+    target.goto(url, wait_ms).await?;
+    let mut out = Rendered {
+        html: target.html().await,
+        ..Default::default()
+    };
+    if console {
+        for (level, text) in target.console_messages() {
+            match level.as_str() {
+                "error" | "assert" => out.errors.push(text),
+                "warning" | "warn" => out.warnings.push(text),
+                "info" => out.info.push(text),
+                "debug" => out.debug.push(text),
+                _ => out.console.push(text),
+            }
+        }
+    }
+    if screenshot {
+        out.screenshot = target.screenshot().await.ok();
+    }
+    target.close().await;
+    Ok(out)
+}
+
+/// Convenience for one-off renders (launches its own browser).
+pub async fn render_once(url: &str, wait_ms: u64) -> Result<Rendered, String> {
+    let browser = Browser::launch().await?;
+    render_page(&browser, url, wait_ms, false, true).await
+}
+
+pub async fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let mut file = tokio::fs::File::create(path)
+        .await
+        .map_err(|e| e.to_string())?;
+    file.write_all(bytes).await.map_err(|e| e.to_string())
+}
+
+pub async fn read_text(path: &Path) -> Result<String, String> {
+    tokio::fs::read_to_string(path)
+        .await
+        .map_err(|e| format!("{}: {e}", path.display()))
+}

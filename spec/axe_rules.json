@@ -1,0 +1,572 @@
+[
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_INPUT_FIELD_NAME",
+  "axeRuleId": "aria-input-field-name",
+  "description": "ARIA input fields must have an accessible name.",
+  "tip": "Ensure every ARIA input field has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LANDMARK_BANNER_IS_TOP_LEVEL",
+  "axeRuleId": "landmark-banner-is-top-level",
+  "description": "Banner landmark should not be contained in another landmark.",
+  "tip": "Ensure the banner landmark is at top level."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_SERVER_SIDE_IMAGE_MAP",
+  "axeRuleId": "server-side-image-map",
+  "description": "Server-side image maps must not be used.",
+  "tip": "Ensure that server-side image maps are not used."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_EMPTY_HEADING",
+  "axeRuleId": "empty-heading",
+  "description": "Headings should not be empty.",
+  "tip": "Ensure headings have discernible text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_REQUIRED_PARENT",
+  "axeRuleId": "aria-required-parent",
+  "description": "Certain ARIA roles must be contained by particular parents.",
+  "tip": "Ensure elements with an ARIA role that require parent roles are contained by them."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LANDMARK_NO_DUPLICATE_CONTENTINFO",
+  "axeRuleId": "landmark-no-duplicate-contentinfo",
+  "description": "Document should not have more than one contentinfo landmark.",
+  "tip": "Ensure the document has at most one contentinfo landmark."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_INPUT_IMAGE_ALT",
+  "axeRuleId": "input-image-alt",
+  "description": "Image buttons must have alternate text.",
+  "tip": "Ensure <input type=\"image\"> elements have alternate text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_CONDITIONAL_ATTR",
+  "axeRuleId": "aria-conditional-attr",
+  "description": "ARIA attributes must be used as specified for the element's role.",
+  "tip": "Ensure ARIA attributes are used as described in the specification of the element's role."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_META_VIEWPORT",
+  "axeRuleId": "meta-viewport",
+  "description": "Zooming and scaling must not be disabled.",
+  "tip": "Ensure <meta name=\"viewport\"> does not disable text scaling and zooming."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_DIALOG_NAME",
+  "axeRuleId": "aria-dialog-name",
+  "description": "ARIA dialog and alertdialog nodes should have an accessible name.",
+  "tip": "Ensure every ARIA dialog and alertdialog node has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_FRAME_TITLE",
+  "axeRuleId": "frame-title",
+  "description": "Frames must have an accessible name.",
+  "tip": "Ensure <iframe> and <frame> elements have an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LANDMARK_MAIN_IS_TOP_LEVEL",
+  "axeRuleId": "landmark-main-is-top-level",
+  "description": "Main landmark should not be contained in another landmark.",
+  "tip": "Ensure the main landmark is at top level."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_TEXT",
+  "axeRuleId": "aria-text",
+  "description": "\"role=text\" should have no focusable descendants.",
+  "tip": "Ensure role=\"text\" is used on elements with no focusable descendants."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LINK_IN_TEXT_BLOCK",
+  "axeRuleId": "link-in-text-block",
+  "description": "Links must be distinguishable without relying on color.",
+  "tip": "Ensure links are distinguished from surrounding text in a way that does not rely on color."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_BRAILLE_EQUIVALENT",
+  "axeRuleId": "aria-braille-equivalent",
+  "description": "aria-braille attributes must have a non-braille equivalent.",
+  "tip": "Ensure aria-braillelabel and aria-brailleroledescription have a non-braille equivalent."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_META_REFRESH",
+  "axeRuleId": "meta-refresh",
+  "description": "Delayed refresh under 20 hours must not be used.",
+  "tip": "Ensure <meta http-equiv=\"refresh\"> is not used for delayed refresh."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_MARQUEE",
+  "axeRuleId": "marquee",
+  "description": "<marquee> elements are deprecated and must not be used.",
+  "tip": "Ensure <marquee> elements are not used."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_TABLE_DUPLICATE_NAME",
+  "axeRuleId": "table-duplicate-name",
+  "description": "Tables should not have the same summary and caption.",
+  "tip": "Ensure the <caption> element does not contain the same text as the summary attribute."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_HIDDEN_BODY",
+  "axeRuleId": "aria-hidden-body",
+  "description": "aria-hidden=\"true\" must not be present on the document body.",
+  "tip": "Ensure aria-hidden=\"true\" is not present on the document body.."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_HTML_LANG_VALID",
+  "axeRuleId": "html-lang-valid",
+  "description": "<html> element must have a valid value for the lang attribute.",
+  "tip": "Ensure the lang attribute of the <html> element has a valid value."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_PROGRESSBAR_NAME",
+  "axeRuleId": "aria-progressbar-name",
+  "description": "ARIA progressbar nodes must have an accessible name.",
+  "tip": "Ensure every ARIA progressbar node has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_BYPASS",
+  "axeRuleId": "bypass",
+  "description": "Page must have means to bypass repeated blocks.",
+  "tip": "Ensure each page has at least one mechanism for a user to bypass navigation and jump straight to the content."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_PAGE_HAS_HEADING_ONE",
+  "axeRuleId": "page-has-heading-one",
+  "description": "Page should contain a level-one heading.",
+  "tip": "Ensure that the page, or at least one of its frames contains a level-one heading."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LINK_NAME",
+  "axeRuleId": "link-name",
+  "description": "Links must have discernible text.",
+  "tip": "Ensure links have discernible text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_VALID_ATTR_VALUE",
+  "axeRuleId": "aria-valid-attr-value",
+  "description": "ARIA attributes must conform to valid values.",
+  "tip": "Ensure all ARIA attributes have valid values."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LANDMARK_CONTENTINFO_IS_TOP_LEVEL",
+  "axeRuleId": "landmark-contentinfo-is-top-level",
+  "description": "Contentinfo landmark should not be contained in another landmark.",
+  "tip": "Ensure the contentinfo landmark is at top level."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_ROLES",
+  "axeRuleId": "aria-roles",
+  "description": "ARIA roles used must conform to valid values.",
+  "tip": "Ensure all elements with a role attribute use a valid value."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_FRAME_FOCUSABLE_CONTENT",
+  "axeRuleId": "frame-focusable-content",
+  "description": "Frames with focusable content must not have tabindex=-1.",
+  "tip": "Ensure <frame> and <iframe> elements with focusable content do not have tabindex=-1."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LANDMARK_NO_DUPLICATE_BANNER",
+  "axeRuleId": "landmark-no-duplicate-banner",
+  "description": "Document should not have more than one banner landmark.",
+  "tip": "Ensure the document has at most one banner landmark."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_IDENTICAL_LINKS_SAME_PURPOSE",
+  "axeRuleId": "identical-links-same-purpose",
+  "description": "Links with the same name must have a similar purpose.",
+  "tip": "Ensure that links with the same accessible name serve a similar purpose."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_AVOID_INLINE_SPACING",
+  "axeRuleId": "avoid-inline-spacing",
+  "description": "Inline text spacing must be adjustable with custom stylesheets.",
+  "tip": "Ensure that text spacing set through style attributes can be adjusted with custom stylesheets."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_PRESENTATION_ROLE_CONFLICT",
+  "axeRuleId": "presentation-role-conflict",
+  "description": "Ensure elements marked as presentational are consistently ignored.",
+  "tip": "Elements marked as presentational should not have global ARIA or tabindex to ensure all screen readers ignore them."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_HTML_XML_LANG_MISMATCH",
+  "axeRuleId": "html-xml-lang-mismatch",
+  "description": "HTML elements with lang and xml:lang must have the same base language.",
+  "tip": "Ensure that HTML elements with both valid lang and xml:lang attributes agree on the base language of the page."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_TARGET_SIZE",
+  "axeRuleId": "target-size",
+  "description": "All touch targets must be 24px large, or leave sufficient space.",
+  "tip": "Ensure touch targets have sufficient size and space."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_NESTED_INTERACTIVE",
+  "axeRuleId": "nested-interactive",
+  "description": "Interactive controls must not be nested.",
+  "tip": "Ensure interactive controls are not nested as they are not always announced by screen readers or can cause focus problems for assistive technologies."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_HEADING_ORDER",
+  "axeRuleId": "heading-order",
+  "description": "Heading levels should only increase by one.",
+  "tip": "Ensure the order of headings is semantically correct."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_BUTTON_NAME",
+  "axeRuleId": "button-name",
+  "description": "Buttons must have discernible text.",
+  "tip": "Ensure buttons have discernible text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_ALLOWED_ATTR",
+  "axeRuleId": "aria-allowed-attr",
+  "description": "Elements must only use supported ARIA attributes.",
+  "tip": "Ensure an element's role supports its ARIA attributes."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_FORM_FIELD_MULTIPLE_LABELS",
+  "axeRuleId": "form-field-multiple-labels",
+  "description": "Form field must not have multiple label elements.",
+  "tip": "Ensure form field does not have multiple label elements."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_SVG_IMG_ALT",
+  "axeRuleId": "svg-img-alt",
+  "description": "<svg> elements with an img role must have an alternative text.",
+  "tip": "Ensure <svg> elements with an img, graphics-document or graphics-symbol role have an accessible text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_INPUT_BUTTON_NAME",
+  "axeRuleId": "input-button-name",
+  "description": "Input buttons must have discernible text.",
+  "tip": "Ensure input buttons have discernible text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_COLOR_CONTRAST",
+  "axeRuleId": "color-contrast",
+  "description": "Elements must meet minimum color contrast ratio thresholds.",
+  "tip": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_METER_NAME",
+  "axeRuleId": "aria-meter-name",
+  "description": "ARIA meter nodes must have an accessible name.",
+  "tip": "Ensure every ARIA meter node has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_FRAME_TITLE_UNIQUE",
+  "axeRuleId": "frame-title-unique",
+  "description": "Frames must have a unique title attribute.",
+  "tip": "Ensure <iframe> and <frame> elements contain a unique title attribute."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_SUMMARY_NAME",
+  "axeRuleId": "summary-name",
+  "description": "Summary elements must have discernible text.",
+  "tip": "Ensure summary elements have discernible text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_DOCUMENT_TITLE",
+  "axeRuleId": "document-title",
+  "description": "Documents must have <title> element to aid in navigation.",
+  "tip": "Ensure each HTML document contains a non-empty <title> element."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_HIDDEN_FOCUS",
+  "axeRuleId": "aria-hidden-focus",
+  "description": "ARIA hidden element must not be focusable or contain focusable elements.",
+  "tip": "Ensure aria-hidden elements are not focusable nor contain focusable elements."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_COLOR_CONTRAST_ENHANCED",
+  "axeRuleId": "color-contrast-enhanced",
+  "description": "Elements must meet enhanced color contrast ratio thresholds.",
+  "tip": "Ensure the contrast between foreground and background colors meets WCAG 2 AAA enhanced contrast ratio thresholds."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_TABINDEX",
+  "axeRuleId": "tabindex",
+  "description": "Elements should not have tabindex greater than zero.",
+  "tip": "Ensure tabindex attribute values are not greater than 0."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_TREEITEM_NAME",
+  "axeRuleId": "aria-treeitem-name",
+  "description": "ARIA treeitem nodes should have an accessible name.",
+  "tip": "Ensure every ARIA treeitem node has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_SKIP_LINK",
+  "axeRuleId": "skip-link",
+  "description": "The skip-link target should exist and be focusable.",
+  "tip": "Ensure all skip links have a focusable target."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_SCOPE_ATTR_VALID",
+  "axeRuleId": "scope-attr-valid",
+  "description": "scope attribute should be used correctly.",
+  "tip": "Ensure the scope attribute is used correctly on tables."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_VALID_LANG",
+  "axeRuleId": "valid-lang",
+  "description": "lang attribute must have a valid value.",
+  "tip": "Ensure lang attributes have valid values."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_VALID_ATTR",
+  "axeRuleId": "aria-valid-attr",
+  "description": "ARIA attributes must conform to valid names.",
+  "tip": "Ensure attributes that begin with aria- are valid ARIA attributes."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_TOOLTIP_NAME",
+  "axeRuleId": "aria-tooltip-name",
+  "description": "ARIA tooltip nodes must have an accessible name.",
+  "tip": "Ensure every ARIA tooltip node has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_DEPRECATED_ROLE",
+  "axeRuleId": "aria-deprecated-role",
+  "description": "Deprecated ARIA roles must not be used.",
+  "tip": "Ensure elements do not use deprecated roles."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LISTITEM",
+  "axeRuleId": "listitem",
+  "description": "<li> elements must be contained in a <ul> or <ol>.",
+  "tip": "Ensure <li> elements are used semantically."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LANDMARK_NO_DUPLICATE_MAIN",
+  "axeRuleId": "landmark-no-duplicate-main",
+  "description": "Document should not have more than one main landmark.",
+  "tip": "Ensure the document has at most one main landmark."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_IMAGE_REDUNDANT_ALT",
+  "axeRuleId": "image-redundant-alt",
+  "description": "Alternative text of images should not be repeated as text.",
+  "tip": "Ensure image alternative is not repeated as text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LIST",
+  "axeRuleId": "list",
+  "description": "<ul> and <ol> must only directly contain <li>, <script> or <template> elements.",
+  "tip": "Ensure that lists are structured correctly."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_HTML_HAS_LANG",
+  "axeRuleId": "html-has-lang",
+  "description": "<html> element must have a lang attribute.",
+  "tip": "Ensure every HTML document has a lang attribute."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ROLE_IMG_ALT",
+  "axeRuleId": "role-img-alt",
+  "description": "[role=\"img\"] elements must have an alternative text.",
+  "tip": "Ensure [role=\"img\"] elements have alternate text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_OBJECT_ALT",
+  "axeRuleId": "object-alt",
+  "description": "<object> elements must have alternate text.",
+  "tip": "Ensure <object> elements have alternate text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_VIDEO_CAPTION",
+  "axeRuleId": "video-caption",
+  "description": "<video> elements must have captions.",
+  "tip": "Ensure <video> elements have captions."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_IMAGE_ALT",
+  "axeRuleId": "image-alt",
+  "description": "Images must have alternate text.",
+  "tip": "Ensure <img> elements have alternate text or a role of none or presentation."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_REQUIRED_ATTR",
+  "axeRuleId": "aria-required-attr",
+  "description": "Required ARIA attributes must be provided.",
+  "tip": "Ensure elements with ARIA roles have all required ARIA attributes."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ACCESSKEYS",
+  "axeRuleId": "accesskeys",
+  "description": "accesskey attribute value should be unique.",
+  "tip": "Ensure every accesskey attribute value is unique."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_REQUIRED_CHILDREN",
+  "axeRuleId": "aria-required-children",
+  "description": "Certain ARIA roles must contain particular children.",
+  "tip": "Ensure elements with an ARIA role that require child roles contain them."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_AREA_ALT",
+  "axeRuleId": "area-alt",
+  "description": "Active <area> elements must have alternate text.",
+  "tip": "Ensure <area> elements of image maps have alternate text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_TH_HAS_DATA_CELLS",
+  "axeRuleId": "th-has-data-cells",
+  "description": "Table headers in a data table must refer to data cells.",
+  "tip": "Ensure that <th> elements and elements with role=columnheader/rowheader have data cells they describe."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_COMMAND_NAME",
+  "axeRuleId": "aria-command-name",
+  "description": "ARIA commands must have an accessible name.",
+  "tip": "Ensure every ARIA button, link and menuitem has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_TD_HEADERS_ATTR",
+  "axeRuleId": "td-headers-attr",
+  "description": "Table cells that use the headers attribute must only refer to cells in the same table.",
+  "tip": "Ensure that each cell in a table that uses the headers attribute refers only to other cells in that table."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_DEFINITION_LIST",
+  "axeRuleId": "definition-list",
+  "description": "<dl> elements must only directly contain properly-ordered <dt> and <dd> groups, <script>, <template> or <div> elements.",
+  "tip": "Ensure <dl> elements are structured correctly."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_FRAME_TESTED",
+  "axeRuleId": "frame-tested",
+  "description": "Frames should be tested with axe-core.",
+  "tip": "Ensure <iframe> and <frame> elements contain the axe-core script."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_PROHIBITED_ATTR",
+  "axeRuleId": "aria-prohibited-attr",
+  "description": "Elements must only use permitted ARIA attributes.",
+  "tip": "Ensure ARIA attributes are not prohibited for an element's role."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_SELECT_NAME",
+  "axeRuleId": "select-name",
+  "description": "Select element must have an accessible name.",
+  "tip": "Ensure select element has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_SCROLLABLE_REGION_FOCUSABLE",
+  "axeRuleId": "scrollable-region-focusable",
+  "description": "Scrollable region must have keyboard access.",
+  "tip": "Ensure elements that have scrollable content are accessible by keyboard."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_META_VIEWPORT_LARGE",
+  "axeRuleId": "meta-viewport-large",
+  "description": "Users should be able to zoom and scale the text up to 500%.",
+  "tip": "Ensure <meta name=\"viewport\"> can scale a significant amount."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_DUPLICATE_ID_ARIA",
+  "axeRuleId": "duplicate-id-aria",
+  "description": "IDs used in ARIA and labels must be unique.",
+  "tip": "Ensure every id attribute value used in ARIA and in labels is unique."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_AUTOCOMPLETE_VALID",
+  "axeRuleId": "autocomplete-valid",
+  "description": "autocomplete attribute must be used correctly.",
+  "tip": "Ensure the autocomplete attribute is correct and suitable for the form field."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LABEL",
+  "axeRuleId": "label",
+  "description": "Form elements must have labels.",
+  "tip": "Ensure every form element has a label."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_REGION",
+  "axeRuleId": "region",
+  "description": "All page content should be contained by landmarks.",
+  "tip": "Ensure all page content is contained by landmarks."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_BLINK",
+  "axeRuleId": "blink",
+  "description": "<blink> elements are deprecated and must not be used.",
+  "tip": "Ensure <blink> elements are not used."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_EMPTY_TABLE_HEADER",
+  "axeRuleId": "empty-table-header",
+  "description": "Table header text should not be empty.",
+  "tip": "Ensure table headers have discernible text."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LANDMARK_UNIQUE",
+  "axeRuleId": "landmark-unique",
+  "description": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination.",
+  "tip": "Ensure landmarks are unique."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_ALLOWED_ROLE",
+  "axeRuleId": "aria-allowed-role",
+  "description": "ARIA role should be appropriate for the element.",
+  "tip": "Ensure role attribute has an appropriate value for the element."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_DLITEM",
+  "axeRuleId": "dlitem",
+  "description": "<dt> and <dd> elements must be contained by a <dl>.",
+  "tip": "Ensure <dt> and <dd> elements are contained by a <dl>."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LANDMARK_ONE_MAIN",
+  "axeRuleId": "landmark-one-main",
+  "description": "Document should have one main landmark.",
+  "tip": "Ensure the document has a main landmark."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_NO_AUTOPLAY_AUDIO",
+  "axeRuleId": "no-autoplay-audio",
+  "description": "<video> or <audio> elements must not play automatically.",
+  "tip": "Ensure <video> or <audio> elements do not autoplay audio for more than 3 seconds without a control mechanism to stop or mute the audio."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LABEL_TITLE_ONLY",
+  "axeRuleId": "label-title-only",
+  "description": "Form elements should have a visible label.",
+  "tip": "Ensure that every form element has a visible label and is not solely labeled using hidden labels, or the title or aria-describedby attributes."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LANDMARK_COMPLEMENTARY_IS_TOP_LEVEL",
+  "axeRuleId": "landmark-complementary-is-top-level",
+  "description": "Aside should not be contained in another landmark.",
+  "tip": "Ensure the complementary landmark or aside is at top level."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_META_REFRESH_NO_EXCEPTIONS",
+  "axeRuleId": "meta-refresh-no-exceptions",
+  "description": "Delayed refresh must not be used.",
+  "tip": "Ensure <meta http-equiv=\"refresh\"> is not used for delayed refresh."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_TOGGLE_FIELD_NAME",
+  "axeRuleId": "aria-toggle-field-name",
+  "description": "ARIA toggle fields must have an accessible name.",
+  "tip": "Ensure every ARIA toggle field has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_ARIA_TAB_NAME",
+  "axeRuleId": "aria-tab-name",
+  "description": "ARIA tab nodes must have an accessible name.",
+  "tip": "Ensure every ARIA tab node has an accessible name."
+ },
+ {
+  "filterKey": "ACCESSIBILITY_RULE_LABEL_CONTENT_NAME_MISMATCH",
+  "axeRuleId": "label-content-name-mismatch",
+  "description": "Elements must have their visible text as part of their accessible name.",
+  "tip": "Ensure that elements labelled through their content have their visible text as part of their accessible name."
+ }
+]

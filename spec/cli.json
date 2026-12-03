@@ -1,0 +1,662 @@
+[
+ {
+  "key": "cli.usage",
+  "text": "Usage"
+ },
+ {
+  "key": "cli.positional_arguments.options",
+  "text": "options"
+ },
+ {
+  "key": "cli.options",
+  "text": "Options:"
+ },
+ {
+  "key": "cli.crawl",
+  "text": "Start crawling the supplied URL"
+ },
+ {
+  "key": "cli.crawl.argument.url",
+  "text": "url"
+ },
+ {
+  "key": "cli.crawl_diff",
+  "text": "Perform a crawl comparison between the two supplied crawls. Will use the crawl date to determine which is the current and previous crawls."
+ },
+ {
+  "key": "cli.crawl_diff.argument",
+  "text": "Database Id"
+ },
+ {
+  "key": "cli.project_crawl_diff",
+  "text": "Perform a crawl comparison between the most recent two crawls in the project-name folder"
+ },
+ {
+  "key": "cli.crawl_list",
+  "text": "Start crawling the specified URLs in list mode"
+ },
+ {
+  "key": "cli.crawl_list.argument.list_file",
+  "text": "list file"
+ },
+ {
+  "key": "cli.crawl_sitemap",
+  "text": "Start crawling URLs found in the specified sitemap"
+ },
+ {
+  "key": "cli.crawl_sitemap.argument.sitemap_url",
+  "text": "sitemap url"
+ },
+ {
+  "key": "cli.crawl_sitemap_list",
+  "text": "Start crawling URLs found in the specified list of sitemaps"
+ },
+ {
+  "key": "cli.crawl_sitemap_list.argument.sitemap_list_file",
+  "text": "sitemap list file"
+ },
+ {
+  "key": "cli.crawl_google_sheet",
+  "text": "Start crawling URLs found in the specified Google Sheet"
+ },
+ {
+  "key": "cli.crawl_google_sheet.argument.google_drive_account",
+  "text": "google drive account"
+ },
+ {
+  "key": "cli.crawl_google_sheet.argument.google_sheet_url",
+  "text": "google sheet url"
+ },
+ {
+  "key": "cli.config",
+  "text": "Supply a config file for the spider to use"
+ },
+ {
+  "key": "cli.config.argument.config",
+  "text": "config"
+ },
+ {
+  "key": "cli.authconfig",
+  "text": "Supply an authentication config file for the spider to use"
+ },
+ {
+  "key": "cli.authconfig.argument",
+  "text": "auth-config"
+ },
+ {
+  "key": "cli.load_crawl",
+  "text": "Specify the path to a crawl to be loaded or a Database Id"
+ },
+ {
+  "key": "cli.load_crawl.argument",
+  "text": "crawl file | Database Id"
+ },
+ {
+  "key": "cli.resume_crawl",
+  "text": "Specify the path to a crawl to be loaded and resumed, or a Database Id"
+ },
+ {
+  "key": "cli.use_previous_args",
+  "text": "Used with --resume-crawl: resume using the arguments the crawl was started with, so it still produces what it was configured to. Arguments given here take precedence"
+ },
+ {
+  "key": "cli.resume_crawl.argument",
+  "text": "crawl file | Database Id"
+ },
+ {
+  "key": "cli.list_crawls",
+  "text": "List all DB Mode Crawls"
+ },
+ {
+  "key": "cli.pause_crawl",
+  "text": "Pause a DB Mode crawl that is running in another instance, by Database Id or path"
+ },
+ {
+  "key": "cli.complete_post_crawl_actions",
+  "text": "Used with --pause-crawl: have the paused run still produce the exports, reports and emails it was configured for, from what it crawled"
+ },
+ {
+  "key": "cli.pause_crawl.argument",
+  "text": "crawl file | Database Id"
+ },
+ {
+  "key": "cli.pause_crawl.paused_and_released",
+  "text": "The crawl with Database Id '{0}' has been paused and closed, and can be continued with --resume-crawl"
+ },
+ {
+  "key": "cli.pause_crawl.paused_completing_actions",
+  "text": "The crawl with Database Id '{0}' has been paused, and the run that had it is producing what it was configured to before it closes. It can then be continued with --resume-crawl"
+ },
+ {
+  "key": "cli.pause_crawl.paused_in_use",
+  "text": "The crawl with Database Id '{0}' has been paused, and is still open in the instance that was running it"
+ },
+ {
+  "key": "cli.resume_crawl.resumed_in_use",
+  "text": "The crawl with Database Id '{0}' has been resumed in the instance that has it open"
+ },
+ {
+  "key": "cli.delete_crawl",
+  "text": "Delete a DB Mode crawl by Database Id"
+ },
+ {
+  "key": "cli.delete_crawl.argument",
+  "text": "Database Id"
+ },
+ {
+  "key": "cli.rename_crawl",
+  "text": "Rename a DB Mode crawl by Database Id"
+ },
+ {
+  "key": "cli.rename_crawl.argument.id",
+  "text": "Database Id"
+ },
+ {
+  "key": "cli.rename_crawl.argument.new_name",
+  "text": "new crawl name"
+ },
+ {
+  "key": "cli.move_crawl",
+  "text": "Move a DB Mode crawl into a project"
+ },
+ {
+  "key": "cli.move_crawl.argument.id",
+  "text": "Database Id"
+ },
+ {
+  "key": "cli.move_crawl.argument.project_name",
+  "text": "project name"
+ },
+ {
+  "key": "cli.create_project",
+  "text": "Create a new DB Mode project"
+ },
+ {
+  "key": "cli.create_project.argument",
+  "text": "project name"
+ },
+ {
+  "key": "cli.rename_project",
+  "text": "Rename a DB Mode project and all crawls in it"
+ },
+ {
+  "key": "cli.rename_project.argument",
+  "text": "project name"
+ },
+ {
+  "key": "cli.rename_project.argument.new_name",
+  "text": "new project name"
+ },
+ {
+  "key": "cli.delete_project",
+  "text": "Delete a DB Mode project and all crawls in it"
+ },
+ {
+  "key": "cli.delete_project.argument",
+  "text": "project name"
+ },
+ {
+  "key": "cli.use_api.majestic",
+  "text": "Use Majestic API during crawl"
+ },
+ {
+  "key": "cli.use_api.mozscape",
+  "text": "Use Moz API during crawl"
+ },
+ {
+  "key": "cli.use_api.ahrefs",
+  "text": "Use Ahrefs API during crawl"
+ },
+ {
+  "key": "cli.use_api.pagespeed",
+  "text": "Use PageSpeed API during crawl"
+ },
+ {
+  "key": "cli.use_api.google_analytics",
+  "text": "(Deprecated) Use Google Analytics (Universal) API during crawl."
+ },
+ {
+  "key": "cli.use_api.google_analytics_4",
+  "text": "Use Google Analytics 4 API during crawl. account, property, view, and data-stream can be names or IDs."
+ },
+ {
+  "key": "cli.use_api.google_search_console",
+  "text": "Use Google Search Console API during crawl"
+ },
+ {
+  "key": "cli.use_api.openai",
+  "text": "Use OpenAI API during crawl"
+ },
+ {
+  "key": "cli.use_api.ollama",
+  "text": "Use Ollama API during crawl"
+ },
+ {
+  "key": "cli.use_api.gemini",
+  "text": "Use Gemini API during crawl"
+ },
+ {
+  "key": "cli.use_api.anthropic",
+  "text": "Use Anthropic API during crawl"
+ },
+ {
+  "key": "cli.use_api.argument.google.google_account",
+  "text": "google account"
+ },
+ {
+  "key": "cli.use_api.argument.google.account",
+  "text": "account"
+ },
+ {
+  "key": "cli.use_api.argument.google.property",
+  "text": "property"
+ },
+ {
+  "key": "cli.use_api.argument.google.view",
+  "text": "view"
+ },
+ {
+  "key": "cli.use_api.argument.google.segment",
+  "text": "segment"
+ },
+ {
+  "key": "cli.use_api.argument.google.website",
+  "text": "website"
+ },
+ {
+  "key": "cli.use_api.argument.google.data_stream",
+  "text": "data-stream"
+ },
+ {
+  "key": "cli.google_drive_account",
+  "text": "Google Drive Account for export"
+ },
+ {
+  "key": "cli.mcp_stdio_server",
+  "text": "Enable the SEO Spider inbuilt MCP server using stdio transport"
+ },
+ {
+  "key": "cli.mcp_streamable_http_server",
+  "text": "Enable the SEO Spider inbuilt MCP server using SSE transport"
+ },
+ {
+  "key": "cli.export_custom_summary",
+  "text": "Supply a comma separated list of columns to be included in the report. Requires {0}"
+ },
+ {
+  "key": "cli.export_custom_summary_argument",
+  "text": "column[,column...]"
+ },
+ {
+  "key": "cli.save_logs.description",
+  "text": "Export debug logs to a zip file. If no directory is provided, defaults to the product directory"
+ },
+ {
+  "key": "cli.argument.submenu",
+  "text": "submenu"
+ },
+ {
+  "key": "cli.output_directory",
+  "text": "Where to store saved files. Default: current working directory"
+ },
+ {
+  "key": "cli.output_directory.argument.output",
+  "text": "output"
+ },
+ {
+  "key": "cli.overwrite",
+  "text": "Overwrite files in output directory"
+ },
+ {
+  "key": "cli.timestamped_output",
+  "text": "Create a timestamped folder in the output directory, and store all output there"
+ },
+ {
+  "key": "cli.append_output",
+  "text": "Append exported data to any existing Google Sheet instead of overwriting it"
+ },
+ {
+  "key": "cli.filename_pattern",
+  "text": "Custom filename pattern for exports, e.g. \"{domain}_{date}_{report}\". Available tokens: {date}, {datetime}, {domain}, {crawlname}, {project}, {report}. Default: {report}"
+ },
+ {
+  "key": "cli.filename_pattern.argument",
+  "text": "pattern"
+ },
+ {
+  "key": "cli.skip-empty",
+  "text": "Don't create files for empty exports/reports"
+ },
+ {
+  "key": "cli.save_crawl",
+  "text": "Save the completed crawl"
+ },
+ {
+  "key": "cli.export_format",
+  "text": "Supply a format to be used for all exports"
+ },
+ {
+  "key": "cli.consolidate_spreadsheets",
+  "text": "Consolidate all spreadsheet exports to a single spreadsheet, in different sheets"
+ },
+ {
+  "key": "cli.export_tabs",
+  "text": "Supply a comma separated list of tabs to export. You need to specify the tab name and the filter name separated by a colon"
+ },
+ {
+  "key": "cli.export_tabs.argument.tab_filter",
+  "text": "tab:filter"
+ },
+ {
+  "key": "cli.bulk_export",
+  "text": "Supply a comma separated list of bulk exports to perform. The export names are the same as in the Bulk Export menu in the UI. To access exports in a submenu, use <submenu-name:export-name>"
+ },
+ {
+  "key": "cli.bulk_export.argument.export",
+  "text": "export"
+ },
+ {
+  "key": "cli.save_report",
+  "text": "Supply a comma separated list of reports to save. The report names are the same as in the Report menu in the UI. To access reports in a submenu, use <submenu-name:report-name>"
+ },
+ {
+  "key": "cli.save_report.argument.report",
+  "text": "report"
+ },
+ {
+  "key": "cli.create_sitemap",
+  "text": "Creates a sitemap from the completed crawl"
+ },
+ {
+  "key": "cli.create_images_sitemap",
+  "text": "Creates an images sitemap from the completed crawl"
+ },
+ {
+  "key": "cli.headless",
+  "text": "Run in silent mode without a user interface"
+ },
+ {
+  "key": "cli.help",
+  "text": "Print this message and exit. Optionally specify an option for more help: {0}"
+ },
+ {
+  "key": "cli.help.argument",
+  "text": "option"
+ },
+ {
+  "key": "cli.task_name",
+  "text": "Option to name this invocation of the SEO Spider. Will be used as the crawl name when in DB storage mode"
+ },
+ {
+  "key": "cli.task_name.argument.task_name",
+  "text": "task name"
+ },
+ {
+  "key": "cli.project_name",
+  "text": "Option to name the project for this crawl. This will be used as the project name when in DB storage mode. This will be used as the export folder for Google Drive in both Memory and DB storage modes."
+ },
+ {
+  "key": "cli.project_name.argument.project_name",
+  "text": "project name"
+ },
+ {
+  "key": "cli.email_on_complete",
+  "text": "Supply a comma separated list of email addresses to send an email notification once the crawl has been completed. Please note this must be set up in system configuration first at 'Settings > Notifications'."
+ },
+ {
+  "key": "cli.email_on_complete.argument.email_addresses",
+  "text": "email addresses"
+ },
+ {
+  "key": "cli.email_attachments",
+  "text": "Supply a comma separated list of arguments matching the (csv only) exports which should be zipped and attached to the notification email. Please note email notifications must be set up in 'Settings > Notifications'"
+ },
+ {
+  "key": "cli.email_attachments.argument.spreadsheets",
+  "text": "spreadsheets"
+ },
+ {
+  "key": "cli.error.invalid_config",
+  "text": "'{0}' isn't a crawl config file. You can create config files by starting the SEO Spider, configuring it as required, then saving the config from the 'Configuration > Profiles' menu"
+ },
+ {
+  "key": "cli.error.invalid_auth_config",
+  "text": "'{0}' isn't an auth config file. You can create auth config files in 'Configuration > Authentication' by exporting your configuration"
+ },
+ {
+  "key": "cli.error.no_url_supplied",
+  "text": "Please supply a URL or list of URLs to crawl"
+ },
+ {
+  "key": "cli.error.headless_required",
+  "text": "{0} is required"
+ },
+ {
+  "key": "cli.error.invalid_export_format",
+  "text": "{0} needs to be one of: {1}"
+ },
+ {
+  "key": "cli.error.consolidate_spreadsheets",
+  "text": "--consolidate-spreadsheets cannot be used with the 'csv' export format"
+ },
+ {
+  "key": "cli.error.gsheet_requires_option",
+  "text": "{0} format requires {1} option"
+ },
+ {
+  "key": "cli.error.option_requires_option",
+  "text": "{0} requires the {1} option"
+ },
+ {
+  "key": "cli.error.append_output_requires_gsheet",
+  "text": "--append-output can only be used with the 'gsheet' export format"
+ },
+ {
+  "key": "cli.error.append_output_filename_pattern_conflict",
+  "text": "--append-output cannot be used with a --filename-pattern containing {date} or {datetime}, as each run must write to the same file"
+ },
+ {
+  "key": "cli.error.google_drive_missing_account",
+  "text": "{0} option failed: Unable to find Google Drive Account '{1}' in configured accounts. Configured accounts: \n'{2}'"
+ },
+ {
+  "key": "cli.error.google_drive_no_accounts_configured",
+  "text": "{0} option failed: There are no Google Drive Accounts configured."
+ },
+ {
+  "key": "cli.error.invalid_export_tab_arguments",
+  "text": "{0} arguments must be in the format Tab:Filter"
+ },
+ {
+  "key": "cli.error.missing_file",
+  "text": "{0} option failed: file does not exist at path '{1}'"
+ },
+ {
+  "key": "cli.error.invalid_sitemap_url",
+  "text": "{0} url is invalid"
+ },
+ {
+  "key": "cli.error.invalid_crawl_open_options",
+  "text": "A crawl can only be opened if no other options are specified"
+ },
+ {
+  "key": "cli.error.invalid_google_sheet_url",
+  "text": "{0} google sheet url is invalid"
+ },
+ {
+  "key": "cli.error.export_custom_overview.invalid_column",
+  "text": "{0} is not a valid column"
+ },
+ {
+  "key": "cli.error.export_custom_overview.invalid_filter",
+  "text": "{0} is not a valid tab filter"
+ },
+ {
+  "key": "cli.error.problems_with_option",
+  "text": "Problems with {0}:"
+ },
+ {
+  "key": "cli.error.output_mode_options_conflict",
+  "text": "Only one of --overwrite, --timestamped-output, or --append-output may be used at a time"
+ },
+ {
+  "key": "cli.error.config_and_load_crawl",
+  "text": "--config cannot be used with --load-crawl"
+ },
+ {
+  "key": "cli.error.config_and_resume_crawl",
+  "text": "--config cannot be used with --resume-crawl"
+ },
+ {
+  "key": "cli.error.option_cannot_be_used_with",
+  "text": "{0} cannot be used with {1}"
+ },
+ {
+  "key": "cli.error.resume_crawl_in_use",
+  "text": "The crawl with Database Id '{0}' is currently open in another instance and cannot be resumed"
+ },
+ {
+  "key": "cli.error.list_crawls_not_in_database_mode",
+  "text": "--list-crawls can only be used in database storage mode\n Go to '{0}'"
+ },
+ {
+  "key": "cli.error.resume_crawl_timeout",
+  "text": "The crawl with Database Id '{0}' did not respond. It may be saving, exporting or running crawl analysis, none of which can be resumed"
+ },
+ {
+  "key": "cli.error.resume_crawl_refused",
+  "text": "The crawl with Database Id '{0}' could not be resumed"
+ },
+ {
+  "key": "cli.error.resume_crawl_in_use_needs_crawl",
+  "text": "The crawl with Database Id '{0}' is open in another instance, so it can only be resumed there and this run will have no crawl to use. Remove {1} or resume the crawl in the instance that has it open"
+ },
+ {
+  "key": "cli.error.pause_crawl_not_in_database_mode",
+  "text": "--pause-crawl can only be used in database storage mode\n Go to '{0}'"
+ },
+ {
+  "key": "cli.error.pause_crawl_not_found",
+  "text": "No crawl found with Database Id '{0}'"
+ },
+ {
+  "key": "cli.error.pause_crawl_not_running",
+  "text": "The crawl with Database Id '{0}' is not running in another instance, so there is nothing to pause"
+ },
+ {
+  "key": "cli.error.pause_crawl_timeout",
+  "text": "The crawl with Database Id '{0}' did not respond. It may be saving, exporting or running crawl analysis, none of which can be paused"
+ },
+ {
+  "key": "cli.error.pause_crawl_refused",
+  "text": "The crawl with Database Id '{0}' could not be paused"
+ },
+ {
+  "key": "cli.error.delete_crawl_not_in_database_mode",
+  "text": "--delete-crawl can only be used in database storage mode\n Go to '{0}'"
+ },
+ {
+  "key": "cli.error.delete_crawl_not_found",
+  "text": "No crawl found with Database Id '{0}'"
+ },
+ {
+  "key": "cli.error.delete_crawl_is_current",
+  "text": "The crawl with Database Id '{0}' cannot be deleted as it's the crawl currently in use"
+ },
+ {
+  "key": "cli.error.delete_crawl_failed",
+  "text": "Failed to delete crawl with Database Id '{0}'"
+ },
+ {
+  "key": "cli.error.delete_crawl_crawls_window_open",
+  "text": "--delete-crawl can't be used while the Crawls window is open in another SEO Spider instance"
+ },
+ {
+  "key": "cli.error.rename_crawl_not_in_database_mode",
+  "text": "--rename-crawl can only be used in database storage mode\n Go to '{0}'"
+ },
+ {
+  "key": "cli.error.rename_crawl_not_found",
+  "text": "No crawl found with Database Id '{0}'"
+ },
+ {
+  "key": "cli.error.rename_crawl_crawls_window_open",
+  "text": "--rename-crawl can't be used while the Crawls window is open in another SEO Spider instance"
+ },
+ {
+  "key": "cli.error.move_crawl_not_in_database_mode",
+  "text": "--move-crawl can only be used in database storage mode\n Go to '{0}'"
+ },
+ {
+  "key": "cli.error.move_crawl_not_found",
+  "text": "No crawl found with Database Id '{0}'"
+ },
+ {
+  "key": "cli.error.move_crawl_crawls_window_open",
+  "text": "--move-crawl can't be used while the Crawls window is open in another SEO Spider instance"
+ },
+ {
+  "key": "cli.error.create_project_not_in_database_mode",
+  "text": "--create-project can only be used in database storage mode\n Go to '{0}'"
+ },
+ {
+  "key": "cli.error.create_project_already_exists",
+  "text": "A project named '{0}' already exists"
+ },
+ {
+  "key": "cli.error.create_project_crawls_window_open",
+  "text": "--create-project can't be used while the Crawls window is open in another SEO Spider instance"
+ },
+ {
+  "key": "cli.error.rename_project_not_in_database_mode",
+  "text": "--rename-project can only be used in database storage mode\n Go to '{0}'"
+ },
+ {
+  "key": "cli.error.rename_project_not_found",
+  "text": "No project found named '{0}'"
+ },
+ {
+  "key": "cli.error.rename_project_already_exists",
+  "text": "A project named '{0}' already exists"
+ },
+ {
+  "key": "cli.error.rename_project_crawls_window_open",
+  "text": "--rename-project can't be used while the Crawls window is open in another SEO Spider instance"
+ },
+ {
+  "key": "cli.error.delete_project_not_in_database_mode",
+  "text": "--delete-project can only be used in database storage mode\n Go to '{0}'"
+ },
+ {
+  "key": "cli.error.delete_project_not_found",
+  "text": "No project found named '{0}'"
+ },
+ {
+  "key": "cli.error.delete_project_crawls_window_open",
+  "text": "--delete-project can't be used while the Crawls window is open in another SEO Spider instance"
+ },
+ {
+  "key": "cli.error.delete_project_failed",
+  "text": "Failed to delete project '{0}'"
+ },
+ {
+  "key": "cli.error.email_on_complete.invalid_email",
+  "text": "{0} is not a valid email"
+ },
+ {
+  "key": "cli.all_arguments_list",
+  "text": "The option '{0}' supports the following arguments:"
+ },
+ {
+  "key": "cli.no_extra_help",
+  "text": "No extra help is available for option '{0}'"
+ },
+ {
+  "key": "cli.unrecognised_option",
+  "text": "Unrecognised argument to {0}: {1}. Possible arguments: {2}."
+ },
+ {
+  "key": "cli.ui.exception",
+  "text": "Invalid Command Line Arguments"
+ }
+]

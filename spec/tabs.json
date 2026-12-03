@@ -1,0 +1,1973 @@
+[
+ {
+  "name": "javascript",
+  "title": "JavaScript",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "old_ajax_crawling_scheme_urls",
+    "label": "Uses Old AJAX Crawling Scheme URLs"
+   },
+   {
+    "key": "old_ajax_crawling_meta_fragment_tag",
+    "label": "Uses Old AJAX Crawling Scheme Meta Fragment Tag"
+   },
+   {
+    "key": "title_js_only",
+    "label": "Page Title Only in Rendered HTML"
+   },
+   {
+    "key": "title_js_updated",
+    "label": "Page Title Updated by JavaScript"
+   },
+   {
+    "key": "h1_js_only",
+    "label": "H1 Only in Rendered HTML"
+   },
+   {
+    "key": "h1_js_updated",
+    "label": "H1 Updated by JavaScript"
+   },
+   {
+    "key": "metadescription_js_only",
+    "label": "Meta Description Only in Rendered HTML"
+   },
+   {
+    "key": "metadescription_js_updated",
+    "label": "Meta Description Updated by JavaScript"
+   },
+   {
+    "key": "canonical_js_only",
+    "label": "Canonical Only in Rendered HTML"
+   },
+   {
+    "key": "canonical_mismatch",
+    "label": "Canonical Mismatch"
+   },
+   {
+    "key": "no_index_only_html",
+    "label": "Noindex Only in Original HTML"
+   },
+   {
+    "key": "no_follow_only_html",
+    "label": "Nofollow Only in Original HTML"
+   },
+   {
+    "key": "contains_js_links",
+    "label": "Contains JavaScript Links"
+   },
+   {
+    "key": "contains_js_content",
+    "label": "Contains JavaScript Content"
+   },
+   {
+    "key": "pages_with_blockedresources",
+    "label": "Pages with Blocked Resources"
+   },
+   {
+    "key": "pages_with_js_errors",
+    "label": "Pages with JavaScript Errors"
+   },
+   {
+    "key": "pages_with_js_warnings",
+    "label": "Pages with JavaScript Warnings"
+   },
+   {
+    "key": "pages_with_chrome_issues",
+    "label": "Pages with Chrome Issues"
+   }
+  ]
+ },
+ {
+  "name": "h1",
+  "title": "H1",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "missing",
+    "label": "Missing"
+   },
+   {
+    "key": "duplicate",
+    "label": "Duplicate"
+   },
+   {
+    "key": "over_x_characters",
+    "label": "Over {0} Characters"
+   },
+   {
+    "key": "multiple",
+    "label": "Multiple"
+   },
+   {
+    "key": "alt_text_in_h1",
+    "label": "Alt Text in H1"
+   },
+   {
+    "key": "non_sequential",
+    "label": "Non-Sequential"
+   }
+  ]
+ },
+ {
+  "name": "h2",
+  "title": "H2",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "missing",
+    "label": "Missing"
+   },
+   {
+    "key": "duplicate",
+    "label": "Duplicate"
+   },
+   {
+    "key": "over_x_characters",
+    "label": "Over {0} Characters"
+   },
+   {
+    "key": "multiple",
+    "label": "Multiple"
+   },
+   {
+    "key": "non_sequential",
+    "label": "Non-Sequential"
+   }
+  ]
+ },
+ {
+  "name": "internal",
+  "title": "Internal",
+  "description": "Internal URLs",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "html",
+    "label": "HTML"
+   },
+   {
+    "key": "javascript",
+    "label": "JavaScript"
+   },
+   {
+    "key": "css",
+    "label": "CSS"
+   },
+   {
+    "key": "images",
+    "label": "Images"
+   },
+   {
+    "key": "media",
+    "label": "Media"
+   },
+   {
+    "key": "fonts",
+    "label": "Fonts"
+   },
+   {
+    "key": "xml",
+    "label": "XML"
+   },
+   {
+    "key": "pdf",
+    "label": "PDF"
+   },
+   {
+    "key": "plugins",
+    "label": "Plugins"
+   },
+   {
+    "key": "other",
+    "label": "Other"
+   },
+   {
+    "key": "unknown",
+    "label": "Unknown"
+   }
+  ]
+ },
+ {
+  "name": "external",
+  "title": "External",
+  "description": "External URLs",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "html",
+    "label": "HTML"
+   },
+   {
+    "key": "javascript",
+    "label": "JavaScript"
+   },
+   {
+    "key": "css",
+    "label": "CSS"
+   },
+   {
+    "key": "images",
+    "label": "Images"
+   },
+   {
+    "key": "media",
+    "label": "Media"
+   },
+   {
+    "key": "fonts",
+    "label": "Fonts"
+   },
+   {
+    "key": "xml",
+    "label": "XML"
+   },
+   {
+    "key": "pdf",
+    "label": "PDF"
+   },
+   {
+    "key": "plugins",
+    "label": "Plugins"
+   },
+   {
+    "key": "other",
+    "label": "Other"
+   },
+   {
+    "key": "unknown",
+    "label": "Unknown"
+   }
+  ]
+ },
+ {
+  "name": "amp",
+  "title": "AMP",
+  "description": "Internal AMP URLs",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "non_200",
+    "label": "Non-200 Response"
+   },
+   {
+    "key": "missing_non_amp_return_link",
+    "label": "Missing Non-AMP Return Link"
+   },
+   {
+    "key": "missing_canonical_to_non_amp",
+    "label": "Missing Canonical to Non-AMP"
+   },
+   {
+    "key": "non_indexable_canonical",
+    "label": "Non-Indexable Canonical"
+   },
+   {
+    "key": "indexable",
+    "label": "Indexable"
+   },
+   {
+    "key": "non_indexable",
+    "label": "Non-Indexable"
+   },
+   {
+    "key": "missing_amp_tag",
+    "label": "Missing <html amp> Tag"
+   },
+   {
+    "key": "missing_doctype",
+    "label": "Missing/Invalid <!doctype html> Tag"
+   },
+   {
+    "key": "missing_head",
+    "label": "Missing <head> Tag"
+   },
+   {
+    "key": "missing_body",
+    "label": "Missing <body> Tag"
+   },
+   {
+    "key": "missing_canonical",
+    "label": "Missing Canonical"
+   },
+   {
+    "key": "missing_charset",
+    "label": "Missing/Invalid <meta charset> Tag"
+   },
+   {
+    "key": "missing_viewport",
+    "label": "Missing/Invalid <meta viewport> Tag"
+   },
+   {
+    "key": "missing_amp_script",
+    "label": "Missing/Invalid AMP Script"
+   },
+   {
+    "key": "missing_amp_boilerplate",
+    "label": "Missing/Invalid AMP Boilerplate"
+   },
+   {
+    "key": "contains_disallowed_html",
+    "label": "Contains Disallowed HTML"
+   },
+   {
+    "key": "other_validation_errors",
+    "label": "Other Validation Errors"
+   }
+  ]
+ },
+ {
+  "name": "canonicals",
+  "title": "Canonicals",
+  "description": "Internal HTML or PDF pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "contains_canonical",
+    "label": "Contains Canonical"
+   },
+   {
+    "key": "self_referencing",
+    "label": "Self Referencing"
+   },
+   {
+    "key": "canonicalised",
+    "label": "Canonicalised"
+   },
+   {
+    "key": "missing",
+    "label": "Missing"
+   },
+   {
+    "key": "multiple",
+    "label": "Multiple"
+   },
+   {
+    "key": "non_indexable_canonical",
+    "label": "Non-Indexable Canonical"
+   },
+   {
+    "key": "conflicting",
+    "label": "Multiple Conflicting"
+   },
+   {
+    "key": "relative",
+    "label": "Canonical Is Relative"
+   },
+   {
+    "key": "unlinked",
+    "label": "Unlinked"
+   },
+   {
+    "key": "invalid_attributes",
+    "label": "Invalid Attribute In Annotation"
+   },
+   {
+    "key": "contains_fragment",
+    "label": "Contains Fragment URL"
+   },
+   {
+    "key": "outside_head",
+    "label": "Outside <head>"
+   }
+  ]
+ },
+ {
+  "name": "content",
+  "title": "Content",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "spelling_errors",
+    "label": "Spelling Errors"
+   },
+   {
+    "key": "grammar_errors",
+    "label": "Grammar Errors"
+   },
+   {
+    "key": "near_duplicates",
+    "label": "Near Duplicates"
+   },
+   {
+    "key": "cosine_similarity",
+    "label": "Semantically Similar"
+   },
+   {
+    "key": "low_relevance",
+    "label": "Low Relevance Content"
+   },
+   {
+    "key": "duplicates",
+    "label": "Exact Duplicates"
+   },
+   {
+    "key": "low_content_pages",
+    "label": "Low Content Pages"
+   },
+   {
+    "key": "readability_difficult",
+    "label": "Readability Difficult"
+   },
+   {
+    "key": "readability_very_difficult",
+    "label": "Readability Very Difficult"
+   },
+   {
+    "key": "lorem_ipsum_placeholder",
+    "label": "Lorem Ipsum Placeholder"
+   },
+   {
+    "key": "soft_404_pages",
+    "label": "Soft 404 Pages"
+   }
+  ]
+ },
+ {
+  "name": "custom_extraction",
+  "title": "Custom Extraction",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": []
+ },
+ {
+  "name": "custom_search",
+  "title": "Custom Search",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   }
+  ]
+ },
+ {
+  "name": "custom_javascript",
+  "title": "Custom JavaScript",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": []
+ },
+ {
+  "name": "directives",
+  "title": "Directives",
+  "description": "Internal URLs with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "index",
+    "label": "Index"
+   },
+   {
+    "key": "noindex",
+    "label": "Noindex"
+   },
+   {
+    "key": "follow",
+    "label": "Follow"
+   },
+   {
+    "key": "nofollow",
+    "label": "Nofollow"
+   },
+   {
+    "key": "none",
+    "label": "None"
+   },
+   {
+    "key": "noarchive",
+    "label": "NoArchive"
+   },
+   {
+    "key": "nosnippet",
+    "label": "NoSnippet"
+   },
+   {
+    "key": "max_snippet",
+    "label": "Max-Snippet"
+   },
+   {
+    "key": "max_image_preview",
+    "label": "Max-Image-Preview"
+   },
+   {
+    "key": "max_video_preview",
+    "label": "Max-Video-Preview"
+   },
+   {
+    "key": "noodp",
+    "label": "NoODP"
+   },
+   {
+    "key": "noydir",
+    "label": "NoYDIR"
+   },
+   {
+    "key": "noimageindex",
+    "label": "NoImageIndex"
+   },
+   {
+    "key": "notranslate",
+    "label": "NoTranslate"
+   },
+   {
+    "key": "unavailable_after",
+    "label": "Unavailable_After"
+   },
+   {
+    "key": "refresh",
+    "label": "Refresh"
+   }
+  ]
+ },
+ {
+  "name": "analytics",
+  "title": "Analytics",
+  "description": "Internal URLs with associated Google Analytics data",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "has_sessions",
+    "label": "Sessions Above 0"
+   },
+   {
+    "key": "high_bounce_rate",
+    "label": "Bounce Rate Above {0}%"
+   },
+   {
+    "key": "no_ga_data",
+    "label": "No GA Data"
+   },
+   {
+    "key": "non_indexable_with_ga_data",
+    "label": "Non-Indexable with GA Data"
+   },
+   {
+    "key": "orphan_urls",
+    "label": "Orphan URLs"
+   }
+  ]
+ },
+ {
+  "name": "search_console",
+  "title": "Search Console",
+  "description": "Internal URLs with associated Google Search Console data",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "clicks_above",
+    "label": "Clicks Above 0"
+   },
+   {
+    "key": "no_data",
+    "label": "No Search Analytics Data"
+   },
+   {
+    "key": "non_indexable_with_gsc_data",
+    "label": "Non-Indexable with Search Analytics Data"
+   },
+   {
+    "key": "orphan_urls",
+    "label": "Orphan URLs"
+   },
+   {
+    "key": "url_not_on_google",
+    "label": "URL is Not on Google"
+   },
+   {
+    "key": "indexable_url_not_indexed",
+    "label": "Indexable URL Not Indexed"
+   },
+   {
+    "key": "url_on_google_with_issues",
+    "label": "URL is on Google But Has Issues"
+   },
+   {
+    "key": "user_canonical_not_selected",
+    "label": "User-Declared Canonical Not Selected"
+   },
+   {
+    "key": "page_not_mobile_friendly",
+    "label": "Page is Not Mobile Friendly"
+   },
+   {
+    "key": "amp_url_invalid",
+    "label": "AMP URL Invalid"
+   },
+   {
+    "key": "rich_result_invalid",
+    "label": "Rich Result Invalid"
+   }
+  ]
+ },
+ {
+  "name": "hreflang",
+  "title": "Hreflang",
+  "description": "Internal pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "containshreflang",
+    "label": "Contains hreflang"
+   },
+   {
+    "key": "non200urls",
+    "label": "Non-200 hreflang URLs"
+   },
+   {
+    "key": "unlinkedurls",
+    "label": "Unlinked hreflang URLs"
+   },
+   {
+    "key": "notusingcanonical",
+    "label": "Not Using Canonical"
+   },
+   {
+    "key": "missingselfreference",
+    "label": "Missing Self Reference"
+   },
+   {
+    "key": "selfreferenceonly",
+    "label": "Self Reference Only"
+   },
+   {
+    "key": "html_lang_mismatch",
+    "label": "Mismatch with HTML Lang Attribute"
+   },
+   {
+    "key": "missingreturnlinks",
+    "label": "Missing Return Links"
+   },
+   {
+    "key": "noncanonicalreturnlinks",
+    "label": "Non-Canonical Return Links"
+   },
+   {
+    "key": "noindexreturnlinks",
+    "label": "Noindex Return Links"
+   },
+   {
+    "key": "inconsistentlanguagereturnlinks",
+    "label": "Inconsistent Language & Region Return Links"
+   },
+   {
+    "key": "incorrectlanguagecodes",
+    "label": "Incorrect Language & Region Codes"
+   },
+   {
+    "key": "multipleentries",
+    "label": "Multiple Entries"
+   },
+   {
+    "key": "missingxdefault",
+    "label": "Missing X-Default"
+   },
+   {
+    "key": "missing",
+    "label": "Missing"
+   },
+   {
+    "key": "outside_head",
+    "label": "Outside <head>"
+   }
+  ]
+ },
+ {
+  "name": "images",
+  "title": "Images",
+  "description": "Images with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "over_x_kb",
+    "label": "Over {0} kB"
+   },
+   {
+    "key": "missing_alt_text",
+    "label": "Missing Alt Text"
+   },
+   {
+    "key": "missing_alt_attribute",
+    "label": "Missing Alt Attribute"
+   },
+   {
+    "key": "alt_text_over_x_characters",
+    "label": "Alt Text Over {0} Characters"
+   },
+   {
+    "key": "background_images",
+    "label": "Background Images"
+   },
+   {
+    "key": "incorrectly_sized_image",
+    "label": "Incorrectly Sized Images"
+   },
+   {
+    "key": "missing_size_attributes",
+    "label": "Missing Size Attributes"
+   },
+   {
+    "key": "missing_image_title",
+    "label": "Missing Image Title"
+   }
+  ]
+ },
+ {
+  "name": "link_metrics",
+  "title": "Link Metrics",
+  "description": "Internal HTML/PDF pages",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   }
+  ]
+ },
+ {
+  "name": "meta_description",
+  "title": "Meta Description",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "missing",
+    "label": "Missing"
+   },
+   {
+    "key": "duplicate",
+    "label": "Duplicate"
+   },
+   {
+    "key": "over_x_characters",
+    "label": "Over {0} Characters"
+   },
+   {
+    "key": "below_x_characters",
+    "label": "Below {0} Characters"
+   },
+   {
+    "key": "over_x_pixels",
+    "label": "Over {0} Pixels"
+   },
+   {
+    "key": "below_x_pixels",
+    "label": "Below {0} Pixels"
+   },
+   {
+    "key": "multiple",
+    "label": "Multiple"
+   },
+   {
+    "key": "outside_head",
+    "label": "Outside <head>"
+   }
+  ]
+ },
+ {
+  "name": "meta_keywords",
+  "title": "Meta Keywords",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "missing",
+    "label": "Missing"
+   },
+   {
+    "key": "duplicate",
+    "label": "Duplicate"
+   },
+   {
+    "key": "multiple",
+    "label": "Multiple"
+   }
+  ]
+ },
+ {
+  "name": "page_speed",
+  "title": "PageSpeed",
+  "description": "Internal HTML URLs with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   }
+  ]
+ },
+ {
+  "name": "pagination",
+  "title": "Pagination",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "containspagination",
+    "label": "Contains Pagination"
+   },
+   {
+    "key": "firstpage",
+    "label": "First Page"
+   },
+   {
+    "key": "paginatedgreaterthan2pages",
+    "label": "Paginated 2+ Pages"
+   },
+   {
+    "key": "notinanchortag",
+    "label": "Pagination URL Not in Anchor Tag"
+   },
+   {
+    "key": "non200urls",
+    "label": "Non-200 Pagination URLs"
+   },
+   {
+    "key": "unlinkedurls",
+    "label": "Unlinked Pagination URLs"
+   },
+   {
+    "key": "nonindexable",
+    "label": "Non-Indexable"
+   },
+   {
+    "key": "multiplepaginationurls",
+    "label": "Multiple Pagination URLs"
+   },
+   {
+    "key": "paginationloop",
+    "label": "Pagination Loop"
+   },
+   {
+    "key": "sequenceerror",
+    "label": "Sequence Error"
+   }
+  ]
+ },
+ {
+  "name": "responsecode",
+  "title": "Response Codes",
+  "description": "All Internal & External Crawled URLs",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "blocked",
+    "label": "Blocked by Robots.txt"
+   },
+   {
+    "key": "blockedresource",
+    "label": "Blocked Resource"
+   },
+   {
+    "key": "noresponse",
+    "label": "No Response"
+   },
+   {
+    "key": "success",
+    "label": "Success (2xx)"
+   },
+   {
+    "key": "redirection",
+    "label": "Redirection (3xx)"
+   },
+   {
+    "key": "redirectionjavascript",
+    "label": "Redirection (JavaScript)"
+   },
+   {
+    "key": "redirectionmetarefresh",
+    "label": "Redirection (Meta Refresh)"
+   },
+   {
+    "key": "redirectionhttprefresh",
+    "label": "Redirection (HTTP Refresh)"
+   },
+   {
+    "key": "clienterror",
+    "label": "Client Error (4xx)"
+   },
+   {
+    "key": "servererror",
+    "label": "Server Error (5xx)"
+   },
+   {
+    "key": "error",
+    "label": "All Error (4xx 5xx & No Response)"
+   },
+   {
+    "key": "all.internal",
+    "label": "Internal All"
+   },
+   {
+    "key": "blocked.internal",
+    "label": "Internal Blocked by Robots.txt"
+   },
+   {
+    "key": "blockedresource.internal",
+    "label": "Internal Blocked Resource"
+   },
+   {
+    "key": "noresponse.internal",
+    "label": "Internal No Response"
+   },
+   {
+    "key": "success.internal",
+    "label": "Internal Success (2xx)"
+   },
+   {
+    "key": "redirection.internal",
+    "label": "Internal Redirection (3xx)"
+   },
+   {
+    "key": "redirectionjavascript.internal",
+    "label": "Internal Redirection (JavaScript)"
+   },
+   {
+    "key": "redirectionmetarefresh.internal",
+    "label": "Internal Redirection (Meta Refresh)"
+   },
+   {
+    "key": "redirectionhttprefresh.internal",
+    "label": "Internal Redirection (HTTP Refresh)"
+   },
+   {
+    "key": "redirect_chain.internal",
+    "label": "Internal Redirect Chain"
+   },
+   {
+    "key": "redirect_loop.internal",
+    "label": "Internal Redirect Loop"
+   },
+   {
+    "key": "clienterror.internal",
+    "label": "Internal Client Error (4xx)"
+   },
+   {
+    "key": "servererror.internal",
+    "label": "Internal Server Error (5xx)"
+   },
+   {
+    "key": "error.internal",
+    "label": "Internal All Error (4xx 5xx & No Response)"
+   },
+   {
+    "key": "all.external",
+    "label": "External All"
+   },
+   {
+    "key": "blocked.external",
+    "label": "External Blocked by Robots.txt"
+   },
+   {
+    "key": "blockedresource.external",
+    "label": "External Blocked Resource"
+   },
+   {
+    "key": "noresponse.external",
+    "label": "External No Response"
+   },
+   {
+    "key": "success.external",
+    "label": "External Success (2xx)"
+   },
+   {
+    "key": "redirection.external",
+    "label": "External Redirection (3xx)"
+   },
+   {
+    "key": "redirectionjavascript.external",
+    "label": "External Redirection (JavaScript)"
+   },
+   {
+    "key": "redirectionmetarefresh.external",
+    "label": "External Redirection (Meta Refresh)"
+   },
+   {
+    "key": "redirectionhttprefresh.external",
+    "label": "External Redirection (HTTP Refresh)"
+   },
+   {
+    "key": "clienterror.external",
+    "label": "External Client Error (4xx)"
+   },
+   {
+    "key": "servererror.external",
+    "label": "External Server Error (5xx)"
+   },
+   {
+    "key": "error.external",
+    "label": "External All Error (4xx 5xx & No Response)"
+   }
+  ]
+ },
+ {
+  "name": "security",
+  "title": "Security",
+  "description": "All internal and non-HTML external URLs",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "http",
+    "label": "HTTP URLs"
+   },
+   {
+    "key": "https",
+    "label": "HTTPS URLs"
+   },
+   {
+    "key": "mixedcontent",
+    "label": "Mixed Content"
+   },
+   {
+    "key": "formurlinsecure",
+    "label": "Form URL Insecure"
+   },
+   {
+    "key": "httppageform",
+    "label": "Form on HTTP URL"
+   },
+   {
+    "key": "unsafecrossorigin",
+    "label": "Unsafe Cross-Origin Links"
+   },
+   {
+    "key": "missinghstsheader",
+    "label": "Missing HSTS Header"
+   },
+   {
+    "key": "badmimetype",
+    "label": "Bad Content Type"
+   },
+   {
+    "key": "missingcontenttypeoptionsheader",
+    "label": "Missing X-Content-Type-Options Header"
+   },
+   {
+    "key": "missingframeoptionsheader",
+    "label": "Missing X-Frame-Options Header"
+   },
+   {
+    "key": "protocolrelativelinks",
+    "label": "Protocol-Relative Resource Links"
+   },
+   {
+    "key": "missingcspheader",
+    "label": "Missing Content-Security-Policy Header"
+   },
+   {
+    "key": "missingreferrerpolicyheader",
+    "label": "Missing Secure Referrer-Policy Header"
+   }
+  ]
+ },
+ {
+  "name": "sitemaps",
+  "title": "Sitemaps",
+  "description": "Internal HTML/XML pages",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "urls_in_sitemap",
+    "label": "URLs in Sitemap"
+   },
+   {
+    "key": "not_in_sitemap",
+    "label": "URLs not in Sitemap"
+   },
+   {
+    "key": "orphan_url",
+    "label": "Orphan URLs"
+   },
+   {
+    "key": "non_indexable_url_in_sitemap",
+    "label": "Non-Indexable URLs in Sitemap"
+   },
+   {
+    "key": "in_multiple_sitemaps",
+    "label": "URLs in Multiple Sitemaps"
+   },
+   {
+    "key": "over_50k_urls",
+    "label": "XML Sitemap with over 50k URLs"
+   },
+   {
+    "key": "over_50MB",
+    "label": "XML Sitemap over 50MB"
+   }
+  ]
+ },
+ {
+  "name": "structured_data",
+  "title": "Structured Data",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "contains_structured_data",
+    "label": "Contains Structured Data"
+   },
+   {
+    "key": "missing_structured_data",
+    "label": "Missing"
+   },
+   {
+    "key": "validation_errors",
+    "label": "Validation Errors"
+   },
+   {
+    "key": "validation_warnings",
+    "label": "Validation Warnings"
+   },
+   {
+    "key": "google_validation_errors",
+    "label": "Rich Result Validation Errors"
+   },
+   {
+    "key": "google_validation_warnings",
+    "label": "Rich Result Validation Warnings"
+   },
+   {
+    "key": "parse_errors",
+    "label": "Parse Errors"
+   },
+   {
+    "key": "microdata_urls",
+    "label": "Microdata URLs"
+   },
+   {
+    "key": "jsonld_urls",
+    "label": "JSON-LD URLs"
+   },
+   {
+    "key": "rdfa_urls",
+    "label": "RDFa URLs"
+   },
+   {
+    "key": "google_feature_detected",
+    "label": "Rich Result Feature Detected"
+   }
+  ]
+ },
+ {
+  "name": "page_titles",
+  "title": "Page Titles",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "missing",
+    "label": "Missing"
+   },
+   {
+    "key": "duplicate",
+    "label": "Duplicate"
+   },
+   {
+    "key": "over_x_characters",
+    "label": "Over {0} Characters"
+   },
+   {
+    "key": "below_x_characters",
+    "label": "Below {0} Characters"
+   },
+   {
+    "key": "over_x_pixels",
+    "label": "Over {0} Pixels"
+   },
+   {
+    "key": "below_x_pixels",
+    "label": "Below {0} Pixels"
+   },
+   {
+    "key": "same_as_h1",
+    "label": "Same as H1"
+   },
+   {
+    "key": "multiple",
+    "label": "Multiple"
+   },
+   {
+    "key": "outside_head",
+    "label": "Outside <head>"
+   }
+  ]
+ },
+ {
+  "name": "url",
+  "title": "URL",
+  "description": "Internal URLs",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "non_ascii_characters",
+    "label": "Non ASCII Characters"
+   },
+   {
+    "key": "underscores",
+    "label": "Underscores"
+   },
+   {
+    "key": "uppercase",
+    "label": "Uppercase"
+   },
+   {
+    "key": "parameters",
+    "label": "Parameters"
+   },
+   {
+    "key": "over_x_characters",
+    "label": "Over {0} Characters"
+   },
+   {
+    "key": "multiple_slashes",
+    "label": "Multiple Slashes"
+   },
+   {
+    "key": "repetitive_path",
+    "label": "Repetitive Path"
+   },
+   {
+    "key": "contains_space",
+    "label": "Contains Space"
+   },
+   {
+    "key": "internal_search",
+    "label": "Internal Search"
+   },
+   {
+    "key": "ga_tracking_parameters",
+    "label": "GA Tracking Parameters"
+   },
+   {
+    "key": "brokenbookmark",
+    "label": "Broken Bookmark"
+   }
+  ]
+ },
+ {
+  "name": "parity",
+  "title": "Change Detection",
+  "description": "Internal HTML pages that have changed between the previous and current crawl",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "word_count",
+    "label": "Word Count"
+   },
+   {
+    "key": "crawl_depth",
+    "label": "Crawl Depth"
+   },
+   {
+    "key": "indexability",
+    "label": "Indexability"
+   },
+   {
+    "key": "page_titles",
+    "label": "Page Titles"
+   },
+   {
+    "key": "h1",
+    "label": "H1"
+   },
+   {
+    "key": "meta_description",
+    "label": "Meta Description"
+   },
+   {
+    "key": "inlinks",
+    "label": "Inlinks"
+   },
+   {
+    "key": "unique_inlinks",
+    "label": "Unique Inlinks"
+   },
+   {
+    "key": "internal_outlinks",
+    "label": "Internal Outlinks"
+   },
+   {
+    "key": "unique_internal_outlinks",
+    "label": "Unique Internal Outlinks"
+   },
+   {
+    "key": "external_outlinks",
+    "label": "External Outlinks"
+   },
+   {
+    "key": "unique_external_outlinks",
+    "label": "Unique External Outlinks"
+   },
+   {
+    "key": "structure_data_unique_types",
+    "label": "Structured Data Unique Types"
+   },
+   {
+    "key": "content_change",
+    "label": "Content"
+   }
+  ]
+ },
+ {
+  "name": "links",
+  "title": "Links",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "no_internal_outlinks",
+    "label": "Pages Without Internal Outlinks"
+   },
+   {
+    "key": "internal_nofollow_outlinks",
+    "label": "Internal Nofollow Outlinks"
+   },
+   {
+    "key": "no_anchor_text_outlinks",
+    "label": "Internal Outlinks With No Anchor Text"
+   },
+   {
+    "key": "non_descriptive_anchor_text_outlinks",
+    "label": "Non-Descriptive Anchor Text In Internal Outlinks"
+   },
+   {
+    "key": "pages_with_high_external_outlinks",
+    "label": "Pages With High External Outlinks"
+   },
+   {
+    "key": "pages_with_high_internal_outlinks",
+    "label": "Pages With High Internal Outlinks"
+   },
+   {
+    "key": "follow.nofollow.inlinks",
+    "label": "Follow & Nofollow Internal Inlinks To Page"
+   },
+   {
+    "key": "internal.nofollow.inlinks.only",
+    "label": "Internal Nofollow Inlinks Only"
+   },
+   {
+    "key": "high_crawl_depth",
+    "label": "Pages With High Crawl Depth"
+   },
+   {
+    "key": "localhost_outlinks",
+    "label": "Outlinks To Localhost"
+   },
+   {
+    "key": "non_indexable_inlinks_only",
+    "label": "Non-Indexable Page Inlinks Only"
+   },
+   {
+    "key": "contains_uncrawlable",
+    "label": "Pages With Uncrawlable Internal Outlinks"
+   },
+   {
+    "key": "empty_href_outlinks",
+    "label": "Pages With Empty Anchor Tags"
+   }
+  ]
+ },
+ {
+  "name": "validation",
+  "title": "Validation",
+  "description": "Internal URLs with 2xx response",
+  "filters": []
+ },
+ {
+  "name": "mobile",
+  "title": "Mobile",
+  "description": "",
+  "filters": []
+ },
+ {
+  "name": "ai",
+  "title": "AI",
+  "description": "Internal HTML URLs with 2xx response",
+  "filters": []
+ },
+ {
+  "name": "accessibility",
+  "title": "Accessibility",
+  "description": "",
+  "filters": [
+   {
+    "key": "aria_input_field_name",
+    "label": "ARIA Input Fields Require Accessible Name"
+   },
+   {
+    "key": "landmark_banner_is_top_level",
+    "label": "Banner Landmark Must Not Be In Another Landmark"
+   },
+   {
+    "key": "server_side_image_map",
+    "label": "Server-Side Image Maps Must Not Be Used"
+   },
+   {
+    "key": "empty_heading",
+    "label": "Headings Should Not Be Empty"
+   },
+   {
+    "key": "aria_required_parent",
+    "label": "ARIA Roles Must Be Contained By Required Parent"
+   },
+   {
+    "key": "landmark_no_duplicate_contentinfo",
+    "label": "Page Must Not Have Multiple Contentinfo Landmarks"
+   },
+   {
+    "key": "input_image_alt",
+    "label": "Image Button Requires Alternate Text"
+   },
+   {
+    "key": "aria_conditional_attr",
+    "label": "ARIA Attribute Must Be Used As Specified For Role"
+   },
+   {
+    "key": "meta_viewport",
+    "label": "Meta Viewport Zoom & Scaling Disabled"
+   },
+   {
+    "key": "aria_dialog_name",
+    "label": "ARIA Dialog & Alertdialog Require Accessible Name"
+   },
+   {
+    "key": "frame_title",
+    "label": "Frames Require Title Attribute"
+   },
+   {
+    "key": "landmark_main_is_top_level",
+    "label": "Main Landmark Must Not Be In Another Landmark"
+   },
+   {
+    "key": "aria_text",
+    "label": "Role=text Should Have No Focusable Descendants"
+   },
+   {
+    "key": "link_in_text_block",
+    "label": "Links Must Be Distinguishable"
+   },
+   {
+    "key": "aria_braille_equivalent",
+    "label": "Aria-braille Require Non-braille Equivalent"
+   },
+   {
+    "key": "meta_refresh",
+    "label": "Timed Meta Refresh Must Not Exist"
+   },
+   {
+    "key": "marquee",
+    "label": "Deprecated <marquee> Element Must Not Be Used"
+   },
+   {
+    "key": "table_duplicate_name",
+    "label": "Table With Identical Summary & Caption Text"
+   },
+   {
+    "key": "aria_hidden_body",
+    "label": "Aria-hidden=true Must Not Be Used In <body>"
+   },
+   {
+    "key": "html_lang_valid",
+    "label": "HTML Element Lang Attribute Value Must Be Valid"
+   },
+   {
+    "key": "aria_progressbar_name",
+    "label": "ARIA Progressbar Nodes Require Accessible Name"
+   },
+   {
+    "key": "bypass",
+    "label": "Page Requires Means To Bypass Repeated Blocks"
+   },
+   {
+    "key": "page_has_heading_one",
+    "label": "Page Must Contain <h1>"
+   },
+   {
+    "key": "link_name",
+    "label": "Links Require Discernible Text"
+   },
+   {
+    "key": "aria_valid_attr_value",
+    "label": "ARIA Attributes Require Valid Values"
+   },
+   {
+    "key": "landmark_contentinfo_is_top_level",
+    "label": "Contentinfo Landmark Must Be Top Level Landmark"
+   },
+   {
+    "key": "aria_roles",
+    "label": "ARIA Roles Require Valid Values"
+   },
+   {
+    "key": "frame_focusable_content",
+    "label": "Frames With Focusable Content Must Not Use tabindex=-1"
+   },
+   {
+    "key": "landmark_no_duplicate_banner",
+    "label": "Page Must Not Have More Than One Banner Landmark"
+   },
+   {
+    "key": "identical_links_same_purpose",
+    "label": "Links With Same Accessible Name"
+   },
+   {
+    "key": "avoid_inline_spacing",
+    "label": "Inline Text Spacing Must Be Adjustable"
+   },
+   {
+    "key": "presentation_role_conflict",
+    "label": "Ensure Elements Marked Presentational Are Ignored"
+   },
+   {
+    "key": "html_xml_lang_mismatch",
+    "label": "HTML Lang & XML Lang Value Should Match"
+   },
+   {
+    "key": "target_size",
+    "label": "Touch Targets Require Sufficient Size & Spacing"
+   },
+   {
+    "key": "nested_interactive",
+    "label": "Interactive Controls Must Not Be Nested"
+   },
+   {
+    "key": "heading_order",
+    "label": "Heading Levels Should Only Increase By One"
+   },
+   {
+    "key": "button_name",
+    "label": "Buttons Require Discernible Text"
+   },
+   {
+    "key": "aria_allowed_attr",
+    "label": "Elements Must Use Allowed ARIA Attributes"
+   },
+   {
+    "key": "form_field_multiple_labels",
+    "label": "Form Field Must Not Have Multiple Label Elements"
+   },
+   {
+    "key": "svg_img_alt",
+    "label": "SVG Images & Graphics Require Accessible Text"
+   },
+   {
+    "key": "input_button_name",
+    "label": "Input Buttons Require Discernible Text"
+   },
+   {
+    "key": "color_contrast",
+    "label": "Text Requires Higher Color Contrast to Background"
+   },
+   {
+    "key": "aria_meter_name",
+    "label": "ARIA Meter Nodes Require Accessible Name"
+   },
+   {
+    "key": "frame_title_unique",
+    "label": "Frames Require Unique Title Attribute"
+   },
+   {
+    "key": "summary_name",
+    "label": "Summary Elements Require Discernible Text"
+   },
+   {
+    "key": "document_title",
+    "label": "Page Must Contain <title>"
+   },
+   {
+    "key": "aria_hidden_focus",
+    "label": "Aria-hidden Elements Contains Focusable Elements"
+   },
+   {
+    "key": "color_contrast_enhanced",
+    "label": "Text Requires Higher Color Contrast Ratio"
+   },
+   {
+    "key": "tabindex",
+    "label": "Elements Must Not Have Tabindex Greater Than Zero"
+   },
+   {
+    "key": "aria_treeitem_name",
+    "label": "ARIA Treeitem Nodes Require Accessible Name"
+   },
+   {
+    "key": "skip_link",
+    "label": "Skip-link Target Should Exist & Be Focusable"
+   },
+   {
+    "key": "scope_attr_valid",
+    "label": "Scope Attribute Should Be Used Correctly On Tables"
+   },
+   {
+    "key": "valid_lang",
+    "label": "Lang Attribute Requires Valid Value"
+   },
+   {
+    "key": "aria_valid_attr",
+    "label": "ARIA Attributes Require Valid Names"
+   },
+   {
+    "key": "aria_tooltip_name",
+    "label": "ARIA Tooltip Nodes Require Accessible Name"
+   },
+   {
+    "key": "aria_deprecated_role",
+    "label": "Deprecated ARIA Roles Must Not Be Used"
+   },
+   {
+    "key": "listitem",
+    "label": "List Items Must Be Contained In List Elements"
+   },
+   {
+    "key": "landmark_no_duplicate_main",
+    "label": "Page Requires At Most One Main Landmark"
+   },
+   {
+    "key": "image_redundant_alt",
+    "label": "Alt Text Should Not Be Repeated As Text"
+   },
+   {
+    "key": "list",
+    "label": "Lists Must Only Contain <li> Content Elements"
+   },
+   {
+    "key": "html_has_lang",
+    "label": "HTML Element Requires Lang Attribute"
+   },
+   {
+    "key": "role_img_alt",
+    "label": "Elements Marked role=img Require Alternate Text"
+   },
+   {
+    "key": "object_alt",
+    "label": "<object> Elements Require Alternate Text"
+   },
+   {
+    "key": "video_caption",
+    "label": "<video> Elements Require <track> For Captions"
+   },
+   {
+    "key": "image_alt",
+    "label": "Images Require Alternate Text"
+   },
+   {
+    "key": "aria_required_attr",
+    "label": "Required ARIA Attributes Must Be Provided"
+   },
+   {
+    "key": "accesskeys",
+    "label": "Accesskey Attribute Value Must Be Unique"
+   },
+   {
+    "key": "aria_required_children",
+    "label": "Certain ARIA Roles Must Contain Specific Children"
+   },
+   {
+    "key": "area_alt",
+    "label": "Active <area> Elements Require Alternate Text"
+   },
+   {
+    "key": "th_has_data_cells",
+    "label": "<th> Element Requires Associated Data Cells"
+   },
+   {
+    "key": "aria_command_name",
+    "label": "ARIA Commands Require Accessible Name"
+   },
+   {
+    "key": "td_headers_attr",
+    "label": "Table Header Attr Must Refer To Cell In Same Table"
+   },
+   {
+    "key": "definition_list",
+    "label": "<dl> Must Only Have Ordered <dt> & <dd> Groups"
+   },
+   {
+    "key": "frame_tested",
+    "label": "Frames Should Be Tested With axe-core"
+   },
+   {
+    "key": "aria_prohibited_attr",
+    "label": "Elements Must Only Use Permitted ARIA Attributes"
+   },
+   {
+    "key": "select_name",
+    "label": "Select Element Requires Accessible Name"
+   },
+   {
+    "key": "scrollable_region_focusable",
+    "label": "Scrollable Region Requires Keyboard Access"
+   },
+   {
+    "key": "meta_viewport_large",
+    "label": "Meta Viewport Should Allow Zoom & Scale Up to 500%"
+   },
+   {
+    "key": "duplicate_id_aria",
+    "label": "IDs Used In ARIA & Labels Must Be Unique"
+   },
+   {
+    "key": "autocomplete_valid",
+    "label": "Autocomplete Attribute Must Be Used Correctly"
+   },
+   {
+    "key": "label",
+    "label": "Form <input> Elements Require Labels"
+   },
+   {
+    "key": "region",
+    "label": "All Page Content Must Be Contained By Landmarks"
+   },
+   {
+    "key": "blink",
+    "label": "<blink> Elements Deprecated & Must Not Be Used"
+   },
+   {
+    "key": "empty_table_header",
+    "label": "Table Headers Require Discernible Text"
+   },
+   {
+    "key": "landmark_unique",
+    "label": "Landmarks Require Unique Role Or Accessible Name"
+   },
+   {
+    "key": "aria_allowed_role",
+    "label": "ARIA Role Should Be Appropriate For Element"
+   },
+   {
+    "key": "dlitem",
+    "label": "<dt> & <dd> Elements Must Be Contained by <dl>"
+   },
+   {
+    "key": "landmark_one_main",
+    "label": "Page Requires One Main Landmark"
+   },
+   {
+    "key": "no_autoplay_audio",
+    "label": "<video> or <audio> Elements Must Not Auto-play"
+   },
+   {
+    "key": "label_title_only",
+    "label": "Form Elements Should Have Visible Label"
+   },
+   {
+    "key": "landmark_complementary_is_top_level",
+    "label": "Complementary Landmarks & Asides Must Be Top Level"
+   },
+   {
+    "key": "meta_refresh_no_exceptions",
+    "label": "Delayed Meta Refresh Must Not Be Used"
+   },
+   {
+    "key": "aria_toggle_field_name",
+    "label": "ARIA Toggle Fields Require Accessible Name"
+   },
+   {
+    "key": "aria_tab_name",
+    "label": "ARIA Tab Nodes Must Have An Accessible Name"
+   },
+   {
+    "key": "label_content_name_mismatch",
+    "label": "Elements Must Have Their Visible Text As Part Of Their Accessible Name"
+   },
+   {
+    "key": "score_poor",
+    "label": "Accessibility Score Poor"
+   },
+   {
+    "key": "score_needs_improvement",
+    "label": "Accessibility Score Needs Improvement"
+   },
+   {
+    "key": "score_good",
+    "label": "Accessibility Score Good"
+   }
+  ]
+ },
+ {
+  "name": "social",
+  "title": "Social",
+  "description": "Internal HTML pages with 2xx response",
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "og_missing",
+    "label": "Missing OG Tags"
+   },
+   {
+    "key": "og_incomplete",
+    "label": "Incomplete OG Tags"
+   },
+   {
+    "key": "og_duplicate_title",
+    "label": "Duplicate OG Title"
+   },
+   {
+    "key": "og_duplicate_description",
+    "label": "Duplicate OG Description"
+   },
+   {
+    "key": "og_multiple",
+    "label": "Multiple OG Tags"
+   },
+   {
+    "key": "og_non_canonical_url",
+    "label": "Non-Canonical OG URL"
+   },
+   {
+    "key": "og_image_non_200",
+    "label": "Non-200 OG Image URL"
+   },
+   {
+    "key": "og_image_invalid",
+    "label": "Invalid OG Image"
+   },
+   {
+    "key": "og_image_relative",
+    "label": "Relative OG Image URL"
+   },
+   {
+    "key": "og_image_over_5mb",
+    "label": "OG Image Over 5MB"
+   },
+   {
+    "key": "og_image_incorrect_size",
+    "label": "OG Image Incorrect Size or Ratio"
+   },
+   {
+    "key": "og_outside_head",
+    "label": "OG Tags Outside <head>"
+   },
+   {
+    "key": "x_missing",
+    "label": "Missing X Cards"
+   },
+   {
+    "key": "x_incomplete",
+    "label": "Incomplete X Cards"
+   },
+   {
+    "key": "x_duplicate_title",
+    "label": "Duplicate X Card Title"
+   },
+   {
+    "key": "x_duplicate_description",
+    "label": "Duplicate X Card Description"
+   },
+   {
+    "key": "x_multiple",
+    "label": "Multiple X Cards"
+   },
+   {
+    "key": "x_using_property",
+    "label": "X Cards Using Property"
+   },
+   {
+    "key": "x_image_non_200",
+    "label": "Non-200 X Card Image URL"
+   },
+   {
+    "key": "x_image_invalid",
+    "label": "Invalid X Card Image"
+   },
+   {
+    "key": "x_image_relative",
+    "label": "Relative X Card Image URL"
+   },
+   {
+    "key": "x_image_over_5mb",
+    "label": "X Card Image Over 5MB"
+   },
+   {
+    "key": "x_image_incorrect_size",
+    "label": "X Card Image Incorrect Size or Ratio"
+   },
+   {
+    "key": "x_outside_head",
+    "label": "X Cards Outside <head>"
+   }
+  ]
+ },
+ {
+  "name": "dashboard",
+  "title": "Dashboard",
+  "description": "",
+  "filters": []
+ }
+]

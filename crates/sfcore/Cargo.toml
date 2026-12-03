@@ -1,0 +1,30 @@
+[package]
+name = "sfcore"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Crawl engine, SEO analysis, storage, exports and reports for the SEO Spider port."
+
+[dependencies]
+tokio.workspace = true
+reqwest.workspace = true
+scraper.workspace = true
+url.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+regex.workspace = true
+csv.workspace = true
+md-5.workspace = true
+chrono.workspace = true
+futures.workspace = true
+quick-xml.workspace = true
+flate2.workspace = true
+axum.workspace = true
+base64.workspace = true
+rust_xlsxwriter.workspace = true
+rand.workspace = true
+percent-encoding.workspace = true
+html-escape.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true

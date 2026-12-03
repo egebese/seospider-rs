@@ -1,0 +1,1518 @@
+{
+ "SpiderCrawlConfig": [
+  {
+   "key": "crawlImages",
+   "description": "Links from <img>, <picture><source> and <amp-img>; an <a href> to an image is a hyperlink, governed by crawlInternalLinks and crawlExternalLinks. The Images tab needs storeImages as well. With crawlerMode RENDER, false also stops Chrome loading images.",
+   "type": "boolean",
+   "field": "mCrawlImages"
+  },
+  {
+   "key": "crawlMedia",
+   "description": "Links from <video> and <audio> and their <source> elements. With crawlerMode RENDER, false also stops Chrome loading them.",
+   "type": "boolean",
+   "field": "mCrawlMedia"
+  },
+  {
+   "key": "crawlCSS",
+   "description": "Stylesheet and font links. With crawlerMode RENDER, false also stops Chrome loading them, which changes what renders.",
+   "type": "boolean",
+   "field": "mCrawlCSS"
+  },
+  {
+   "key": "crawlJavaScript",
+   "description": "<script src> links. With crawlerMode RENDER, false also stops Chrome loading scripts, which changes what renders.",
+   "type": "boolean",
+   "field": "mCrawlJavaScript"
+  },
+  {
+   "key": "crawlSWF",
+   "description": "<embed src>, whatever its extension, and <param name=\\\"movie\\\">.",
+   "type": "boolean",
+   "field": "mCrawlSWF"
+  },
+  {
+   "key": "crawlInternalLinks",
+   "description": "<a href> links to internal URLs (see internalUrlConfig). False still crawls the start URL, and redirects, canonicals, hreflang, pagination, iframes and sitemaps can still lead to other internal URLs.",
+   "type": "boolean",
+   "field": "mCrawlInternalLinks"
+  },
+  {
+   "key": "crawlExternalLinks",
+   "description": "<a href> links to external URLs. False also stops every other external URL being requested, whatever links to it: images, CSS, JavaScript, canonicals, redirects, and with crawlerMode RENDER the resources Chrome would load.",
+   "type": "boolean",
+   "field": "mCrawlExternalLinks"
+  },
+  {
+   "key": "followInternalNoFollow",
+   "description": "Crawl internal <a href> links that are nofollow: rel nofollow, ugc or sponsored, or on a page whose meta robots or X-Robots-Tag says nofollow or none. Nofollow links are stored either way, and other link types are not affected by nofollow.",
+   "type": "boolean",
+   "field": "mFollowInternalNoFollow"
+  },
+  {
+   "key": "followExternalNoFollow",
+   "description": "As followInternalNoFollow, for external <a href> links.",
+   "type": "boolean",
+   "field": "mfollowExternalNoFollow"
+  },
+  {
+   "key": "checkLinksOutsideFolder",
+   "description": "Internal links outside the crawl's scope, that is outside the start folder while internalUrlConfig.crawlOutsideStartFolder is false, or matching no include line, are still requested for their status, without following their links. False drops them unrequested.",
+   "type": "boolean",
+   "field": "mCheckLinksOutsideFolder"
+  },
+  {
+   "key": "requestAuthentication",
+   "description": "Answers 401 Basic, Digest and other standards-based challenges with the credentials saved in the Spider's authentication settings or given in the URL as user:pass@. The desktop app prompts when it has none; a headless server cannot, so the URL reports its 401. False sends none. A proxy's 407 is answered either way.",
+   "type": "boolean",
+   "field": "mRequestAuthentication"
+  },
+  {
+   "key": "alwaysFollowRedirects",
+   "description": "Follows redirects from URLs whose other links are not followed: past searchDepthLimit, outside the crawl scope, or in list mode.",
+   "type": "boolean",
+   "field": "mAlwaysFollowRedirects"
+  },
+  {
+   "key": "respectNoindex",
+   "description": "Noindex pages, by meta robots or X-Robots-Tag noindex or none, are still crawled and their links followed, but are left out of every tab, filter and API request. Sees only the directives extractMetaRobots and extractXRobots collect.",
+   "type": "boolean",
+   "field": "mRespectNoindex"
+  },
+  {
+   "key": "respectCanonical",
+   "description": "As respectNoindex, for URLs canonicalised to another URL.",
+   "type": "boolean",
+   "field": "mRespectCanonical"
+  },
+  {
+   "key": "storeCanonicals",
+   "description": "The Canonicals tab and canonical chains need it.",
+   "type": "boolean",
+   "field": "mStoreCanonicals"
+  },
+  {
+   "key": "showInternalBlockedByRobots",
+   "description": "False leaves internal URLs blocked by robots.txt out of every tab and filter, Blocked by Robots.txt included. It also applies with robotsTxtMode IGNORE_AND_REPORT, where those URLs are crawled, though the UI greys it out there.",
+   "type": "boolean",
+   "field": "mShowInternalBlockedByRobots"
+  },
+  {
+   "key": "showExternalBlockedByRobots",
+   "description": "As showInternalBlockedByRobots, for external URLs.",
+   "type": "boolean",
+   "field": "mShowExternalBlockedByRobots"
+  },
+  {
+   "key": "extractImgSrcSet",
+   "description": "Reads every srcset candidate on <img> and <picture><source> as an image link. When false, only crawlerMode RENDER reads any, and only those Chrome loads. Needs crawlImages or storeImages.",
+   "type": "boolean",
+   "field": "mExtractImgSrcSet"
+  },
+  {
+   "key": "storeRelNextPrev",
+   "description": "The Pagination tab, respectRelNextPrev and ignorePaginatedUrlsForDuplicateFilters need it.",
+   "type": "boolean",
+   "field": "mStoreRelNextPrev"
+  },
+  {
+   "key": "respectRelNextPrev",
+   "description": "As respectNoindex, for URLs with a rel=\\\"prev\\\", that is every paginated page but the first. Needs storeRelNextPrev.",
+   "type": "boolean",
+   "field": "mRespectRelNextPrev"
+  },
+  {
+   "key": "crawlerMode",
+   "description": "STANDARD (UI: Text Only) reads the HTML as served. RENDER (UI: JavaScript) renders internal pages in headless Chrome and reads the result; external URLs are still fetched as served. AJAX (UI: Old AJAX Crawling Scheme) runs no JavaScript: it only fetches #! URLs as ?_escaped_fragment_=. Rendering fields have no effect outside RENDER.",
+   "type": "CrawlerMode",
+   "field": "mCrawlerMode"
+  },
+  {
+   "key": "renderWaitMode",
+   "description": "When a rendered page is captured: PAGE_LOAD at its load event; FIXED_TIMEOUT ajaxTimeoutMillis after that; NETWORK_IDLE once the browser reports the network idle (no requests for 500ms) after it, or ajaxTimeoutMillis at most.",
+   "type": "RenderWaitMode",
+   "field": "mRenderWaitMode"
+  },
+  {
+   "key": "renderWindowRotate",
+   "description": "Swaps the configured render window's width and height (landscape/portrait) rather than literally rotating the page.",
+   "type": "Boolean",
+   "field": "mRenderWindowRotate"
+  },
+  {
+   "key": "flattenShadowDomHtml",
+   "description": "Includes shadow DOM content in the rendered HTML, which is what links, extraction, the hash and storeRenderedHtml read.",
+   "type": "boolean",
+   "field": "mFlattenShadowDomHtml"
+  },
+  {
+   "key": "flattenIframeHtml",
+   "description": "Inlines each iframe's document into the rendered HTML; only applies while flattenShadowDomHtml is true.",
+   "type": "boolean",
+   "field": "mFlattenIframeHtml"
+  },
+  {
+   "key": "allowRenderScreenShots",
+   "description": "Saves a screenshot of each rendered page, for the Rendered Page tab and sf_get_url_screenshot.",
+   "type": "boolean",
+   "field": "mAllowRenderScreenShots"
+  },
+  {
+   "key": "storeChromeConsoleLog",
+   "description": "Records Chrome's console messages and JavaScript errors for each rendered page (UI: Enable JavaScript Error Reporting), for the Chrome Console Log tab and the JS error columns.",
+   "type": "boolean",
+   "field": "mStoreChromeConsoleLog"
+  },
+  {
+   "key": "webSiteArchiveMode",
+   "description": "Saves each rendered internal page and the resources it loads, in the crawl's own folder: WARC as Web ARChive files, STORE_FILES as files in folders following the URL paths. The folder cannot be set; export it with sf_generate_bulk_export. Needs crawlerMode RENDER, and resizes every page to its full height (renderWindowResizeTimeoutMillis).",
+   "type": "WebSiteArchiveMode",
+   "field": "mWebSiteArchiveMode"
+  },
+  {
+   "key": "storeHreflang",
+   "description": "The Hreflang tab needs it, and hreflang URLs listed in XML sitemaps are only crawled while it is true.",
+   "type": "boolean",
+   "field": "mStoreHreflang"
+  },
+  {
+   "key": "allowBlobUrls",
+   "description": "False refuses the blob: URL requests Chrome makes while rendering. Not in the UI.",
+   "type": "boolean",
+   "field": "mAllowBlobUrls"
+  },
+  {
+   "key": "storeOriginalHtml",
+   "description": "Keeps each page's HTML as served (UI: Store HTML), for viewing the source, the page source and text exports, and the AI prompt targets that read HTML while crawlerMode is not RENDER.",
+   "type": "boolean",
+   "field": "mStoreOriginalHtml"
+  },
+  {
+   "key": "storeRenderedHtml",
+   "description": "Keeps each page's rendered HTML (UI: Store Rendered HTML). Only read while crawlerMode is RENDER, where the AI prompt targets that read HTML need it rather than storeOriginalHtml.",
+   "type": "boolean",
+   "field": "mStoreRenderedHtml"
+  },
+  {
+   "key": "storePDF",
+   "description": "Keeps each PDF and reads its text, which a PDF's word count, its readability and the PDF_CONTENT prompt target need.",
+   "type": "boolean",
+   "field": "mStorePDF"
+  },
+  {
+   "key": "extractPDFInfo",
+   "description": "A PDF's page count, subject, author, and created and modified dates (UI: Extract PDF Properties).",
+   "type": "boolean",
+   "field": "mExtractPDFInfo"
+  },
+  {
+   "key": "extractPDFLinks",
+   "description": "Extracts hyperlinks from internal PDFs so they are reported and crawled. When false, PDFs are still requested and report a response code, but their links are ignored.",
+   "type": "boolean",
+   "field": "mExtractPDFLinks"
+  },
+  {
+   "key": "extractPDFLinkText",
+   "description": "Records the text of each PDF link; needs extractPDFLinks.",
+   "type": "boolean",
+   "field": "mExtractPDFLinkText"
+  },
+  {
+   "key": "alwaysFollowCanonicals",
+   "description": "As alwaysFollowRedirects, for canonicals; needs crawlCanonicals.",
+   "type": "boolean",
+   "field": "mAlwaysFollowCanonicals"
+  },
+  {
+   "key": "crawlSitemaps",
+   "description": "Reads internal XML sitemaps the crawl reaches and crawls the URLs they list. autoDiscoverSitemaps and crawlSpecifiedSitemaps only add sitemaps while this is true. The Sitemaps tab needs it.",
+   "type": "boolean",
+   "field": "mCrawlSitemaps"
+  },
+  {
+   "key": "autoDiscoverSitemaps",
+   "description": "Also reads the internal sitemaps named in robots.txt, which is fetched for them even when robotsTxtMode is IGNORE. Only used while crawlSitemaps is true.",
+   "type": "boolean",
+   "field": "mAutoDiscoverSitemaps"
+  },
+  {
+   "key": "crawlSpecifiedSitemaps",
+   "description": "Also reads the sitemaps in sitemapUrls, alongside any found by autoDiscoverSitemaps. Only used while crawlSitemaps is true.",
+   "type": "boolean",
+   "field": "mCrawlSpecifiedSitemaps"
+  },
+  {
+   "key": "sitemapUrls",
+   "description": "The sitemaps read while crawlSpecifiedSitemaps is true; send the full list each time. An entry with :// is an absolute URL; any other is a path relative to the crawl start URL, such as /sitemap.xml, so www.example.com/sitemap.xml is a path too. Paths are dropped outside Spider mode, which is the only mode with a single start URL.",
+   "type": "ArrayList<String>",
+   "field": "mSitemapUrls"
+  },
+  {
+   "key": "robotsTxtMode",
+   "description": "RESPECT (UI: Respect robots.txt) does not request disallowed URLs; they are reported as blocked while showInternalBlockedByRobots or showExternalBlockedByRobots allows. IGNORE requests everything and reads no robots.txt rules, customRobotsConfig included. IGNORE_AND_REPORT requests disallowed URLs too, and each keeps its response code but is also listed under Blocked by Robots.txt and non-indexable for that reason.",
+   "type": "RobotsTxtMode",
+   "field": "mRobotsTxtMode"
+  },
+  {
+   "key": "respectHsts",
+   "description": "Once a host has sent a Strict-Transport-Security header, its http URLs are not requested: each reports a 307 HSTS Policy redirect to https, as a browser would. False requests them, so the server's own redirect is reported.",
+   "type": "boolean",
+   "field": "mRespectHsts"
+  },
+  {
+   "key": "respectSelfRefMetaRefresh",
+   "description": "Reports a page whose meta refresh points to itself as non-indexable, reason Self Referencing Meta Refresh. Changes no request.",
+   "type": "boolean",
+   "field": "mRespectSelfRefMetaRefresh"
+  },
+  {
+   "key": "ignoreNonIndexableUrlsForIssues",
+   "description": "Leaves non-indexable URLs out of issue filters across the tabs, such as missing or duplicate titles, low content and orphan URLs, not only the Issues tab.",
+   "type": "boolean",
+   "field": "mIgnoreNonIndexableUrlsForIssues"
+  },
+  {
+   "key": "ignorePaginatedUrlsForDuplicateFilters",
+   "description": "Leaves URLs with a rel=\\\"prev\\\" out of the exact duplicate filters, for titles, descriptions, headings, social tags and content. Near duplicates are unaffected. No effect while storeRelNextPrev is false.",
+   "type": "boolean",
+   "field": "mIgnorePaginatedUrlsForDuplicateFilters"
+  },
+  {
+   "key": "extractMetaRobots",
+   "description": "False leaves meta robots tags unread, so a noindex or nofollow there goes unseen: by indexability, respectNoindex, nofollow handling and sitemap exports alike.",
+   "type": "boolean",
+   "field": "mExtractMetaRobots"
+  },
+  {
+   "key": "extractIndexability",
+   "description": "Only the Indexability columns. Indexability is worked out either way, so the filters and options that depend on it are unaffected.",
+   "type": "boolean",
+   "field": "mExtractIndexability"
+  },
+  {
+   "key": "extractWordCount",
+   "description": "The Low Content filter needs it; a PDF's word count also needs storePDF.",
+   "type": "boolean",
+   "field": "mExtractWordCount"
+  },
+  {
+   "key": "extractHashValue",
+   "description": "An MD5 of each page, of its rendered HTML when crawlerMode is RENDER. The Exact Duplicates filter needs it.",
+   "type": "boolean",
+   "field": "mExtractHashValue"
+  },
+  {
+   "key": "extractPageSize",
+   "description": "Size, transferred bytes and CO2. The filters on image and document size and on carbon rating need it.",
+   "type": "boolean",
+   "field": "mExtractPageSize"
+  },
+  {
+   "key": "extractLastModified",
+   "description": "The Last-Modified response header.",
+   "type": "boolean",
+   "field": "mExtractLastModified"
+  },
+  {
+   "key": "extractXRobots",
+   "description": "As extractMetaRobots, for the X-Robots-Tag header.",
+   "type": "boolean",
+   "field": "mExtractXRobots"
+  },
+  {
+   "key": "extractForms",
+   "description": "<form> elements; the Security filters on forms need it.",
+   "type": "boolean",
+   "field": "mExtractForms"
+  },
+  {
+   "key": "extractSocialMetaTags",
+   "description": "Open Graph and X card tags. False also stops their images being crawled.",
+   "type": "boolean",
+   "field": "mExtractSocialMetaTags"
+  },
+  {
+   "key": "crawlFragmentIdentifiers",
+   "description": "False strips the #fragment from every URL except AJAX #! URLs. True keeps it, so page#a and page#b are separate URLs, and checks each bookmark exists for the Broken Bookmark filter.",
+   "type": "boolean",
+   "field": "mCrawlFragmentIdentifiers"
+  },
+  {
+   "key": "extractHttpHeader",
+   "description": "Records the request and response headers of internal URLs, for the HTTP Headers tab, columns and exports.",
+   "type": "boolean",
+   "field": "mExtractHttpHeader"
+  },
+  {
+   "key": "extractCookies",
+   "description": "Records the cookies internal URLs set, for the Cookies tab and exports; the Cookies count stays 0 while cookieStorage is NONE. With crawlerMode RENDER, false also stops known tracker URLs being crawled.",
+   "type": "boolean",
+   "field": "mExtractCookies"
+  },
+  {
+   "key": "cookieStorage",
+   "description": "Outside RENDER, PERSISTENT (UI: Persistent) keeps the cookies sites set and sends them back on later requests, and SESSION (UI: Session Only) does not. NONE (UI: Do Not Store) also stops extractCookies recording any, and disables document.cookie when rendering.",
+   "type": "CookieStorageMode",
+   "field": "mCookieStorage"
+  },
+  {
+   "key": "calculateReadability",
+   "description": "Flesch reading ease, sentence count and words per sentence, scored as English whatever the page's language. The Readability Difficult and Very Difficult filters need it.",
+   "type": "boolean",
+   "field": "mCalculateReadability"
+  },
+  {
+   "key": "performHtmlValidation",
+   "description": "The Validation tab's head and body structure filters need it, and so do the Outside <head> filters on other tabs.",
+   "type": "boolean",
+   "field": "mPerformHtmlValidation"
+  },
+  {
+   "key": "isGreenWebHost",
+   "description": "Says the site runs on green hosting (UI: Green Hosting Carbon Calculation); nothing checks it. It lowers every URL's CO2, and the Carbon Rating, which only crawlerMode RENDER fills.",
+   "type": "boolean",
+   "field": "mIsGreenWebHost"
+  },
+  {
+   "key": "assumeHtml",
+   "description": "Treats a response as HTML when neither its Content-Type header nor a meta tag in it gives a type. A declared type is never overridden.",
+   "type": "boolean",
+   "field": "mAssumeHtml"
+  },
+  {
+   "key": "crawlMobileAltLinks",
+   "description": "<link rel=\\\"alternate\\\"> whose media query targets screen with a max-width of 640px or less, the annotation for a separate mobile URL.",
+   "type": "boolean",
+   "field": "mCrawlMobileAltLinks"
+  },
+  {
+   "key": "storeMobileAltLinks",
+   "description": "The Mobile Alternate Link filter needs it.",
+   "type": "boolean",
+   "field": "mStoreMobileAltLinks"
+  },
+  {
+   "key": "inspectAccessibility",
+   "description": "Runs axe-core accessibility tests on internal HTML pages that return 200, for the Accessibility tab. Needs crawlerMode RENDER.",
+   "type": "boolean",
+   "field": "mInspectAccessibility"
+  },
+  {
+   "key": "crawlInvalidLinks",
+   "description": "Crawls links that are not valid URLs, such as hppt://example.com, as written, rather than dropping them. A link with a known non-HTTP scheme such as tel: is dropped either way.",
+   "type": "boolean",
+   "field": "mCrawlInvalidLinks"
+  },
+  {
+   "key": "storeUncrawlableLinks",
+   "description": "Stores URLs found where search engines do not follow links: href on elements other than a, area, link and base, onclick navigation, Angular routerLink, and URLs inside javascript: hrefs. The Links filter Pages With Uncrawlable Internal Outlinks needs it.",
+   "type": "boolean",
+   "field": "mStoreUncrawlableLinks"
+  },
+  {
+   "key": "storeImages",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreImages"
+  },
+  {
+   "key": "storeMedia",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreMedia"
+  },
+  {
+   "key": "storeCSS",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreCSS"
+  },
+  {
+   "key": "storeJavaScript",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreJavaScript"
+  },
+  {
+   "key": "storeSWF",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreSWF"
+  },
+  {
+   "key": "storeInternalLinks",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreInternalLinks"
+  },
+  {
+   "key": "storeExternalLinks",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreExternalLinks"
+  },
+  {
+   "key": "limitCrawlTotal",
+   "description": "",
+   "type": "boolean",
+   "field": "mLimitSearchTotal"
+  },
+  {
+   "key": "limitSearchDepth",
+   "description": "",
+   "type": "boolean",
+   "field": "mLimitSearchDepth"
+  },
+  {
+   "key": "limitMaxFolderDepth",
+   "description": "",
+   "type": "boolean",
+   "field": "mLimitMaxFolderDepth"
+  },
+  {
+   "key": "limitMaxNumQueryStrings",
+   "description": "",
+   "type": "boolean",
+   "field": "mLimitMaxNumQueryStrings"
+  },
+  {
+   "key": "crawlCanonicals",
+   "description": "",
+   "type": "boolean",
+   "field": "mCrawlCanonicals"
+  },
+  {
+   "key": "crawlRelNextPrev",
+   "description": "",
+   "type": "boolean",
+   "field": "mCrawlRelNextPrev"
+  },
+  {
+   "key": "crawlHreflang",
+   "description": "",
+   "type": "boolean",
+   "field": "mCrawlHreflang"
+  },
+  {
+   "key": "renderWindowConfig",
+   "description": "",
+   "type": "SpiderRenderWindowConfig",
+   "field": "mRenderWindowConfig"
+  },
+  {
+   "key": "crawlAmpHtmlLinks",
+   "description": "",
+   "type": "boolean",
+   "field": "mCrawlAmpHtmlLinks"
+  },
+  {
+   "key": "storeAmpHtmlLinks",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreAmpHtmlLinks"
+  },
+  {
+   "key": "crawlMetaRefresh",
+   "description": "",
+   "type": "boolean",
+   "field": "mCrawlMetaRefresh"
+  },
+  {
+   "key": "storeMetaRefresh",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreMetaRefresh"
+  },
+  {
+   "key": "extractPageTitles",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractPageTitles"
+  },
+  {
+   "key": "extractMetaDescription",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractMetaDescription"
+  },
+  {
+   "key": "extractMetaKeywords",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractMetaKeywords"
+  },
+  {
+   "key": "extractH1",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractH1"
+  },
+  {
+   "key": "extractH2",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractH2"
+  },
+  {
+   "key": "extractTextToCodeRatio",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractTextToCodeRatio"
+  },
+  {
+   "key": "extractResponseTime",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractResponseTime"
+  },
+  {
+   "key": "crawlIframes",
+   "description": "",
+   "type": "boolean",
+   "field": "mCrawlIframes"
+  },
+  {
+   "key": "storeIframes",
+   "description": "",
+   "type": "boolean",
+   "field": "mStoreIframes"
+  },
+  {
+   "key": "limitCrawlPerDepth",
+   "description": "",
+   "type": "boolean",
+   "field": "mLimitCrawlPerDepth"
+  },
+  {
+   "key": "limitPerSubdomain",
+   "description": "",
+   "type": "boolean",
+   "field": "mLimitPerSubdomain"
+  }
+ ],
+ "ContentChangeConfig": [
+  {
+   "key": "similarityThreshold",
+   "description": "Minimum content similarity percentage (0-100) above which two pages are considered near-duplicates when diffing content changes.",
+   "type": "int",
+   "field": "mSimilarityThreshold"
+  }
+ ],
+ "ContentConfig": [
+  {
+   "key": "checkAltText",
+   "description": "Adds image alt text (the alt attribute of img and input elements) to the content.",
+   "type": "boolean",
+   "field": "mCheckAltText"
+  },
+  {
+   "key": "soft404Phrases",
+   "description": "Case-insensitive phrases that flag an internal HTML page as a soft 404 when one appears in its title, an h1-h6 heading, or content area text of under 500 words. A URL ending /404 is flagged regardless. Replaced wholesale, so to add a phrase send the current list with it; an empty list turns phrase matching off.",
+   "type": "ArrayList<String>",
+   "field": "mSoft404Phrases"
+  },
+  {
+   "key": "includeHiddenContent",
+   "description": "Whether elements with the HTML hidden attribute count as content.",
+   "type": "boolean",
+   "field": "mIncludeHiddenContent"
+  },
+  {
+   "key": "markdown",
+   "description": "",
+   "type": "MarkdownConfig",
+   "field": "mMarkdown"
+  }
+ ],
+ "CrawlAnalysisConfig": [
+  {
+   "key": "autoAnalyse",
+   "description": "When true, crawl analysis runs automatically at the end of a crawl. When false (the default) the filters and columns it populates stay empty until someone starts analysis from the interface, which cannot be done with a tool - so leaving this false means they stay empty for the whole of an unattended crawl.",
+   "type": "boolean",
+   "field": "mAutoAnalyse"
+  },
+  {
+   "key": "disabledAnalysisTasks",
+   "description": "",
+   "type": "HashSet<String>",
+   "field": "mDisabledAnalysisTasks"
+  }
+ ],
+ "DateRangeConfig": [
+  {
+   "key": "startDate",
+   "description": "",
+   "type": "LocalDate",
+   "field": "mStartDate"
+  },
+  {
+   "key": "endDate",
+   "description": "",
+   "type": "LocalDate",
+   "field": "mEndDate"
+  }
+ ],
+ "DefaultGeneralApiConfig": [
+  {
+   "key": "maxResults",
+   "description": "Maximum number of API rows to fetch; only enforced when limitMaxResults is true.",
+   "type": "int",
+   "field": "mMaxResults"
+  },
+  {
+   "key": "crawlResults",
+   "description": "If true, adds URLs found only in the API data (not linked internally) to the crawl queue, instead of only matching them against already-crawled URLs.",
+   "type": "boolean",
+   "field": "mCrawlResults"
+  },
+  {
+   "key": "ignoreUrlTrailingSlash",
+   "description": "",
+   "type": "boolean",
+   "field": "mIgnoreUrlTrailingSlash"
+  },
+  {
+   "key": "ignoreUrlCase",
+   "description": "",
+   "type": "boolean",
+   "field": "mIgnoreUrlCase"
+  },
+  {
+   "key": "limitMaxResults",
+   "description": "",
+   "type": "boolean",
+   "field": "mLimitMaxResults"
+  }
+ ],
+ "DuplicateConfig": [
+  {
+   "key": "nearDuplicateChecking",
+   "description": "Runs the near-duplicate check. Does nothing unless crawlAnalysisConfig.autoAnalyse is true and 'DuplicateContentCrawlAnalysis' is not disabled. Set it before the crawl starts: the page text it compares is captured while crawling. Adds memory and disk use.",
+   "type": "boolean",
+   "field": "mNearDuplicateChecking"
+  },
+  {
+   "key": "onlyIndexableForDuplicates",
+   "description": "When true (the default), non-indexable pages are left out of both the exact and near-duplicate checks.",
+   "type": "boolean",
+   "field": "mOnlyIndexableForDuplicates"
+  }
+ ],
+ "EmbeddingFilterInfo": [
+  {
+   "key": "regEx",
+   "description": "",
+   "type": "String",
+   "field": "mRegEx"
+  },
+  {
+   "key": "otherRegEx",
+   "description": "",
+   "type": "String",
+   "field": "mOtherRegEx"
+  }
+ ],
+ "EmbeddingsConfig": [
+  {
+   "key": "cosineSimilarityIgnorePaginated",
+   "description": "Paginated means the page has a rel=\\\"prev\\\" link, so the first page of a series is still checked.",
+   "type": "boolean",
+   "field": "mCosineSimilarityIgnorePaginated"
+  },
+  {
+   "key": "lowRelevanceIgnorePaginated",
+   "description": "See cosineSimilarityIgnorePaginated.",
+   "type": "boolean",
+   "field": "mLowRelevanceIgnorePaginated"
+  },
+  {
+   "key": "embeddingFilterInfoList",
+   "description": "Semantic similarity only. A page whose URL matches a rule's regEx is compared only with pages whose URL matches that rule's otherRegEx; the first matching rule applies, and a page matching none is compared with every page. Both are found anywhere in the URL. Replaced wholesale.",
+   "type": "List<EmbeddingFilterInfo>",
+   "field": "mEmbeddingFilterInfoList"
+  },
+  {
+   "key": "enabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mEnabled"
+  },
+  {
+   "key": "embeddingPrompt",
+   "description": "",
+   "type": "EmbeddingPrompt",
+   "field": "mEmbeddingPrompt"
+  },
+  {
+   "key": "cosineSimilarityEnabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mCosineSimilarityEnabled"
+  },
+  {
+   "key": "cosineSimilarityIndexableOnly",
+   "description": "",
+   "type": "boolean",
+   "field": "mCosineSimilarityIndexableOnly"
+  },
+  {
+   "key": "lowRelevanceEnabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mLowRelevanceEnabled"
+  },
+  {
+   "key": "lowRelevanceIndexableOnly",
+   "description": "",
+   "type": "boolean",
+   "field": "mLowRelevanceIndexableOnly"
+  }
+ ],
+ "HtmlElementListConfig": [
+  {
+   "key": "items",
+   "description": "The complete list: it replaces the current one. Names are letters, digits, hyphens and underscores, starting with a letter or underscore after an optional leading hyphen.",
+   "type": "Set<String>",
+   "field": "mSet"
+  }
+ ],
+ "HtmlElementListsConfig": [
+  {
+   "key": "htmlElementMode",
+   "description": "EXCLUDE drops each listed element, and everything inside it, from the content. INCLUDE keeps only the listed elements and what they contain, and is refused with nothing listed. An element is listed when its tag, id or classes match an entry in any of the three lists. A mode sent alone applies to the current lists; htmlTags starts as nav and footer.",
+   "type": "HtmlElementMode",
+   "field": "mHtmlElementMode"
+  }
+ ],
+ "IgnoreWordsConfig": [
+  {
+   "key": "ignoreWords",
+   "description": "Words and phrases the spell check accepts, one per line, keyed by the language code a page is checked in (see languageModeData). Replaced wholesale. Case-sensitive, except that a lowercase word also accepts its capitalised form.",
+   "type": "Map<String, String>",
+   "field": "mIgnoreWords"
+  }
+ ],
+ "IssueOverride": [
+  {
+   "key": "disabled",
+   "description": "When true, this issue is not reported: it is counted as zero URLs, dropped from the Issues tab unless its 'Disabled' view is selected, and left out of the Issues Overview reports and crawl-complete emails. Defaults to false. This hides the issue only - the URLs behind it are still crawled and still appear under the tab filter the issue is based on.",
+   "type": "boolean",
+   "field": "mDisabled"
+  },
+  {
+   "key": "typeOverride",
+   "description": "Replaces the issue's built-in type, which decides the icon it is shown with and which of the Issue/Warning/Opportunity totals it is counted in. Omit to keep the built-in type.",
+   "type": "uk.co.screamingfrog.seospider.au.a.id850207755",
+   "field": "mTypeOverride"
+  },
+  {
+   "key": "priorityOverride",
+   "description": "Replaces the issue's built-in priority, which orders it within the Issues tab and its reports. Omit to keep the built-in priority.",
+   "type": "uk.co.screamingfrog.seospider.au.a.id850912242",
+   "field": "mPriorityOverride"
+  }
+ ],
+ "LanguageModeData": [
+  {
+   "key": "languageMode",
+   "description": "AUTO checks an HTML page in the language its lang attribute names, and any other page, or one whose language is missing or unsupported, in languageCode. A lang with no supported country takes languageCode's country for the same language, otherwise the language's default (fr: fr-FR). MANUAL checks every page in languageCode.",
+   "type": "LanguageMode",
+   "field": "mLanguageMode"
+  },
+  {
+   "key": "languageCode",
+   "description": "A supported language-COUNTRY code, e.g. en-GB; an unsupported one is refused with the list.",
+   "type": "String",
+   "field": "mLanguageCode"
+  }
+ ],
+ "LanguageToolConfig": [
+  {
+   "key": "spellCheckEnabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mSpellCheckEnabled"
+  },
+  {
+   "key": "grammarCheckEnabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mGrammarCheckEnabled"
+  },
+  {
+   "key": "ignoreWords",
+   "description": "",
+   "type": "IgnoreWordsConfig",
+   "field": "mIgnoreWords"
+  },
+  {
+   "key": "disabledGrammarRules",
+   "description": "",
+   "type": "Map<String, Set<String>>",
+   "field": "mDisabledGrammarRules"
+  },
+  {
+   "key": "languageModeData",
+   "description": "",
+   "type": "LanguageModeData",
+   "field": "mLanguageModeData"
+  },
+  {
+   "key": "needsRerun",
+   "description": "",
+   "type": "boolean",
+   "field": "mNeedsRerun"
+  }
+ ],
+ "LinksFilterConfig": [
+  {
+   "key": "nonDescriptiveAnchorText",
+   "description": "",
+   "type": "ArrayList<String>",
+   "field": "mNonDescriptiveAnchorText"
+  }
+ ],
+ "MarkdownConfig": [
+  {
+   "key": "includeHiddenElements",
+   "description": "Whether elements with the HTML hidden attribute are kept in a page's Markdown export. The content area lists apply to the Markdown too; checkAltText and includeHiddenContent do not.",
+   "type": "boolean",
+   "field": "mIncludeHiddenElements"
+  }
+ ],
+ "RobotsOverride": [
+  {
+   "key": "customRobots",
+   "description": "Full contents of the replacement robots.txt. Absent or empty leaves the site with no rules at all, so nothing is disallowed.",
+   "type": "String",
+   "field": "mCustomRobots"
+  },
+  {
+   "key": "overrideEnabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mOverrideEnabled"
+  }
+ ],
+ "SegmentInfo": [
+  {
+   "key": "name",
+   "description": "Display name for this segment, used to refer to it in the UI, exports and reports, and the name the export tools take to pick one segment out. No two segments in the same list may share a name.",
+   "type": "String",
+   "field": "mName"
+  },
+  {
+   "key": "query",
+   "description": "Query expression deciding which crawled URLs belong to this segment. Must not be blank.\\n\\nSyntax - one or more conditions joined by And / Or, where a condition is either:\\n    [column] <operator> 'search term'\\n    [column] Is Empty\\nOperators, each with a symbol alias: Contains (~), Equals (=), Starts With ({), Ends With (}), Greater Than (>), Less Than (<), Matches Regex (:, Java regex syntax), and the term-less Is Empty. Greater Than and Less Than compare numerically when both sides parse as numbers, and as text otherwise.\\nKeywords are case-insensitive. Put Not before the operator to negate a condition, e.g. [Address] Not Contains '/blog/'. Put ^ before the search term for a case-sensitive match, e.g. [Title] Contains ^'SEO'.\\nAnd binds tighter than Or, so \\\"a And b Or c And d\\\" means \\\"(a And b) Or (c And d)\\\". Parentheses may only wrap a group of And conditions; any other nesting is rejected.\\nSeparate tokens with single spaces - tabs and newlines are not valid. Escape [ and ] inside a column name as \\\\[ and \\\\], and ' and \\\\ inside a search term as \\\\' and \\\\\\\\.\\n\\nColumn names are internal identifiers rather than the column headings shown in the UI (for example 'Title' rather than 'Title 1', and 'title_length' rather than 'Title 1 Length'), and which columns exist depends on the rest of the configuration. Call the sf_list_segment_query_columns tool for the names that are valid right now: an unrecognised column name makes the whole query invalid, and the whole configuration is rejected rather than applied with a segment that would match nothing.\\n\\nExamples:\\n    [Address] Contains '/blog/'\\n    [Status Code] Equals '200' And [Indexability] Equals 'Indexable'\\n    [Content Type] Contains 'html' And [Word Count] Less Than '200' Or [Title] Is Empty",
+   "type": "String",
+   "field": "mQuery"
+  }
+ ],
+ "SpiderAhrefsConfig": [
+  {
+   "key": "countryFilter",
+   "description": "Country every Ahrefs request asks for, as an ISO 3166-1 alpha-2 code: the United Kingdom is GB, not UK. NONE, the default, sends no country.",
+   "type": "AhrefsISO3166Alpha2",
+   "field": "mCountryFilter"
+  },
+  {
+   "key": "enabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mEnabled"
+  },
+  {
+   "key": "metrics",
+   "description": "",
+   "type": "ArrayList<AhrefsMetricsItem>",
+   "field": "mMetrics"
+  },
+  {
+   "key": "volumeMode",
+   "description": "",
+   "type": "AhrefsVolumeMode",
+   "field": "mVolumeMode"
+  }
+ ],
+ "SpiderConfigExcludeManager": [
+  {
+   "key": "rawExcludeListString",
+   "description": "One regex per line, each matching anywhere in the URL unless anchored with ^ or $, e.g. /private/ or \\\\?sort=. Send the full list each time; \\\"\\\" excludes nothing.",
+   "type": "String",
+   "field": "mRawExcludeListString"
+  }
+ ],
+ "SpiderConfigLinkPathExcludeManager": [
+  {
+   "key": "rawExcludeListString",
+   "description": "One regex per line, each matching anywhere in the link path unless anchored with ^ or $, e.g. /head/ or /footer/. Send the full list each time; \\\"\\\" excludes nothing.",
+   "type": "String",
+   "field": "mRawExcludeListString"
+  }
+ ],
+ "SpiderConfigPersistableState": [
+  {
+   "key": "userAgentConfig",
+   "description": "",
+   "type": "SpiderUserAgentConfig",
+   "field": "mUserAgentConfig"
+  },
+  {
+   "key": "ga4Config",
+   "description": "",
+   "type": "SpiderGA4Config",
+   "field": "mGA4Config"
+  },
+  {
+   "key": "gscConfig",
+   "description": "",
+   "type": "SpiderGSCConfig",
+   "field": "mGSCConfig"
+  },
+  {
+   "key": "majesticConfig",
+   "description": "",
+   "type": "SpiderMajesticConfig",
+   "field": "mMajesticConfig"
+  },
+  {
+   "key": "ahrefsConfig",
+   "description": "",
+   "type": "SpiderAhrefsConfig",
+   "field": "mAhrefsConfig"
+  },
+  {
+   "key": "mozConfig",
+   "description": "",
+   "type": "SpiderMozConfig",
+   "field": "mSpiderMozConfig"
+  },
+  {
+   "key": "sitemapConfig",
+   "description": "",
+   "type": "SiteMapConfig",
+   "field": "mSitemapConfig"
+  },
+  {
+   "key": "imagesSitemapConfig",
+   "description": "",
+   "type": "SiteMapConfig",
+   "field": "mImagesSitemapConfig"
+  },
+  {
+   "key": "crawlAnalysisConfig",
+   "description": "",
+   "type": "CrawlAnalysisConfig",
+   "field": "mCrawlAnalysisConfig"
+  },
+  {
+   "key": "issueOverridesConfig",
+   "description": "",
+   "type": "IssueOverridesConfig",
+   "field": "mIssueOverridesConfig"
+  },
+  {
+   "key": "spiderStructuredDataConfig",
+   "description": "",
+   "type": "SpiderStructuredDataConfig",
+   "field": "mSpiderStructuredDataConfig"
+  },
+  {
+   "key": "pageSpeedConfig",
+   "description": "",
+   "type": "SpiderPageSpeedConfig",
+   "field": "mSpiderPageSpeedConfig"
+  },
+  {
+   "key": "spiderMode",
+   "description": "",
+   "type": "SpiderMode",
+   "field": "mSpiderMode"
+  },
+  {
+   "key": "languageToolConfig",
+   "description": "",
+   "type": "LanguageToolConfig",
+   "field": "mLanguageToolConfig"
+  },
+  {
+   "key": "gSCUrlInspectionConfig",
+   "description": "",
+   "type": "SpiderGSCUrlInspectionConfig",
+   "field": "mGSCUrlInspectionConfig"
+  },
+  {
+   "key": "linksFilterConfig",
+   "description": "",
+   "type": "LinksFilterConfig",
+   "field": "mLinksFilterConfig"
+  }
+ ],
+ "SpiderCrawlDiffConfig": [
+  {
+   "key": "parityStrategies",
+   "description": "",
+   "type": "Set<SeoElementFilterKey>",
+   "field": "mParityStrategies"
+  },
+  {
+   "key": "ignoreNonIndexableUrls",
+   "description": "",
+   "type": "boolean",
+   "field": "mIgnoreNonIndexableUrls"
+  },
+  {
+   "key": "urlRewritingConfig",
+   "description": "",
+   "type": "SpiderURLReWritingConfig",
+   "field": "mUrlRewritingConfig"
+  }
+ ],
+ "SpiderCustomLinkPositionConfig": [
+  {
+   "key": "enabled",
+   "description": "false leaves Link Position blank on every link, and Link Path blank except where linkPathExcludeManager needs it.",
+   "type": "boolean",
+   "field": "mEnabled"
+  },
+  {
+   "key": "testPath",
+   "description": "Only previews the rules in the configuration dialog; no effect on the crawl.",
+   "type": "String",
+   "field": "mTestPath"
+  },
+  {
+   "key": "definitions",
+   "description": "",
+   "type": "List<CustomLinkPositionInfo>",
+   "field": "mDefinitions"
+  }
+ ],
+ "SpiderGA4Config": [
+  {
+   "key": "maxResults",
+   "description": "Maximum number of GA4 rows to fetch; only enforced when limitMaxResults is true.",
+   "type": "int",
+   "field": "mMaxResults"
+  },
+  {
+   "key": "dimensionFilterConfig",
+   "description": "Filters GA4 results to a specific segment; value's meaning depends on type (e.g. an audience name when type is AUDIENCE_NAME).",
+   "type": "DimensionFilterConfig",
+   "field": "mDimensionFilterConfig"
+  },
+  {
+   "key": "crawlResults",
+   "description": "If true, adds URLs found only in GA4 data (not linked internally) to the crawl queue, instead of only matching them against already-crawled URLs.",
+   "type": "boolean",
+   "field": "mCrawlResults"
+  },
+  {
+   "key": "dateRangeConfig",
+   "description": "",
+   "type": "GoogleDateRangeConfig",
+   "field": "mDateRangeConfig"
+  },
+  {
+   "key": "ignoreUrlTrailingSlash",
+   "description": "",
+   "type": "boolean",
+   "field": "mIgnoreUrlTrailingSlash"
+  },
+  {
+   "key": "ignoreUrlCase",
+   "description": "",
+   "type": "boolean",
+   "field": "mIgnoreUrlCase"
+  },
+  {
+   "key": "limitMaxResults",
+   "description": "",
+   "type": "boolean",
+   "field": "mLimitMaxResults"
+  },
+  {
+   "key": "enabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mEnabled"
+  }
+ ],
+ "SpiderGSCConfig": [
+  {
+   "key": "general",
+   "description": "General query settings shared with other Google API integrations (URL matching normalization and result-count limiting).",
+   "type": "DefaultGeneralApiConfig",
+   "field": "mGeneral"
+  },
+  {
+   "key": "country",
+   "description": "ISO 3166-1 alpha-3 (3-letter) country code, e.g. USA, GBR.",
+   "type": "Iso31661Alpha3CountryCode",
+   "field": "mCountry"
+  },
+  {
+   "key": "type",
+   "description": "Google Search Console search surface to report on: DISCOVER, GOOGLE_NEWS, NEWS, IMAGE, VIDEO, WEB (ALL is deprecated).",
+   "type": "ResultsType",
+   "field": "mType"
+  },
+  {
+   "key": "filterOperator",
+   "description": "Determines how searchQueryFilter is matched against the GSC query dimension (e.g. literal substring for CONTAINS, regex for INCLUDING_REGEX/EXCLUDING_REGEX).",
+   "type": "FilterOperator",
+   "field": "mFilterOperator"
+  },
+  {
+   "key": "searchQueryFilter",
+   "description": "Value matched against the GSC query dimension, interpreted according to filterOperator.",
+   "type": "String",
+   "field": "mSearchQueryFilter"
+  },
+  {
+   "key": "dateRangeConfig",
+   "description": "",
+   "type": "GoogleDateRangeConfig",
+   "field": "mDateRangeConfig"
+  },
+  {
+   "key": "device",
+   "description": "",
+   "type": "DeviceType",
+   "field": "mDevice"
+  },
+  {
+   "key": "enabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mEnabled"
+  }
+ ],
+ "SpiderGSCUrlInspectionConfig": [
+  {
+   "key": "configSelected",
+   "description": "The Enable URL Inspection tick box.",
+   "type": "boolean",
+   "field": "mConfigSelected"
+  },
+  {
+   "key": "useMultipleProperties",
+   "description": "Send each URL to the most specific property the account has for it, among those on the chosen property's domain, so each property's daily quota is used. A URL no other property covers uses the chosen one.",
+   "type": "boolean",
+   "field": "mUseMultipleProperties"
+  },
+  {
+   "key": "ignoreNonIndexable",
+   "description": "",
+   "type": "boolean",
+   "field": "mIgnoreNonIndexable"
+  },
+  {
+   "key": "enabledStamp",
+   "description": "",
+   "type": "boolean",
+   "field": "mEnabledStamp"
+  }
+ ],
+ "SpiderInternalURLConfig": [
+  {
+   "key": "rawInternalString",
+   "description": "Include: one regex per line, each matching anywhere in the percent-encoded URL unless anchored with ^ or $. When set, an internal URL is crawled only if it matches a line, and a list-mode URL that matches none is skipped. The start URL is always crawled; external URLs are unaffected. Send the full list each time; \\\"\\\" includes everything.",
+   "type": "String",
+   "field": "mRawInternalString"
+  },
+  {
+   "key": "crawlOutsideStartFolder",
+   "description": "False crawls only the start URL's folder: a start of /blog/ or /blog keeps to /blog and below, but a last segment with a dot is a file, so /blog/post.html keeps to /blog/ (UI: Crawl Outside of Start Folder). URLs outside it stay internal and are still checked while crawlConfig.checkLinksOutsideFolder is true, but their links are not followed.",
+   "type": "boolean",
+   "field": "mCrawlOutsideStartFolder"
+  },
+  {
+   "key": "rawUrlsToConsiderInternalString",
+   "description": "CDNs: one URL per line, scheme optional, each ending in /, e.g. cdn.example.com/ or example.net/assets/. URLs under an entry, over http or https and with or without www., are internal. Send the full list each time; \\\"\\\" removes them all.",
+   "type": "String",
+   "field": "mRawUrlsToConsiderInternalString"
+  },
+  {
+   "key": "searchAllSubdomains",
+   "description": "",
+   "type": "boolean",
+   "field": "mSearchAllSubdomains"
+  }
+ ],
+ "SpiderMajesticConfig": [
+  {
+   "key": "dataSource",
+   "description": "Majestic index every metric is read from: FRESH holds links Majestic has seen recently, HISTORIC its larger long-term one.",
+   "type": "MajesticDataSource",
+   "field": "mDataSource"
+  },
+  {
+   "key": "enabledColumns",
+   "description": "Majestic metric columns to fetch, each looked up at the level its name ends with (EXACT, HTTP_AND_HTTPS, SUBDOMAIN or DOMAIN).",
+   "type": "ArrayList<MajesticMetricsItem>",
+   "field": "mEnabledColumns"
+  },
+  {
+   "key": "enabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mEnabled"
+  }
+ ],
+ "SpiderMozConfig": [
+  {
+   "key": "metrics",
+   "description": "The Moz metrics to fetch, one column each. Replaced wholesale, so send every metric you want, not just the ones you are adding; an empty list fetches nothing. While any page-level metric is chosen (PAGE, PAGE_AUTHORITY, LAST_CRAWLED or a *_TO_PAGE), every URL takes one Moz request; subdomain and root-domain metrics alone take at most one per host. BRAND_AUTHORITY adds a request of its own.",
+   "type": "List<MozMetricsItem>",
+   "field": "mMetrics"
+  },
+  {
+   "key": "enabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mEnabled"
+  }
+ ],
+ "SpiderPageSpeedConfig": [
+  {
+   "key": "metrics",
+   "description": "PageSpeed Insights/Lighthouse metrics to fetch per URL; includes lab data (Lighthouse), field data (Chrome UX Report, prefixed LOADING_EXPERIENCE_ for the URL and ORIGIN_ for its origin), and diagnostic/opportunity metrics.",
+   "type": "Set<PageSpeedMetricsItem>",
+   "field": "mMetrics"
+  },
+  {
+   "key": "strategy",
+   "description": "The Device setting: the device Lighthouse emulates for every URL, whether it runs through the PageSpeed Insights API or locally.",
+   "type": "PageSpeedStrategy",
+   "field": "mStrategy"
+  },
+  {
+   "key": "enabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mEnabled"
+  }
+ ],
+ "SpiderPerformanceConfig": [
+  {
+   "key": "autoThrottleEnabled",
+   "description": "Slow requests to a host that returns 429 or 503, or whose connections time out, honouring its Retry-After. Slow responses are not a signal. When false, a 429 is never retried and a 503 only as crawlConfig.max5xxRetries allows.",
+   "type": "boolean",
+   "field": "mAutoThrottleEnabled"
+  },
+  {
+   "key": "pauseCrawlOnHostUnreachable",
+   "description": "'Pause crawl if a host stops responding': give up on a host once every request to it has failed without a response for 30 seconds. When false, it is retried with backoff for longer before being given up on.",
+   "type": "boolean",
+   "field": "mPauseCrawlOnHostUnreachable"
+  },
+  {
+   "key": "stopCrawlOnExcessiveRetryAfter",
+   "description": "Give up on a host that sends a Retry-After longer than 2 minutes. When false, the wait is cut to 2 minutes and the host is asked again.",
+   "type": "boolean",
+   "field": "mStopCrawlOnExcessiveRetryAfter"
+  },
+  {
+   "key": "limitPerformance",
+   "description": "",
+   "type": "boolean",
+   "field": "mLimitPerformance"
+  }
+ ],
+ "SpiderRenderWindowConfig": [
+  {
+   "key": "resizeToContent",
+   "description": "Resizes the window to the page's full height before the render is captured, then waits crawlConfig.renderWindowResizeTimeoutMillis.",
+   "type": "boolean",
+   "field": "mResizeToContent"
+  },
+  {
+   "key": "isMobile",
+   "description": "",
+   "type": "boolean",
+   "field": "mIsMobile"
+  },
+  {
+   "key": "touchEnabled",
+   "description": "",
+   "type": "boolean",
+   "field": "mTouchEnabled"
+  }
+ ],
+ "SpiderSegmentsConfig": [
+  {
+   "key": "segments",
+   "description": "The user-configured segments, at most 250 of them. Applying a config replaces this list wholesale rather than merging into it, so include every segment you want to keep, each with its own idx and name.\\n\\nSegments are worked out as part of the crawl, so configure them before starting one. Applying a config to a crawl that has already run renames its segments but does not re-run their queries, so a query edited afterwards keeps the URLs it matched before, and a segment given a new idx afterwards matches nothing. Loading a crawl replaces this list with the segments that crawl was run with.",
+   "type": "final List<SegmentInfo>",
+   "field": "mSegments"
+  },
+  {
+   "key": "needsResegment",
+   "description": "",
+   "type": "boolean",
+   "field": "mNeedsResegment"
+  }
+ ],
+ "SpiderStructuredDataConfig": [
+  {
+   "key": "caseSensitiveValidation",
+   "description": "Off: type and property names, enumeration values and currency, country and language codes are matched ignoring case, so \\\"product\\\" passes as Product. On: they must match exactly.",
+   "type": "boolean",
+   "field": "mCaseSensitiveValidation"
+  },
+  {
+   "key": "googleValidation",
+   "description": "Checks against Google's rich result feature requirements.",
+   "type": "boolean",
+   "field": "mGoogleValidation"
+  },
+  {
+   "key": "extractJsonLd",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractJsonLd"
+  },
+  {
+   "key": "extractMicrodata",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractMicrodata"
+  },
+  {
+   "key": "extractRdfa",
+   "description": "",
+   "type": "boolean",
+   "field": "mExtractRdfa"
+  },
+  {
+   "key": "schemaDotOrgValidation",
+   "description": "",
+   "type": "boolean",
+   "field": "mSchemaDotOrgValidation"
+  }
+ ],
+ "SpiderURLReWritingConfig": [
+  {
+   "key": "convertToHttps",
+   "description": "Upgrades the http scheme to https; other schemes, and http:// inside the query, are left as linked (UI: Convert HTTP to HTTPS).",
+   "type": "boolean",
+   "field": "mConvertToHttps"
+  },
+  {
+   "key": "wwwMode",
+   "description": "AS_LINKED leaves the host as linked. ADD prefixes www. only to a host with no subdomain under its public suffix (example.com, example.co.uk, not blog.example.com). REMOVE strips a leading www. (UI: www.)",
+   "type": "AddRemoveMode",
+   "field": "mWwwMode"
+  },
+  {
+   "key": "trailingSlashMode",
+   "description": "AS_LINKED leaves the path as linked. ADD appends / unless the last path segment contains a dot, such as /guide.pdf. REMOVE strips one trailing / from any path but the root (UI: Trailing Slash).",
+   "type": "AddRemoveMode",
+   "field": "mTrailingSlashMode"
+  },
+  {
+   "key": "convertToLowercase",
+   "description": "Lowercases the whole URL, query included (UI: Lowercase discovered URLs).",
+   "type": "boolean",
+   "field": "mConvertToLowercase"
+  },
+  {
+   "key": "regexRules",
+   "description": "Java regex find-and-replace over the full percent-encoded URL, scheme and host included, replacing every match. Case-sensitive; prefix (?i) to ignore case. Rules run in list order, each on the previous one's output. Replaced wholesale.",
+   "type": "List<SpiderURLRegexRule>",
+   "field": "mRegexRules"
+  },
+  {
+   "key": "removeParameters",
+   "description": "Parameter names to strip, from the query and from ;name=value path segments. Matched exactly and case-sensitively, after any lowercasing. Replaced wholesale. Ignored while removeAllParameters is true.",
+   "type": "List<String>",
+   "field": "mRemoveeParameters"
+  },
+  {
+   "key": "removeAllParameters",
+   "description": "Strips the whole query and every ;name=value path parameter.",
+   "type": "boolean",
+   "field": "mRemoveAllParameters"
+  },
+  {
+   "key": "percentEncodingMode",
+   "description": "Case of the hex digits in percent-escapes: UPPER turns %2f into %2F, and is the default. NONE leaves them as linked.",
+   "type": "PercentEncodingMode",
+   "field": "mPercentEncodingMode"
+  }
+ ],
+ "SpiderURLRegexRule": [
+  {
+   "key": "replace",
+   "description": "Java replacement text: $1 or ${name} inserts a group, \\\\$ and \\\\\\\\ are a literal $ and \\\\. Omitted, the match is deleted.",
+   "type": "String",
+   "field": "mReplace"
+  },
+  {
+   "key": "regex",
+   "description": "",
+   "type": "String",
+   "field": "mRegex"
+  }
+ ],
+ "SpiderUserAgentConfig": [
+  {
+   "key": "robotsUserAgent",
+   "description": "Obeys the robots.txt group whose User-agent: line equals this, ignoring case, so Googlebot does not pick a Googlebot-Image group. With no such group the * group is obeyed, and with neither everything is allowed. Only the default token also tries a Googlebot group before *.",
+   "type": "String",
+   "field": "mRobotsUserAgent"
+  },
+  {
+   "key": "userAgent",
+   "description": "",
+   "type": "String",
+   "field": "mUserAgent"
+  }
+ ],
+ "id513546046": [
+  {
+   "key": "limitSearchDepth",
+   "description": "",
+   "type": "boolean",
+   "field": "id1595569444"
+  },
+  {
+   "key": "searchDepthLimit",
+   "description": "",
+   "type": "int",
+   "field": "id"
+  },
+  {
+   "key": "checkLinksOutsideFolder",
+   "description": "",
+   "type": "boolean",
+   "field": "id1302500759"
+  },
+  {
+   "key": "crawlSitemaps",
+   "description": "",
+   "type": "boolean",
+   "field": "id850912242"
+  },
+  {
+   "key": "autoDiscoverSitemaps",
+   "description": "",
+   "type": "boolean",
+   "field": "id705949983"
+  }
+ ],
+ "id947209894": [
+  {
+   "key": "searchAllSubdomains",
+   "description": "",
+   "type": "boolean",
+   "field": "id1595569444"
+  },
+  {
+   "key": "crawlOutsideStartFolder",
+   "description": "",
+   "type": "boolean",
+   "field": "id"
+  }
+ ]
+}

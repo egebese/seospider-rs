@@ -1,0 +1,109 @@
+# Parity status
+
+**This port is not 1:1 complete, and this document does not claim it is.**
+
+The registry (351 issue filters, 35 tabs, 62 reports, 108 columns) is fully ported as
+*data*. What varies is how much of it is *behaviourally verified*, and one surface — the
+Swing GUI — is not ported at all.
+
+## The number that matters
+
+```
+gate-enforced behavioural proof: 119/351 (34%)
+```
+
+Produced by `proven_filter_count_is_measured_from_assertions`, which counts a filter only when
+it is the literal third argument of `support::fires(crawl, url, "KEY")` — a call that asserts
+that exact issue is present on a named page. A key in a comment, in a negative assertion, or
+in one branch of an `||` cannot be counted.
+
+An earlier revision of this file reported 195/351 (55%) from a gate that merely searched for
+quoted keys. That was wrong: it counted keys named in comments, in negative checks, and in
+OR-chains where only one branch is proven. The 195 figure is withdrawn.
+
+Assertions are counted in one of four recognised shapes, each of which proves exactly one
+filter: `support::fires(crawl, url, "KEY")`, `crate::proves!(crawl, base; "/p" => "KEY")`,
+`assert!(flagged(…, "KEY"))`, and `assert!(got.iter().any(|i| i == "KEY"))`. Comments,
+negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-test
+(`the_proven_counter_ignores_comments_negatives_and_ors`) verifies that exclusion.
+
+| Measure | Value | Meaning |
+|---|---:|---|
+| Issue filters in registry | 351 | extracted from the 25.2.0 jar |
+| Gate-enforced behavioural proof | 119 (34%) | dedicated assertion per key; cannot be gamed by comments or ORs |
+| Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
+| Predicate implemented, unasserted | ~156 | mostly the 89 axe rules |
+| axe rules | 89 unasserted of 95 | exercised live in Chrome, not one fixture per rule |
+| GUI | absent | CLI + MCP only |
+
+## What is proven
+
+Seven gates, deliberately separated:
+
+1. **Structure** — every column resolves, every report routes, every accessibility filter
+   has an axe rule, and no predicate is pinned to a literal.
+2. **Crawl fixtures** (`issue_behaviour.rs`, `_more`, `_wide`, `_render`, `_status`) — a
+   real HTTP server, the real crawl pipeline, positive and negative cases per family.
+3. **Computed fields** (`issue_behaviour_injected.rs`) — PageSpeed opportunities,
+   readability/spelling/grammar, AI relevance, link metrics.
+4. **Connectors** (`connector_behaviour.rs`) — the `page.psi` / `page.extraction` fields
+   that the GA4, GSC and PageSpeed clients write.
+
+## What is not done
+
+
+| Gap | Detail |
+|---|---|
+| **No GUI** | The original is a Swing desktop app. This is a CLI + MCP server. `--headless` is the only mode. |
+| 89 axe rules unasserted | The rules run in real Chrome and map to filters, but there is no fixture per rule. Requires a browser in CI. |
+| Connector clients untested live | PSI/GSC/GA4 predicates are tested against populated fields; the HTTP clients need credentials. |
+| Pixel-width thresholds | Glyph-width model (9.5px title / 6.8px description base), not Java font metrics. |
+| Link score | Documented depth-flow split of 10 per start URL; the original weighting is not public. |
+| Near duplicates | Char-4-gram SimHash, not MinHash. |
+| Carbon rating | Sustainable Web Design model on the same A–F scale. |
+| Storage | SQLite + `crawl.json.gz`, not Derby. |
+
+## Bugs the behavioural tests found
+
+Each of these passed a string-presence check while being dead, or was wrong in a way only
+a fixture exposed:
+
+1. `URL_GA_TRACKING_PARAMETERS` read `URL_GA_TRACKING`; the producer wrote
+   `URL_GA_TRACKING_PARAMS`. Silent `false` forever.
+2. `LINKS_EMPTY_HREF_OUTLINKS` used `forms_count > 0 && false`, and the selector only
+   matched `a[href]`, so href-less anchors were never counted.
+3. `JAVASCRIPT_CONTAINS_JS_LINKS` / `_JS_CONTENT` sat in the render-only branch despite
+   being served-HTML facts.
+4. `HREFLANG_OUTSIDE_HEAD` compared `h.source == "HTML" && false`.
+5. `JAVASCRIPT_OLD_AJAX_CRAWLING_META_FRAGMENT_TAG` was a literal `false`.
+6. Four `STRUCTURED_DATA_*` issues were literals and **no validator existed**; `sd_validate.rs`
+   now checks schema.org required/recommended properties and Google rich-result rules for 29 types.
+7. `AMP_OTHER_VALIDATION_ERRORS` was a literal `false`.
+8. `ACCESSIBILITY_RULE_IMAGE_REDUNDANT_ALT` and `_FRAME_TITLE` were literals.
+9. `near_duplicate_similarity` was never written, so the column was always empty.
+10. `missing_head` / `multiple_heads` / `head_not_first` read the parsed DOM, which the
+    HTML parser repairs; they now read the served markup.
+11. SimHash over word 3-shingles scored a one-character edit at 81% against 81% for
+    unrelated text. Char 4-grams now separate them.
+12. `URL_NON_ASCII_CHARACTERS` tested `is_ascii()` on a percent-encoded URL, which is
+    always true; it now decodes the path first.
+13. `URL_BROKEN_BOOKMARK` could never fire because `normalize` strips fragments; the
+    fragment is now carried on the link row.
+14. `SECURITY_BAD_MIME_TYPE` compared the served type to the kind derived from that same
+    type — tautologically equal. It now compares against the URL extension.
+15. `SOCIAL_*_IMAGE_*` could never fire because `og:image` / `twitter:image` were never
+    fetched. They are now queued as image resources.
+16. A broken image (404 served as HTML) was invisible to the social image checks because
+    `image_status` only indexed pages whose kind was `Image`.
+17. `RESPONSE_CODE_INTERNAL_REDIRECT_LOOP` never matched: the crawler overwrote the
+    fetcher’s "Redirect Loop" status, and the predicate is now chain-based.
+18. Meta-refresh and script redirects never set `redirect_type`, so those two response-code
+    filters were dead.
+19. The URL tab's `All` filter was emitted only for internal **non-HTML** pages, so
+    `URL: All` exported images and PDFs and nothing else.
+
+## Deliberate differences
+
+- No Swing GUI; `--headless` is always the mode.
+- CLI flags, filter keys, report names, column names and MCP tool names match the
+  original, so scripts and agent integrations port unchanged.

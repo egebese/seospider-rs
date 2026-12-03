@@ -1,0 +1,126 @@
+[
+ {
+  "key": "undef",
+  "label": "Undefined"
+ },
+ {
+  "key": "hyperlink",
+  "label": "Hyperlink"
+ },
+ {
+  "key": "javascript",
+  "label": "JavaScript"
+ },
+ {
+  "key": "css",
+  "label": "CSS"
+ },
+ {
+  "key": "image",
+  "label": "Image"
+ },
+ {
+  "key": "video",
+  "label": "Video"
+ },
+ {
+  "key": "audio",
+  "label": "Audio"
+ },
+ {
+  "key": "font",
+  "label": "Font"
+ },
+ {
+  "key": "swf",
+  "label": "SWF"
+ },
+ {
+  "key": "htmlcanonical",
+  "label": "HTML Canonical"
+ },
+ {
+  "key": "httpcanonical",
+  "label": "HTTP Canonical"
+ },
+ {
+  "key": "htmlrelprev",
+  "label": "HTML Rel Prev"
+ },
+ {
+  "key": "httprelprev",
+  "label": "HTTP Rel Prev"
+ },
+ {
+  "key": "htmlrelnext",
+  "label": "HTML Rel Next"
+ },
+ {
+  "key": "httprelnext",
+  "label": "HTTP Rel Next"
+ },
+ {
+  "key": "httphreflang",
+  "label": "HTTP Hreflang"
+ },
+ {
+  "key": "htmlhreflang",
+  "label": "HTML Hreflang"
+ },
+ {
+  "key": "sitemaphreflang",
+  "label": "Sitemap Hreflang"
+ },
+ {
+  "key": "httpredirect",
+  "label": "HTTP Redirect"
+ },
+ {
+  "key": "hstsredirect",
+  "label": "HSTS Redirect"
+ },
+ {
+  "key": "javascriptredirect",
+  "label": "JavaScript Redirect"
+ },
+ {
+  "key": "metarefreshredirect",
+  "label": "Meta Refresh Redirect"
+ },
+ {
+  "key": "httprefreshredirect",
+  "label": "HTTP Refresh Redirect"
+ },
+ {
+  "key": "xmlsitemap",
+  "label": "XML Sitemap"
+ },
+ {
+  "key": "amphtml",
+  "label": "AMPHTML"
+ },
+ {
+  "key": "iframe",
+  "label": "Iframe"
+ },
+ {
+  "key": "misc",
+  "label": "Misc"
+ },
+ {
+  "key": "pdf",
+  "label": "PDF"
+ },
+ {
+  "key": "mobile_alt",
+  "label": "Mobile Alternate"
+ },
+ {
+  "key": "open_graph_image",
+  "label": "Open Graph Image"
+ },
+ {
+  "key": "x_card_image",
+  "label": "X Card Image"
+ }
+]

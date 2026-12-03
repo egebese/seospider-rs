@@ -1,0 +1,964 @@
+{
+ "crawloverview": {
+  "filename": "crawl_overview",
+  "headings": []
+ },
+ "custom_summary_report": {
+  "filename": "custom_summary_report",
+  "headings": []
+ },
+ "crawldiffoverview": {
+  "filename": "Comparison Crawl Overview Report by the Screaming Frog SEO Spider ({0})",
+  "headings": []
+ },
+ "links": {
+  "filename": "links",
+  "headings": [
+   [
+    "type",
+    "Type"
+   ],
+   [
+    "source",
+    "Source"
+   ],
+   [
+    "destination",
+    "Destination"
+   ],
+   [
+    "indexability",
+    "Indexability"
+   ],
+   [
+    "indexability_status",
+    "Indexability Status"
+   ],
+   [
+    "hreflang",
+    "hreflang"
+   ],
+   [
+    "size_bytes",
+    "Size (Bytes)"
+   ],
+   [
+    "alt_text",
+    "Alt Text"
+   ],
+   [
+    "title",
+    "Title"
+   ],
+   [
+    "anchor",
+    "Anchor"
+   ],
+   [
+    "status_code",
+    "Status Code"
+   ],
+   [
+    "status",
+    "Status"
+   ],
+   [
+    "crawlability",
+    "Crawlability"
+   ],
+   [
+    "follow",
+    "Follow"
+   ],
+   [
+    "target",
+    "Target"
+   ],
+   [
+    "rel",
+    "Rel"
+   ],
+   [
+    "path_type",
+    "Path Type"
+   ],
+   [
+    "unlinked",
+    "Unlinked"
+   ],
+   [
+    "link_path",
+    "Link Path"
+   ],
+   [
+    "link_position",
+    "Link Position"
+   ]
+  ]
+ },
+ "queued_urls": {
+  "filename": "queued_urls",
+  "headings": [
+   [
+    "crawl_depth",
+    "Crawl Depth"
+   ],
+   [
+    "url",
+    "URL"
+   ]
+  ]
+ },
+ "images_missing_alt_text": {
+  "filename": "Images Missing Alt Text Inlinks",
+  "headings": []
+ },
+ "images_missing_alt_attribute": {
+  "filename": "Images Missing Alt Attribute Inlinks",
+  "headings": []
+ },
+ "combined_images_missing_alt": {
+  "filename": "Images Missing Alt Attribute & Text Inlinks",
+  "headings": []
+ },
+ "images_missing_image_title": {
+  "filename": "Images Missing Title Inlinks",
+  "headings": []
+ },
+ "oversized_images": {
+  "filename": "Images Over X kB Inlinks",
+  "headings": []
+ },
+ "alt_text_too_long": {
+  "filename": "Images with Alt Text Over X Characters",
+  "headings": [
+   [
+    "length",
+    "Length"
+   ]
+  ]
+ },
+ "incorrectly_sized_images": {
+  "filename": "Incorrectly Sized Images",
+  "headings": []
+ },
+ "crawl_path": {
+  "filename": "crawl_path",
+  "headings": [
+   [
+    "crawl_depth",
+    "Crawl Depth"
+   ],
+   [
+    "orphan_depth",
+    "Orphan Depth"
+   ],
+   [
+    "type",
+    "Type"
+   ],
+   [
+    "source",
+    "Source"
+   ],
+   [
+    "destination",
+    "Destination"
+   ],
+   [
+    "alt_text",
+    "Alt Text"
+   ],
+   [
+    "anchor",
+    "Anchor"
+   ],
+   [
+    "status_code",
+    "Status Code"
+   ],
+   [
+    "status",
+    "Status"
+   ],
+   [
+    "follow",
+    "Follow"
+   ]
+  ]
+ },
+ "all_hreflang": {
+  "filename": "all_hreflang_urls",
+  "headings": [
+   [
+    "source",
+    "Source"
+   ],
+   [
+    "hreflang_alternate",
+    "hreflang Alternate"
+   ],
+   [
+    "hreflang",
+    "hreflang"
+   ]
+  ]
+ },
+ "hreflang_inconsistent_links": {
+  "filename": "hreflang_inconsistent_language_return_links",
+  "headings": [
+   [
+    "url_with_inconsistent",
+    "URL with Inconsistent Language Return Link"
+   ],
+   [
+    "url_target",
+    "URL Target"
+   ],
+   [
+    "url_returning",
+    "URL Returning with Inconsistent Language"
+   ],
+   [
+    "expected",
+    "Expected Language"
+   ],
+   [
+    "actual",
+    "Actual Language"
+   ]
+  ]
+ },
+ "hreflang_missing_links": {
+  "filename": "hreflang_missing_return_links",
+  "headings": [
+   [
+    "url_missing_return",
+    "URL Missing Return Link"
+   ],
+   [
+    "url_not_returning",
+    "URL Not Returning Link"
+   ],
+   [
+    "expected",
+    "Expected Link"
+   ],
+   [
+    "response_code",
+    "Response Code"
+   ],
+   [
+    "hreflang",
+    "hreflang"
+   ]
+  ]
+ },
+ "hreflang_no_index_return_links": {
+  "filename": "hreflang_no_index_return_links",
+  "headings": [
+   [
+    "url",
+    "URL"
+   ],
+   [
+    "noindex_url",
+    "Noindex URL"
+   ],
+   [
+    "language",
+    "Language"
+   ]
+  ]
+ },
+ "hreflang_non_canonical_links": {
+  "filename": "hreflang_non_canonical_return_links",
+  "headings": [
+   [
+    "url",
+    "URL"
+   ],
+   [
+    "return_link_url",
+    "Non Canonical Return Link URL"
+   ],
+   [
+    "canonical",
+    "Canonical"
+   ]
+  ]
+ },
+ "insecure_form_urls": {
+  "filename": "insecure_form_urls",
+  "headings": [
+   [
+    "form_action_link",
+    "Form Action Link"
+   ]
+  ]
+ },
+ "coverage": {
+  "filename": "coverage",
+  "headings": [
+   [
+    "resource",
+    "Resource"
+   ],
+   [
+    "total_bytes",
+    "Total Bytes"
+   ],
+   [
+    "average_unused_bytes",
+    "Average Unused Bytes"
+   ],
+   [
+    "average_unused_percentage",
+    "Average Unused Percentage"
+   ],
+   [
+    "affected_urls",
+    "Affected URLs"
+   ],
+   [
+    "unused_urls",
+    "Unused URLs"
+   ]
+  ]
+ },
+ "language_error": {
+  "filename": "spelling_and_grammar_errors",
+  "headings": [
+   [
+    "url",
+    "URL"
+   ],
+   [
+    "lang",
+    "Lang"
+   ],
+   [
+    "spelling_errors",
+    "Spelling Errors"
+   ],
+   [
+    "grammar_errors",
+    "Grammar Errors"
+   ],
+   [
+    "error_type",
+    "Error Type"
+   ],
+   [
+    "error_count",
+    "Error Count"
+   ],
+   [
+    "error",
+    "Error"
+   ],
+   [
+    "error_with_context",
+    "Error with Context"
+   ],
+   [
+    "error_detail",
+    "Error Detail"
+   ],
+   [
+    "suggestions",
+    "Suggestions"
+   ],
+   [
+    "page_section",
+    "Page Section"
+   ]
+  ]
+ },
+ "language_error_summary": {
+  "filename": "language_error_summary",
+  "headings": [
+   [
+    "error",
+    "Error"
+   ],
+   [
+    "error_type",
+    "Error Type"
+   ],
+   [
+    "error_count",
+    "Error Count"
+   ],
+   [
+    "urls_affected",
+    "URLs Affected"
+   ],
+   [
+    "coverage",
+    "Coverage %"
+   ],
+   [
+    "error_detail",
+    "Error Detail"
+   ],
+   [
+    "sample_url",
+    "Sample URL"
+   ]
+  ]
+ },
+ "orphan_pages": {
+  "filename": "orphan_pages",
+  "headings": [
+   [
+    "url",
+    "URL"
+   ],
+   [
+    "source",
+    "Source"
+   ]
+  ]
+ },
+ "pagespeed_opportunities": {
+  "filename": "pagespeed_opportunities_summary",
+  "headings": [
+   [
+    "opportunity",
+    "Opportunity"
+   ],
+   [
+    "number_of_urls_affected",
+    "Number of URLs Affected"
+   ],
+   [
+    "total_size_bytes",
+    "Total Size Bytes"
+   ],
+   [
+    "total_savings_ms",
+    "Total Savings ms"
+   ],
+   [
+    "total_savings_size_bytes",
+    "Total Savings Size Bytes"
+   ],
+   [
+    "average_savings_ms",
+    "Average Savings ms"
+   ],
+   [
+    "average_savings_size_bytes",
+    "Average Savings Size Bytes"
+   ]
+  ]
+ },
+ "pagespeed": {
+  "filename": "pagespeed",
+  "headings": [
+   [
+    "source_page",
+    "Source Page"
+   ],
+   [
+    "url",
+    "URL"
+   ],
+   [
+    "size",
+    "Size (Bytes)"
+   ],
+   [
+    "potential_savings_ms",
+    "Potential Savings (ms)"
+   ],
+   [
+    "potential_savings_bytes",
+    "Potential Savings (Bytes)"
+   ],
+   [
+    "total_cpu_time",
+    "Total CPU Time (ms)"
+   ],
+   [
+    "script_evaluation",
+    "Script Evaluation"
+   ],
+   [
+    "script_parse",
+    "Script Parse"
+   ],
+   [
+    "statistic",
+    "Statistic"
+   ],
+   [
+    "selector",
+    "Selector"
+   ],
+   [
+    "snippet",
+    "Snippet"
+   ],
+   [
+    "value",
+    "Value"
+   ],
+   [
+    "style_layout",
+    "Style & Layout"
+   ],
+   [
+    "other",
+    "Other"
+   ],
+   [
+    "script_parsing_compilation",
+    "Script Parsing & Compilation"
+   ],
+   [
+    "parse_html_css",
+    "Parse HTML & CSS"
+   ],
+   [
+    "rendering",
+    "Rendering"
+   ],
+   [
+    "garbage_collection",
+    "Garbage Collection"
+   ],
+   [
+    "cache_time_to_live",
+    "Cache TTL (ms)"
+   ],
+   [
+    "node_label",
+    "Label"
+   ],
+   [
+    "node_snippet",
+    "Snippet"
+   ],
+   [
+    "cumulative_layout_shift_contribution",
+    "CLS Contribution"
+   ],
+   [
+    "percent_of_page_text",
+    "% of Page Text"
+   ],
+   [
+    "fontsize",
+    "Font Size"
+   ],
+   [
+    "tap_target",
+    "Tap Target"
+   ],
+   [
+    "overlaping_target",
+    "Overlapping Target"
+   ],
+   [
+    "dimensions",
+    "Size"
+   ],
+   [
+    "explanation",
+    "Explanation"
+   ],
+   [
+    "origin",
+    "Origin"
+   ],
+   [
+    "reason",
+    "Reason"
+   ],
+   [
+    "entity",
+    "Entity"
+   ],
+   [
+    "latency",
+    "Latency (ms)"
+   ],
+   [
+    "duration",
+    "Duration (ms)"
+   ],
+   [
+    "subpart",
+    "Subpart"
+   ],
+   [
+    "main_thread_time",
+    "Main Thread Time (ms)"
+   ]
+  ]
+ },
+ "accessibility": {
+  "filename": "accessibility",
+  "headings": [
+   [
+    "location",
+    "Location on Page"
+   ],
+   [
+    "issue_description",
+    "Issue Description"
+   ],
+   [
+    "how_to_fix",
+    "How To Fix"
+   ],
+   [
+    "help_url",
+    "Help URL"
+   ]
+  ]
+ },
+ "path_type": {
+  "filename": "path_type",
+  "headings": [
+   [
+    "type",
+    "Type"
+   ],
+   [
+    "source",
+    "Source"
+   ],
+   [
+    "destination",
+    "Destination"
+   ],
+   [
+    "anchor_text",
+    "Anchor Text"
+   ],
+   [
+    "alt_text",
+    "Alt Text"
+   ]
+  ]
+ },
+ "serp_summary": {
+  "filename": "serp_summary",
+  "headings": [
+   [
+    "description",
+    "Description"
+   ],
+   [
+    "title",
+    "Title"
+   ],
+   [
+    "url",
+    "URL"
+   ],
+   [
+    "pixel_length",
+    "Pixel Length"
+   ],
+   [
+    "character_length",
+    "Character Length"
+   ]
+  ]
+ },
+ "structured_data_detailed": {
+  "filename": "structured_data_detailed",
+  "headings": [
+   [
+    "url",
+    "URL"
+   ],
+   [
+    "subject",
+    "Subject"
+   ],
+   [
+    "predicate",
+    "Predicate"
+   ],
+   [
+    "object",
+    "Object"
+   ],
+   [
+    "errors",
+    "Errors"
+   ],
+   [
+    "warnings",
+    "Warnings"
+   ],
+   [
+    "validation_type",
+    "Validation Type {0}"
+   ],
+   [
+    "severity",
+    "Severity {0}"
+   ],
+   [
+    "issue",
+    "Issue {0}"
+   ]
+  ]
+ },
+ "structured_data_google_features": {
+  "filename": "google_rich_results_features_report",
+  "headings": [
+   [
+    "address",
+    "Address"
+   ]
+  ]
+ },
+ "structured_data_google_features_summary": {
+  "filename": "google_rich_results_features_summary_report",
+  "headings": [
+   [
+    "rich_results_feature",
+    "Rich Results Feature"
+   ],
+   [
+    "urls",
+    "URLs"
+   ],
+   [
+    "occurrences",
+    "Occurrences"
+   ],
+   [
+    "percent_eligible",
+    "% Eligible"
+   ],
+   [
+    "eligible_urls",
+    "Eligible URLs"
+   ],
+   [
+    "error_urls",
+    "Error URLs"
+   ],
+   [
+    "warning_urls",
+    "Warning URLs"
+   ],
+   [
+    "unique_errors",
+    "Unique Errors"
+   ],
+   [
+    "unique_warnings",
+    "Unique Warnings"
+   ],
+   [
+    "total_errors",
+    "Total Errors"
+   ],
+   [
+    "total_warnings",
+    "Total Warnings"
+   ],
+   [
+    "sample_url",
+    "Sample URL"
+   ]
+  ]
+ },
+ "structured_data_error_summary": {
+  "filename": "structured_data_error_summary_report",
+  "headings": [
+   [
+    "name",
+    "Name"
+   ],
+   [
+    "format",
+    "Format"
+   ],
+   [
+    "validation_type",
+    "Validation Type"
+   ],
+   [
+    "issue_severity",
+    "Issue Severity"
+   ],
+   [
+    "no_affected",
+    "Number of URLs Affected"
+   ],
+   [
+    "issue_message",
+    "Issue Message"
+   ],
+   [
+    "sample_affected",
+    "Sample URL Affected"
+   ]
+  ]
+ },
+ "structured_data_error": {
+  "filename": "structured_data_error_report",
+  "headings": [
+   [
+    "address",
+    "Address"
+   ],
+   [
+    "name",
+    "Name"
+   ],
+   [
+    "format",
+    "Format"
+   ],
+   [
+    "issue_severity",
+    "Issue Severity"
+   ],
+   [
+    "validation_type",
+    "Validation Type"
+   ],
+   [
+    "issue_message",
+    "Issue Message"
+   ]
+  ]
+ },
+ "javascript_error_summary": {
+  "filename": "chrome_console_log_summary_report",
+  "headings": [
+   [
+    "level",
+    "Level"
+   ],
+   [
+    "description",
+    "Description"
+   ],
+   [
+    "no_affected",
+    "Number of URLs Affected"
+   ],
+   [
+    "sample_affected",
+    "Sample URL Affected"
+   ]
+  ]
+ },
+ "redirects": {
+  "filename": "redirects",
+  "headings": []
+ },
+ "redirects_error": {
+  "filename": "redirects_to_error",
+  "headings": []
+ },
+ "redirect_chains": {
+  "filename": "redirect_chains",
+  "headings": []
+ },
+ "redirect_and_canonical_chains": {
+  "filename": "redirect_and_canonical_chains",
+  "headings": []
+ },
+ "canonical_chains": {
+  "filename": "canonical_chains",
+  "headings": []
+ },
+ "chains_reports": {
+  "filename": "chains_reports",
+  "headings": [
+   [
+    "chain_type",
+    "Chain Type"
+   ],
+   [
+    "loop",
+    "Loop"
+   ],
+   [
+    "temp_redirect",
+    "Temp Redirect in Chain"
+   ],
+   [
+    "address",
+    "Address"
+   ],
+   [
+    "final_address",
+    "Final Address"
+   ],
+   [
+    "final_indexability",
+    "Final Indexability"
+   ],
+   [
+    "final_indexability_status",
+    "Final Indexability Status"
+   ],
+   [
+    "final_content",
+    "Final Content"
+   ],
+   [
+    "final_status_code",
+    "Final Status Code"
+   ],
+   [
+    "final_status",
+    "Final Status"
+   ],
+   [
+    "alt_text",
+    "Alt Text"
+   ],
+   [
+    "anchor_text",
+    "Anchor Text"
+   ],
+   [
+    "link_path",
+    "Link Path"
+   ],
+   [
+    "link_position",
+    "Link Position"
+   ],
+   [
+    "content",
+    "Content {0,number,integer}"
+   ],
+   [
+    "status_code",
+    "Status Code {0,number,integer}"
+   ],
+   [
+    "status",
+    "Status {0,number,integer}"
+   ],
+   [
+    "redirect_type",
+    "Redirect Type {0,number,integer}"
+   ],
+   [
+    "redirect_url",
+    "Redirect URL {0,number,integer}"
+   ],
+   [
+    "source",
+    "Source"
+   ]
+  ]
+ }
+}

@@ -1,0 +1,208 @@
+Usage: ScreamingFrogSEOSpider options
+
+Options:
+    --arg-file <path to file>
+                         Supply command line arguments from the following file
+
+    --crawl <url>
+                         Start crawling the supplied URL
+
+    --crawl-list <list file>
+                         Start crawling the specified URLs in list mode
+
+    --crawl-sitemap <sitemap url>
+                         Start crawling URLs found in the specified sitemap
+
+    --crawl-sitemap-list <sitemap list file>
+                         Start crawling URLs found in the specified list of sitemaps
+
+    --crawl-google-sheet <google drive account> <google sheet url>
+                         Start crawling URLs found in the specified Google Sheet
+
+    --load-crawl <crawl file | Database Id>
+                         Specify the path to a crawl to be loaded or a Database Id
+
+    --resume-crawl <crawl file | Database Id>
+                         Specify the path to a crawl to be loaded and resumed, or a
+                         Database Id
+
+    --crawl-comparison <Database Id> <Database Id>
+                         Perform a crawl comparison between the two supplied crawls. Will
+                         use the crawl date to determine which is the current and
+                         previous crawls.
+
+    --config <config>
+                         Supply a config file for the spider to use
+
+    --auth-config <auth-config>
+                         Supply an authentication config file for the spider to use
+
+    --task-name <task name>
+                         Option to name this invocation of the SEO Spider. Will be used
+                         as the crawl name when in DB storage mode
+
+    --project-name <project name>
+                         Option to name the project for this crawl. This will be used as
+                         the project name when in DB storage mode. This will be used as
+                         the export folder for Google Drive in both Memory and DB storage
+                         modes.
+
+    --use-google-analytics <google account> <account> <property> <view> <segment>
+                         (Deprecated) Use Google Analytics (Universal) API during crawl.
+
+    --use-google-analytics-4 <google account> <account> <property> <data-stream>
+                         Use Google Analytics 4 API during crawl. account, property,
+                         view, and data-stream can be names or IDs.
+
+    --use-google-search-console <google account> <website>
+                         Use Google Search Console API during crawl
+
+    --use-pagespeed
+                         Use PageSpeed API during crawl
+
+    --use-majestic
+                         Use Majestic API during crawl
+
+    --use-ahrefs
+                         Use Ahrefs API during crawl
+
+    --use-mozscape
+                         Use Moz API during crawl
+
+    --use-openai
+                         Use OpenAI API during crawl
+
+    --use-gemini
+                         Use Gemini API during crawl
+
+    --use-ollama
+                         Use Ollama API during crawl
+
+    --use-anthropic
+                         Use Anthropic API during crawl
+
+    --headless
+                         Run in silent mode without a user interface
+
+    --list-crawls
+                         List all DB Mode Crawls
+
+    --pause-crawl <crawl file | Database Id>
+                         Pause a DB Mode crawl that is running in another instance, by
+                         Database Id or path
+
+    --complete-post-crawl-actions
+                         Used with --pause-crawl: have the paused run still produce the
+                         exports, reports and emails it was configured for, from what it
+                         crawled
+
+    --use-previous-args
+                         Used with --resume-crawl: resume using the arguments the crawl
+                         was started with, so it still produces what it was configured
+                         to. Arguments given here take precedence
+
+    --delete-crawl <Database Id>
+                         Delete a DB Mode crawl by Database Id
+
+    --rename-crawl <Database Id> <new crawl name>
+                         Rename a DB Mode crawl by Database Id
+
+    --move-crawl <Database Id> <project name>
+                         Move a DB Mode crawl into a project
+
+    --create-project <project name>
+                         Create a new DB Mode project
+
+    --rename-project <project name> <new project name>
+                         Rename a DB Mode project and all crawls in it
+
+    --delete-project <project name>
+                         Delete a DB Mode project and all crawls in it
+
+    --output-folder <output>
+                         Where to store saved files. Default: current working directory
+
+    --google-drive-account <google account>
+                         Google Drive Account for export
+
+    --export-format <csv|xls|xlsx|gsheet>
+                         Supply a format to be used for all exports
+
+    --overwrite
+                         Overwrite files in output directory
+
+    --timestamped-output
+                         Create a timestamped folder in the output directory, and store
+                         all output there
+
+    --append-output
+                         Append exported data to any existing Google Sheet instead of
+                         overwriting it
+
+    --filename-pattern <pattern>
+                         Custom filename pattern for exports, e.g.
+                         "{domain}_{date}_{report}". Available tokens: {date},
+                         {datetime}, {domain}, {crawlname}, {project}, {report}. Default:
+
+    --save-crawl
+                         Save the completed crawl
+
+    --export-tabs <tab:filter,...>
+                         Supply a comma separated list of tabs to export. You need to
+                         specify the tab name and the filter name separated by a colon
+
+    --bulk-export <[submenu:]export,...>
+                         Supply a comma separated list of bulk exports to perform. The
+                         export names are the same as in the Bulk Export menu in the UI.
+                         To access exports in a submenu, use <submenu-name:export-name>
+
+    --save-report <[submenu:]report,...>
+                         Supply a comma separated list of reports to save. The report
+                         names are the same as in the Report menu in the UI. To access
+                         reports in a submenu, use <submenu-name:report-name>
+
+    --create-sitemap
+                         Creates a sitemap from the completed crawl
+
+    --create-images-sitemap
+                         Creates an images sitemap from the completed crawl
+
+    --export-custom-summary <column[,column...]>
+                         Supply a comma separated list of columns to be included in the
+                         report. Requires --google-drive-account
+
+    --email-on-complete <email addresses>
+                         Supply a comma separated list of email addresses to send an
+                         email notification once the crawl has been completed. Please
+                         note this must be set up in system configuration first at
+                         'Settings > Notifications'.
+
+    --email-attachments <spreadsheets>
+                         Supply a comma separated list of arguments matching the (csv
+                         only) exports which should be zipped and attached to the
+                         notification email. Please note email notifications must be set
+                         up in 'Settings > Notifications'
+
+    --consolidate-spreadsheets
+                         cli.consolidate_spreadsheets
+
+    --project-crawl-comparison
+                         Perform a crawl comparison between the most recent two crawls in
+                         the project-name folder
+
+    --skip-empty
+                         Don't create files for empty exports/reports
+
+    --mcp-streamable-http-server
+                         Enable the SEO Spider inbuilt MCP server using SSE transport
+
+ -h, --help <option>
+                         Print this message and exit. Optionally specify an option for
+                         more help: bulk-export, export-custom-summary, export-tabs,
+                         save-report
+
+    --save-logs <path/to/output/dir>
+                         Export debug logs to a zip file. If no directory is provided,
+                         defaults to the product directory
+
+

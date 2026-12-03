@@ -1,0 +1,22 @@
+[package]
+name = "sfmcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MCP server exposing the SEO Spider port's crawl data to AI agents."
+
+[[bin]]
+name = "sf-mcp"
+path = "src/main.rs"
+
+[dependencies]
+sfcore = { path = "../sfcore" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+chrono.workspace = true
+axum.workspace = true
+futures.workspace = true
+url.workspace = true
+base64.workspace = true
