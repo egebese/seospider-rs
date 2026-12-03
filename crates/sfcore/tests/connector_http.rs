@@ -282,11 +282,15 @@ async fn a_connector_without_a_token_reports_that_it_is_not_connected() {
     );
 }
 
-#[test]
-fn the_guard_restores_both_bases() {
+#[tokio::test]
+async fn the_guard_restores_both_bases() {
+    // This test removes the two variables to check the "was unset" path, so it must hold the
+    // same lock as the connector tests: otherwise it can clear the override while a connector
+    // test is mid-request and that test reaches the real Google endpoint. That is exactly what
+    // happened in CI, where the harness runs more threads than this machine.
+    let _guard = ENV_LOCK.lock().await;
     // The guard's whole job is to leave no trace; prove it by setting known values, entering
-    // the guard, and checking the values are back afterwards. This runs in its own test so a
-    // failure points at the guard rather than at a connector.
+    // the guard, and checking the values are back afterwards.
     let keys = ["SF_GSC_API_BASE", "SF_GA4_API_BASE"];
     for k in keys {
         std::env::set_var(k, "http://original.invalid");
@@ -318,4 +322,38 @@ fn the_guard_restores_both_bases() {
             "{k} must be removed again, not left as an empty value"
         );
     }
+}
+
+#[tokio::test]
+async fn a_connector_cannot_reach_the_real_endpoint_when_the_guard_is_on() {
+    // Belt and braces for the race that produced a live 401 in CI: with every override cleared
+    // and SF_NO_EXTERNAL_HTTP set, the client must fail locally instead of calling Google.
+    let _guard = ENV_LOCK.lock().await;
+    std::env::remove_var("SF_GSC_API_BASE");
+    std::env::remove_var("SF_GA4_API_BASE");
+    std::env::set_var("SF_NO_EXTERNAL_HTTP", "1");
+
+    let cfg = SpiderConfig {
+        start_urls: vec!["https://example.com/".into()],
+        google_search_console: ApiCredentials {
+            enabled: true,
+            token: "test-token".into(),
+            website: "https://example.com/".into(),
+            ..ApiCredentials::default()
+        },
+        ..SpiderConfig::default()
+    };
+    let mut crawl = Crawl::default();
+    crawl.pages.push(page("https://example.com/a"));
+
+    let err = enrich_gsc(&mut crawl, &cfg)
+        .await
+        .expect_err("the call must fail when external HTTP is blocked");
+    // A blocked connection is not an authentication answer: the error has to name a transport
+    // failure, never a 401 from searchconsole.googleapis.com.
+    assert!(
+        !err.contains("401"),
+        "the connector reached the real endpoint: {err}"
+    );
+    std::env::remove_var("SF_NO_EXTERNAL_HTTP");
 }

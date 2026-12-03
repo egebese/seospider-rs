@@ -52,10 +52,15 @@ fn token(primary: &str, env_keys: &[&str]) -> String {
 }
 
 fn http() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|e| e.to_string())
+    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(60));
+    // `SF_NO_EXTERNAL_HTTP=1` makes every API call fail locally. The tests set it so a missing
+    // or clobbered `SF_*_API_BASE` override can never turn a unit test into a request to the
+    // real Google endpoint - which is how a CI run ended up with a genuine 401.
+    if std::env::var("SF_NO_EXTERNAL_HTTP").is_ok_and(|v| v == "1") {
+        builder =
+            builder.proxy(reqwest::Proxy::all("http://127.0.0.1:1").map_err(|e| e.to_string())?);
+    }
+    builder.build().map_err(|e| e.to_string())
 }
 
 pub struct Ahrefs {
