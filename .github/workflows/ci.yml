@@ -40,7 +40,8 @@ jobs:
         #    leave the step green. GitHub's default shell is `bash -e` with no pipefail.
         run: |
           set -o pipefail
-          cargo test --release -p sfcore --test axe_live -- --nocapture 2>&1 | tee axe-gate.log
+          # --ignored selects the browser matrix; the cheap mapping test already ran above.
+          cargo test --release -p sfcore --test axe_live -- --ignored --nocapture 2>&1 | tee axe-gate.log
           # A skip would still exit 0, so refuse it explicitly: the gate is only worth having
           # if a real browser actually ran the matrix.
           if grep -q "^SKIPPED axe matrix" axe-gate.log; then

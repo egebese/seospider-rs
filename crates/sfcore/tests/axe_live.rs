@@ -85,6 +85,7 @@ async fn serve_dir(dir: PathBuf) -> String {
 }
 
 #[tokio::test]
+#[ignore = "launches a headless browser; the axe CI gate runs it with --ignored"]
 async fn the_axe_matrix_still_produces_every_pinned_violation() {
     if !chrome_available() {
         let msg = "SKIPPED axe matrix: no Chrome found (set SF_CHROME). axe_firing.rs is \

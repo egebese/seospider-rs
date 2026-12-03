@@ -1,11 +1,9 @@
-    Finished `release` profile [optimized] target(s) in 0.09s
+    Finished `release` profile [optimized] target(s) in 0.08s
      Running tests/axe_live.rs (target/release/deps/axe_live-60740d48077fa90f)
 
-running 3 tests
-test a_missing_browser_fails_when_the_gate_is_required ... ok
-test every_pinned_pair_is_still_in_the_rule_table ... ok
+running 1 test
 test the_axe_matrix_still_produces_every_pinned_violation has been running for over 60 seconds
 test the_axe_matrix_still_produces_every_pinned_violation ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 70.77s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 70.86s
 

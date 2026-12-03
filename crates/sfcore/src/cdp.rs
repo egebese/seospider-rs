@@ -125,6 +125,10 @@ impl Browser {
                 .unwrap_or(0)
         ));
         let _ = std::fs::create_dir_all(&user_data);
+        // Keep Chrome's stderr: when the endpoint never comes up, "did not start" alone is
+        // useless. The tail of this file is included in the error.
+        let stderr_path = user_data.join("chrome-stderr.log");
+        let stderr_file = std::fs::File::create(&stderr_path).ok();
         let child = tokio::process::Command::new(&chrome)
             .arg("--headless=new")
             .args([
@@ -135,12 +139,20 @@ impl Browser {
                 "--disable-extensions",
                 "--mute-audio",
                 "--hide-scrollbars",
+                // CI runners and containers cannot initialise Chrome's user-namespace
+                // sandbox, which makes the DevTools endpoint never appear. The profile is a
+                // throwaway directory, so the sandbox buys nothing here.
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
             ])
             .arg(format!("--remote-debugging-port={port}"))
             .arg(format!("--user-data-dir={}", user_data.display()))
             .arg("about:blank")
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(match stderr_file {
+                Some(f) => Stdio::from(f),
+                None => Stdio::null(),
+            })
             .spawn()
             .map_err(|e| format!("launch {}: {e}", chrome.display()))?;
         let browser = Browser {
@@ -148,13 +160,21 @@ impl Browser {
             http_base: format!("http://127.0.0.1:{port}"),
             user_data,
         };
-        for _ in 0..120 {
+        // A cold CI runner needs far longer than a warm laptop; 30s is still bounded.
+        for _ in 0..600 {
             if devtools_ready(&browser.http_base).await {
                 return Ok(browser);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        Err("Chrome DevTools endpoint did not start".into())
+        let tail = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+        let tail: Vec<&str> = tail.lines().rev().take(8).collect();
+        let tail: Vec<&str> = tail.into_iter().rev().collect();
+        Err(format!(
+            "Chrome DevTools endpoint did not start on port {port}; {} said:\n{}",
+            chrome.display(),
+            tail.join("\n")
+        ))
     }
 
     pub async fn open(&self, url: &str) -> Result<Target, String> {
