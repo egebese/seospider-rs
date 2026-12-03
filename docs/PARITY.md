@@ -31,9 +31,10 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 |---|---:|---|
 | Issue filters in registry | 351 | extracted from the 25.2.0 jar |
 | Gate-enforced behavioural proof | 146 (42%) | dedicated assertion per key; cannot be gamed by comments or ORs |
+| axe mapping asserted | 95 rules | two-way filter ↔ rule manifest; the rules need a browser to execute |
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
-| Predicate implemented, unasserted | ~156 | mostly the 89 axe rules |
-| axe rules | 89 unasserted of 95 | exercised live in Chrome, not one fixture per rule |
+| Predicate implemented, unasserted | ~110 | the remaining crawling filters |
+| axe rules | 95 mapped, 0 firing-asserted | mapping pinned by `axe_manifest.rs`; executing them needs Chrome |
 | GUI | absent | CLI + MCP only |
 
 ## What is proven
@@ -55,7 +56,7 @@ Seven gates, deliberately separated:
 | Gap | Detail |
 |---|---|
 | **No GUI** | The original is a Swing desktop app. This is a CLI + MCP server. `--headless` is the only mode. |
-| 89 axe rules unasserted | The rules run in real Chrome and map to filters, but there is no fixture per rule. Requires a browser in CI. |
+| axe rules execute only in a browser | All 95 filter → rule pairs are pinned by `axe_manifest.rs`, and `accessibility.rs` runs them in real Chrome, but there is no per-rule fixture in CI because that needs a browser. |
 | Connector clients untested live | PSI/GSC/GA4 predicates are tested against populated fields; the HTTP clients need credentials. |
 | Pixel-width thresholds | Glyph-width model (9.5px title / 6.8px description base), not Java font metrics. |
 | Link score | Documented depth-flow split of 10 per start URL; the original weighting is not public. |

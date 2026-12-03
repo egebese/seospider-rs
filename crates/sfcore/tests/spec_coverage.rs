@@ -510,6 +510,10 @@ fn proven_filter_count_is_measured_from_assertions() {
         registry.len(),
         pct
     );
+    // The axe rules are proven as a mapping (`axe_manifest.rs`), not as a firing predicate:
+    // executing them needs a browser. Report the two kinds separately so neither is inflated.
+    let axe_mapped = sfcore::accessibility::RULES.key_to_rule.len();
+    eprintln!("axe mapping asserted (separate kind of proof): {axe_mapped} rules");
     // Floor only: raise it when new dedicated assertions land. Never lower it to pass.
     assert!(
         proven.len() >= 146,
