@@ -280,12 +280,14 @@ pub fn estimate_pixels(text: &str, per_char: f32) -> u32 {
     width.round() as u32
 }
 
+/// Title width, measured with the font the original ships.
 pub fn title_pixel_width(title: &str) -> u32 {
-    estimate_pixels(title, 9.5)
+    crate::fontmetrics::title_pixel_width(title)
 }
 
+/// Meta-description width, measured with the font the original ships.
 pub fn description_pixel_width(desc: &str) -> u32 {
-    estimate_pixels(desc, 6.8)
+    crate::fontmetrics::description_pixel_width(desc)
 }
 
 pub fn truncate(s: &str, n: usize) -> String {

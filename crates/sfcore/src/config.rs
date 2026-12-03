@@ -623,7 +623,7 @@ impl Default for SpiderConfig {
             max_title_pixel_width: 561,
             max_meta_description_length: 155,
             min_meta_description_length: 70,
-            max_meta_description_pixel_width: 990,
+            max_meta_description_pixel_width: 985,
             max_h1_length: 70,
             max_h2_length: 70,
             max_image_alt_text: 100,

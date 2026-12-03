@@ -11,6 +11,7 @@ pub mod diff;
 pub mod exports;
 pub mod extract;
 pub mod fetch;
+pub mod fontmetrics;
 pub mod indexability;
 pub mod issues;
 pub mod model;
