@@ -332,6 +332,19 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     and 32 streams of 2 MiB (each far under the per-stream cap) for the second - after the first
     attempt at each test failed to bite because the fixture could not violate the bound it named.
 
+51. **`autoThrottleEnabled` only delayed the retry of the refused URL.** The key is documented
+    as slowing requests *to a host* that returns 429 or 503, but nothing was recorded per host,
+    so every other URL to it went out at full speed. Measured on a fixture whose first leaf is
+    refused with `Retry-After: 2`: with the key on the second leaf goes out at 2.004 s, with it
+    off at 0.003 s. A per-host `host_backoff` map now records the wait and both fetch paths
+    honour it before their next request.
+52. **A date-valued `Retry-After` was ignored.** RFC 7231 allows delta-seconds or an HTTP-date,
+    and only the integer form was parsed, so a CDN's date header fell through to a one-second
+    default. Both forms are parsed now, with a past date meaning "retry now".
+    The end-to-end test initially passed with the parsing removed, because the fallback was a
+    full second; the fallback is now a 100 ms politeness pause, and removing the parser makes the
+    second URL go out at 103 ms instead of ~2.5 s.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

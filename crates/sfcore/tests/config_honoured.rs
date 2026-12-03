@@ -743,3 +743,189 @@ async fn auto_throttle_controls_whether_a_429_is_retried() {
 
     server.abort();
 }
+
+/// `autoThrottleEnabled` slows the whole host, not just the retry of the URL that was refused.
+///
+/// The root links two leaves. The first answers 429 with `Retry-After: 1` and is never retried
+/// (`rateLimitRetries: 0`), so the only thing that can delay the second leaf is a per-host
+/// backoff recorded from the 429. A single worker keeps the order deterministic.
+#[tokio::test]
+async fn a_429_backs_off_the_whole_host_not_only_the_retry() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Instant;
+    static LEAF_HITS: AtomicU32 = AtomicU32::new(0);
+    static FIRST_LEAF_AT: AtomicU32 = AtomicU32::new(0);
+    static SECOND_LEAF_AT: AtomicU32 = AtomicU32::new(0);
+
+    static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    fn ms(t: Instant) -> u32 {
+        t.duration_since(*ORIGIN.get_or_init(Instant::now))
+            .as_millis() as u32
+    }
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| async move {
+        let path = req.uri().path().to_string();
+        match path.as_str() {
+            "/robots.txt" => axum::response::Response::builder()
+                .header("content-type", "text/plain")
+                .body(axum::body::Body::from("User-agent: *\\n"))
+                .unwrap(),
+            // The first leaf is refused once, and never retried.
+            "/first" => {
+                let n = LEAF_HITS.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    FIRST_LEAF_AT.store(ms(Instant::now()), Ordering::SeqCst);
+                    return axum::response::Response::builder()
+                        .status(429)
+                        .header("retry-after", "1")
+                        .body(axum::body::Body::from("slow down"))
+                        .unwrap();
+                }
+                SECOND_LEAF_AT.store(ms(Instant::now()), Ordering::SeqCst);
+                axum::response::Response::builder()
+                    .header("content-type", "text/html")
+                    .body(axum::body::Body::from(format!(
+                        "{HEAD}<p>first</p></body></html>"
+                    )))
+                    .unwrap()
+            }
+            "/second" => {
+                let n = LEAF_HITS.fetch_add(1, Ordering::SeqCst);
+                if n == 1 {
+                    SECOND_LEAF_AT.store(ms(Instant::now()), Ordering::SeqCst);
+                }
+                axum::response::Response::builder()
+                    .header("content-type", "text/html")
+                    .body(axum::body::Body::from(format!(
+                        "{HEAD}<p>second</p></body></html>"
+                    )))
+                    .unwrap()
+            }
+            "/" => axum::response::Response::builder()
+                .header("content-type", "text/html")
+                .body(axum::body::Body::from(format!(
+                    r#"{HEAD}<a href="/first">first</a><a href="/second">second</a></body></html>"#
+                )))
+                .unwrap(),
+            _ => axum::response::Response::builder()
+                .status(404)
+                .body(axum::body::Body::from("no"))
+                .unwrap(),
+        }
+    });
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let mut cfg = SpiderConfig {
+        start_urls: vec![format!("http://{addr}/")],
+        threads: 1,
+        crawl_analysis: true,
+        auto_throttle_enabled: true,
+        rate_limit_retries: 0,
+        ..SpiderConfig::default()
+    };
+    cfg.auto_throttle_enabled = true;
+    let crawl = crawl::run(cfg, CrawlMode::Spider, None).await;
+
+    let first = page_text(&crawl, "/first").expect("the refused URL was not recorded");
+    assert_eq!(
+        first.status_code, 429,
+        "the 429 should be recorded, not retried"
+    );
+    let refused_at = FIRST_LEAF_AT.load(Ordering::SeqCst);
+    let served_at = SECOND_LEAF_AT.load(Ordering::SeqCst);
+    assert!(
+        served_at > refused_at + 700,
+        "the second URL was fetched {} ms after the 429, so the host was not backed off",
+        served_at.saturating_sub(refused_at)
+    );
+
+    server.abort();
+}
+
+/// A date-valued `Retry-After` backs the host off, through the real fetch path.
+///
+/// The unit tests cover `parse_retry_after` directly, so they pass even if the fetch path stops
+/// calling it. This one goes over HTTP with an IMF-fixdate header and requires the second URL to
+/// wait, which only happens when the header was parsed.
+#[tokio::test]
+async fn a_date_valued_retry_after_backs_off_the_host() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Instant;
+    static REFUSED_AT: AtomicU32 = AtomicU32::new(0);
+    static SERVED_AT: AtomicU32 = AtomicU32::new(0);
+    static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    fn ms(t: Instant) -> u32 {
+        t.duration_since(*ORIGIN.get_or_init(Instant::now))
+            .as_millis() as u32
+    }
+    let _ = ORIGIN.get_or_init(Instant::now);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app =
+        axum::Router::new().fallback(move |req: axum::extract::Request| async move {
+            match req.uri().path() {
+            "/robots.txt" => axum::response::Response::builder()
+                .header("content-type", "text/plain")
+                .body(axum::body::Body::from("User-agent: *\n"))
+                .unwrap(),
+            "/first" => {
+                REFUSED_AT.store(ms(Instant::now()), Ordering::SeqCst);
+                // Three seconds ahead: the header has second resolution, so the actual wait is
+                // between two and three seconds.
+                let at = (chrono::Utc::now() + chrono::Duration::seconds(3))
+                    .format("%a, %d %b %Y %H:%M:%S GMT")
+                    .to_string();
+                axum::response::Response::builder()
+                    .status(429)
+                    .header("retry-after", at)
+                    .body(axum::body::Body::from("slow down"))
+                    .unwrap()
+            }
+            "/second" => {
+                SERVED_AT.store(ms(Instant::now()), Ordering::SeqCst);
+                axum::response::Response::builder()
+                    .header("content-type", "text/html")
+                    .body(axum::body::Body::from(format!("{HEAD}<p>second</p></body></html>")))
+                    .unwrap()
+            }
+            "/" => axum::response::Response::builder()
+                .header("content-type", "text/html")
+                .body(axum::body::Body::from(format!(
+                    r#"{HEAD}<a href="/first">first</a><a href="/second">second</a></body></html>"#
+                )))
+                .unwrap(),
+            _ => axum::response::Response::builder()
+                .status(404)
+                .body(axum::body::Body::from("no"))
+                .unwrap(),
+        }
+        });
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let cfg = SpiderConfig {
+        start_urls: vec![format!("http://{addr}/")],
+        threads: 1,
+        crawl_analysis: true,
+        auto_throttle_enabled: true,
+        rate_limit_retries: 0,
+        ..SpiderConfig::default()
+    };
+    let _ = crawl::run(cfg, CrawlMode::Spider, None).await;
+
+    let refused = REFUSED_AT.load(Ordering::SeqCst);
+    let served = SERVED_AT.load(Ordering::SeqCst);
+    assert!(
+        served > refused + 1900,
+        "the second URL was fetched {} ms after the 429: the date-valued Retry-After was ignored (a 3s date means ~2-3s of wait)",
+        served.saturating_sub(refused)
+    );
+
+    server.abort();
+}

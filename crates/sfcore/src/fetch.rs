@@ -83,6 +83,10 @@ pub struct Fetcher {
     rate: Arc<RateLimiter>,
     hsts_hosts: Arc<Mutex<HashSet<String>>>,
     robots_delay: Arc<Mutex<HashMap<String, Duration>>>,
+    /// `autoThrottleEnabled`: when each host may next be contacted, after a 429 or 503 that
+    /// carried `Retry-After`. Distinct from `robots_delay`, which is the host's own published
+    /// Crawl-delay: this is the host pushing back on us while the crawl runs.
+    host_backoff: Arc<Mutex<HashMap<String, Instant>>>,
     cookie_jar: Arc<Mutex<Vec<(String, String)>>>,
 }
 
@@ -134,6 +138,7 @@ impl Fetcher {
             rate: Arc::new(RateLimiter::new(cfg.urls_per_second)),
             hsts_hosts: Arc::new(Mutex::new(HashSet::new())),
             robots_delay: Arc::new(Mutex::new(HashMap::new())),
+            host_backoff: Arc::new(Mutex::new(HashMap::new())),
             cookie_jar: Arc::new(Mutex::new(Vec::new())),
         })
     }
@@ -147,6 +152,44 @@ impl Fetcher {
             _ => {
                 map.remove(host);
             }
+        }
+    }
+
+    /// Wait out a host's Crawl-delay and any backoff the host itself asked for.
+    ///
+    /// A 429 or 503 is the host telling us to slow down; honouring it only for the retry of the
+    /// same URL leaves every *other* request to that host going out at full speed, which is what
+    /// the configuration documents (`Slow requests to a host that returns 429 or 503`). The
+    /// backoff is per host and survives the request that caused it.
+    async fn wait_for_host(&self, url: &str) {
+        let host = crate::urls::host_of(url);
+        let crawl_delay = self.robots_delay.lock().unwrap().get(&host).copied();
+        if let Some(delay) = crawl_delay {
+            tokio::time::sleep(delay).await;
+        }
+        let until = self.host_backoff.lock().unwrap().get(&host).copied();
+        if let Some(until) = until {
+            let now = Instant::now();
+            if until > now {
+                tokio::time::sleep(until - now).await;
+            } else {
+                self.host_backoff.lock().unwrap().remove(&host);
+            }
+        }
+    }
+
+    /// Record that `host` should not be contacted again before `after`.
+    fn back_off_host(&self, url: &str, after: Duration) {
+        if after.is_zero() {
+            return;
+        }
+        let host = crate::urls::host_of(url);
+        let until = Instant::now() + after;
+        let mut map = self.host_backoff.lock().unwrap();
+        // Never shorten a backoff another request already recorded.
+        let entry = map.entry(host).or_insert(until);
+        if until > *entry {
+            *entry = until;
         }
     }
 
@@ -173,15 +216,7 @@ impl Fetcher {
         if self.cfg.cookie_storage == CookieStorage::None {
             // still send no cookies; the per-request builder honours the jar
         }
-        let delay = self
-            .robots_delay
-            .lock()
-            .unwrap()
-            .get(&crate::urls::host_of(url))
-            .copied();
-        if let Some(delay) = delay {
-            tokio::time::sleep(delay).await;
-        }
+        self.wait_for_host(url).await;
         self.rate.acquire().await;
         let started = Instant::now();
         match self.fetch_once(url, keep_body, started).await {
@@ -260,15 +295,7 @@ impl Fetcher {
                 }
             }
 
-            let delay = self
-                .robots_delay
-                .lock()
-                .unwrap()
-                .get(&crate::urls::host_of(&current))
-                .copied();
-            if let Some(delay) = delay {
-                tokio::time::sleep(delay).await;
-            }
+            self.wait_for_host(&current).await;
             self.rate.acquire().await;
 
             let attempt = self.fetch_once(&current, keep_body, started).await;
@@ -455,10 +482,16 @@ impl Fetcher {
                         resp.headers()
                             .get("retry-after")
                             .and_then(|v| v.to_str().ok())
-                            .and_then(|v| v.trim().parse::<u64>().ok())
-                            .map(Duration::from_secs)
+                            .and_then(parse_retry_after)
                     });
                     let retry_after = retry_after.flatten();
+                    // The host asked us to slow down. Remember it for the whole host, not just
+                    // this request, so the next URL to it also waits.
+                    if matches!(status.as_u16(), 429 | 503) && self.cfg.auto_throttle_enabled {
+                        // With no usable `Retry-After` the backoff is a short politeness pause,
+                        // not a second-long default that would mask a header we failed to read.
+                        self.back_off_host(url, retry_after.unwrap_or(Duration::from_millis(100)));
+                    }
                     if status.is_server_error() && retries < self.cfg.five_xx_response_retries {
                         retries += 1;
                         let delay =
@@ -587,4 +620,70 @@ pub fn reason_phrase(code: u16) -> String {
         }
     }
     .to_string()
+}
+
+/// Parse a `Retry-After` value: either delta-seconds or an RFC 7231 HTTP-date.
+///
+/// RFC 7231 allows both forms, and servers use both - a 429 from a CDN is often an HTTP-date.
+/// Only the integer form was read, so a date-valued header was silently ignored and the backoff
+/// fell back to one second.
+fn parse_retry_after(value: &str) -> Option<Duration> {
+    let value = value.trim();
+    if let Ok(secs) = value.parse::<u64>() {
+        return Some(Duration::from_secs(secs));
+    }
+    // IMF-fixdate is the preferred form; the two obsolete forms are accepted too.
+    let formats = [
+        "%a, %d %b %Y %H:%M:%S GMT",
+        "%A, %d-%b-%y %H:%M:%S GMT",
+        "%a %b %e %H:%M:%S %Y",
+    ];
+    for fmt in formats {
+        if let Ok(at) = chrono::NaiveDateTime::parse_from_str(value, fmt) {
+            let at = at.and_utc();
+            let now = chrono::Utc::now();
+            // A date in the past means "retry now", never a negative wait.
+            let wait = (at - now).num_seconds().max(0) as u64;
+            return Some(Duration::from_secs(wait));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod retry_after_tests {
+    use super::*;
+
+    #[test]
+    fn delta_seconds_are_read() {
+        assert_eq!(parse_retry_after("2"), Some(Duration::from_secs(2)));
+        assert_eq!(parse_retry_after("  0 "), Some(Duration::from_secs(0)));
+    }
+
+    #[test]
+    fn an_http_date_is_read_as_a_wait_from_now() {
+        let now = chrono::Utc::now();
+        let at = now + chrono::Duration::seconds(5);
+        let value = at.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+        let wait = parse_retry_after(&value).expect("an IMF-fixdate was not parsed");
+        // The header has second resolution, so the wait is within a second of five.
+        assert!(
+            (4..=5).contains(&wait.as_secs()),
+            "expected about five seconds, got {wait:?}"
+        );
+    }
+
+    #[test]
+    fn a_date_in_the_past_means_retry_now() {
+        let now = chrono::Utc::now();
+        let at = now - chrono::Duration::seconds(30);
+        let value = at.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+        assert_eq!(parse_retry_after(&value), Some(Duration::from_secs(0)));
+    }
+
+    #[test]
+    fn nonsense_is_not_a_delay() {
+        assert_eq!(parse_retry_after("soon-ish"), None);
+        assert_eq!(parse_retry_after(""), None);
+    }
 }
