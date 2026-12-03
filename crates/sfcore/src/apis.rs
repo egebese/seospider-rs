@@ -171,6 +171,9 @@ pub struct SearchConsole {
     client: reqwest::Client,
     token: String,
     site: String,
+    /// API root. Overridable because the request shape is only testable against a local
+    /// server, and because enterprise proxies terminate Google APIs at their own host.
+    base: String,
 }
 
 impl SearchConsole {
@@ -183,6 +186,8 @@ impl SearchConsole {
             } else {
                 cfg.google_search_console.website.clone()
             },
+            base: std::env::var("SF_GSC_API_BASE")
+                .unwrap_or_else(|_| "https://searchconsole.googleapis.com".to_string()),
         })
     }
 
@@ -193,7 +198,8 @@ impl SearchConsole {
         let end = chrono::Utc::now().date_naive();
         let start = end - chrono::Duration::days(28);
         let url = format!(
-            "https://searchconsole.googleapis.com/webmasters/v3/sites/{}/searchAnalytics/query",
+            "{}/webmasters/v3/sites/{}/searchAnalytics/query",
+            self.base.trim_end_matches('/'),
             urlencoding(&self.site)
         );
         let body = serde_json::json!({
@@ -223,6 +229,8 @@ pub struct Analytics4 {
     client: reqwest::Client,
     token: String,
     property: String,
+    /// See `SearchConsole::base`.
+    base: String,
 }
 
 impl Analytics4 {
@@ -231,6 +239,8 @@ impl Analytics4 {
             client: http()?,
             token: token(&cfg.google_analytics_4.token, &["GA4_ACCESS_TOKEN"]),
             property: cfg.google_analytics_4.property.clone(),
+            base: std::env::var("SF_GA4_API_BASE")
+                .unwrap_or_else(|_| "https://analyticsdata.googleapis.com".to_string()),
         })
     }
 
@@ -243,7 +253,10 @@ impl Analytics4 {
         } else {
             format!("properties/{}", self.property)
         };
-        let url = format!("https://analyticsdata.googleapis.com/v1beta/{property}:runReport");
+        let url = format!(
+            "{}/v1beta/{property}:runReport",
+            self.base.trim_end_matches('/')
+        );
         let body = serde_json::json!({
             "dateRanges": [{"startDate": "28daysAgo", "endDate": "today"}],
             "dimensions": [{"name": "pagePath"}],
@@ -267,8 +280,19 @@ impl Analytics4 {
     }
 }
 
+/// Percent-encode a path segment, leaving the RFC 3986 unreserved characters alone.
+///
+/// `NON_ALPHANUMERIC` also encodes `-`, `.`, `_` and `~`, which turns `example.com` into
+/// `example%2Ecom`. That is legal but pointless, and stricter proxies and validators reject
+/// it, so the unreserved set is preserved.
 fn urlencoding(s: &str) -> String {
-    percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+    use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
+    const UNRESERVED_KEPT: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    percent_encoding::utf8_percent_encode(s, UNRESERVED_KEPT).to_string()
 }
 
 /// Attach Search Console / GA data to pages, when connected.

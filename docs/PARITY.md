@@ -127,7 +127,10 @@ a fixture exposed:
     URLs. They are now derived from the findings a page carries.
 28. The axe manifest parser split rustfmt's multi-line tuples on commas, so 25 of the 73
     proven-firing rules were silently dropped from the count.
-29. The coverage gate itself under-counted: its argument splitter treated the trailing comma
+30. `urlencoding` used `NON_ALPHANUMERIC`, which also encodes `-`, `.`, `_` and `~`, so a
+    Search Console site became `example%2Ecom`. Legal but rejected by stricter proxies; the
+    unreserved set is now preserved.
+31. The coverage gate itself under-counted: its argument splitter treated the trailing comma
     that rustfmt writes as a fourth empty argument, so every multi-line `support::fires(…)`
     call was skipped. Correcting it moved the measured figure from 201 to 225 without adding
     a single test — the tests already existed.
