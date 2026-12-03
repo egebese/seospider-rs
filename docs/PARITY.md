@@ -116,6 +116,21 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     requires an actual `"<column>" =>` resolver arm, and was proven to fail by removing the
     Page Size arm while leaving the string in a comment.
 
+11. **The Meta Keywords tab was permanently empty.** Its filters are `ISSUE` in the enum but
+    the distribution registers no severity for them and has no `issue.*keyword*` text, so no
+    page could ever carry the tag. Separately, 810 of the 1205 filters are `STAT` (counts and
+    slices) rather than per-page tags, and `rows_for` looked for the tag anyway: an export of
+    `meta_keywords:All` fell through to no pages at all, and `images:All` had the same shape.
+    Exports now fall back to the tab's population for a STAT filter.
+12. **`meta_keywords` had no export at all.** It resolved as a tab and produced a file of
+    Address/Status named `export_all.csv`, because `columns_for_tab` and `tab_file_name` had no
+    arm for it. Both are now present, and a tab that would export only the generic six columns
+    is refused instead of writing an export that looks complete.
+13. **The extractor keyed tabs by display title.** Two tab classes are both titled "Meta
+    Description"; only the filter key they branch on (`META_DESCRIPTON_DUPLICATE` vs
+    `META_KEYWORDS_DUPLICATE`) tells them apart, so the keyword tab's column list landed on the
+    description tab. Identity now comes from `id850912242()`.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

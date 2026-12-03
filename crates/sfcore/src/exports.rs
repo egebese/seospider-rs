@@ -44,6 +44,8 @@ pub fn tab_file_name(tab: &str) -> &'static str {
         "parity" => "change_detection",
         "h1" => "h1",
         "h2" => "h2",
+        "meta_keywords" => "meta_keywords",
+        "dashboard" => "dashboard",
         _ => "export",
     }
 }
@@ -61,6 +63,7 @@ pub fn tab_from_title(title: &str) -> Option<String> {
         "response codes" | "responsecode" | "response_codes" => "responsecode",
         "page titles" | "page_titles" => "page_titles",
         "meta description" | "meta descriptions" => "meta_description",
+        "meta keywords" | "meta keyword" => "meta_keywords",
         "h1" => "h1",
         "h2" => "h2",
         "canonicals" | "canonical" => "canonicals",
@@ -161,6 +164,49 @@ pub fn rows_for<'a>(crawl: &'a Crawl, tab: &str, filter_key: Option<&str>) -> Ve
         .collect()
 }
 
+/// The pages a tab shows when the filter selects a *statistic* rather than an issue.
+///
+/// Most of the Spider's filters are per-page issue tags, but 810 of them are `STAT` filters:
+/// `META_KEYWORDS_ALL`, `INTERNAL_HTML`, `AMP_NON_200_BY_STATUS`, and so on. They are counts
+/// and slices of a tab, not tags a page carries, so `rows_for` finds no page for them and an
+/// export of, say, `meta_keywords:All` produced an empty file.
+///
+/// A tab whose filter is a stat therefore gets its own page set: internal HTML pages for the
+/// keyword tab, and so on. Where the Spider has a genuine per-page predicate the issue tag
+/// already exists and takes precedence.
+pub fn rows_for_filter<'a>(crawl: &'a Crawl, tab: &str, filter_key: Option<&str>) -> Vec<&'a Page> {
+    let tagged = rows_for(crawl, tab, filter_key);
+    if !tagged.is_empty() || filter_key.is_none() {
+        return tagged;
+    }
+    // No page carries the tag: fall back to the tab's population.
+    let is_stat = filter_key
+        .and_then(crate::spec::filter)
+        .map(|f| f.stat.eq_ignore_ascii_case("STAT"))
+        .unwrap_or(false);
+    if !is_stat {
+        return tagged;
+    }
+    crawl.pages.iter().filter(|p| tab_accepts(tab, p)).collect()
+}
+
+/// Whether a page belongs in a tab at all, independent of any filter.
+fn tab_accepts(tab: &str, page: &crate::model::Page) -> bool {
+    use crate::model::ContentKind;
+    match tab {
+        "internal" => page.is_internal,
+        "external" => !page.is_internal,
+        "meta_keywords" | "meta_description" | "page_titles" | "h1" | "h2" | "content"
+        | "canonicals" | "directives" | "hreflang" | "pagination" | "security" | "javascript"
+        | "amp" | "structured_data" | "validation" => {
+            page.is_internal && page.kind == ContentKind::Html
+        }
+        "images" => page.kind == ContentKind::Image,
+        "sitemaps" => true,
+        _ => true,
+    }
+}
+
 /// The tab's columns: the hand-written list below, then anything `spec/tabs.json` declares
 /// that the list does not already have.
 ///
@@ -212,6 +258,14 @@ pub fn columns_for_tab(tab: &str, cfg: &SpiderConfig) -> Vec<String> {
             "Meta Description 1 Length",
             "Meta Description 1 Pixel Width",
             "Meta Description Occurrences",
+        ]),
+        // The keyword tab registers the same shape as the description tab: the values, their
+        // lengths and the occurrence count (`id1980069457`, "Meta Keywords %d").
+        "meta_keywords" => push(&[
+            "Meta Keywords 1",
+            "Meta Keywords 2",
+            "Meta Keyword Length",
+            "Meta Keyword Occurrences",
         ]),
         "h1" => push(&["H1-1", "H1-2", "H1 Length", "H1 Occurrences"]),
         "h2" => push(&["H2-1", "H2-2", "H2 Length", "H2 Occurrences"]),
@@ -440,6 +494,13 @@ pub fn cell(page: &Page, column: &str) -> String {
         "Title 2" => page.titles.get(1).cloned().unwrap_or_default(),
         "Title Occurrences" => page.title_occurrences.to_string(),
         "Meta Description Occurrences" => page.description_occurrences.to_string(),
+        // `Meta Keyword Occurrences` already had a resolver further down (empty -> "0",
+        // present -> "1"); adding a second arm made the first unreachable.
+        "Meta Keyword Length" => page
+            .meta_keywords
+            .first()
+            .map(|k| k.chars().count().to_string())
+            .unwrap_or_default(),
         "H1 Occurrences" => page.h1_occurrences.to_string(),
         "H2 Occurrences" => page.h2_occurrences.to_string(),
         "Title 1 Length" | "Title Length" => page
@@ -1074,7 +1135,21 @@ pub fn tab_rows(
             spec::tab_title(&tab)
         ));
     }
+    // `columns_for_tab` falls back to the generic base columns for a tab name it does not
+    // know. That is how `meta_keywords:All` resolved, wrote a file of Address/Status only, and
+    // named it `export_all.csv`: an export that looks complete and is not. A tab that exports
+    // more than a handful of columns must therefore get a real list, unless it declares its own
+    // columns in the spec.
     let columns = columns_for_tab(&tab, cfg);
+    let declares = spec::tab(&tab)
+        .map(|t| !t.columns.is_empty())
+        .unwrap_or(false);
+    if !declares && columns.len() <= 6 && !matches!(tab.as_str(), "dashboard") {
+        return Err(format!(
+            "export of the '{}' tab has no column list: add one to columns_for_tab or to spec/tabs.json",
+            spec::tab_title(&tab)
+        ));
+    }
     let stem = format!(
         "{}_{}",
         tab_file_name(&tab),
@@ -1100,7 +1175,7 @@ pub fn tab_rows(
             .collect();
         return Ok((stem, columns, rows));
     }
-    let pages = rows_for(crawl, &tab, filter_key.as_deref());
+    let pages = rows_for_filter(crawl, &tab, filter_key.as_deref());
     let rows: Vec<Vec<String>> = pages
         .iter()
         .map(|p| columns.iter().map(|c| cell(p, c)).collect())
@@ -1160,7 +1235,7 @@ pub fn export_tab(
             })
             .collect()
     } else {
-        let pages = rows_for(crawl, &tab, filter_key.as_deref());
+        let pages = rows_for_filter(crawl, &tab, filter_key.as_deref());
         pages
             .iter()
             .map(|p| columns.iter().map(|c| cell(p, c)).collect())

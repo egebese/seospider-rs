@@ -578,7 +578,9 @@ impl Default for SpiderConfig {
             extract_meta_description: true,
             extract_h1: true,
             extract_h2: true,
-            extract_meta_keywords: false,
+            // `SpiderCrawlConfig` defaults this to true (`idVar.id1595569444("mExtractMetaKeywords", true)`),
+            // so the Meta Keywords tab is populated without asking for it.
+            extract_meta_keywords: true,
             extract_meta_robots: true,
             extract_x_robots_tag: true,
             extract_canonicals: true,

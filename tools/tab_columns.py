@@ -96,11 +96,12 @@ KEYWORD_TAB_COLUMN = "Meta Keyword Occurrences"
 
 
 def tab_columns(jadx, labels):
-    """tab title -> list of column labels, in registration order."""
-    out = {}
+    """One record per tab class: its display title, the filter key its identity branches on,
+    and the column labels it registers."""
+    out = []
     for path in sorted(glob.glob(os.path.join(jadx, "uk/co/screamingfrog/seospider/q/a/*.java"))):
         src = open(path, encoding="utf-8", errors="replace").read()
-        title = re.search(r'id1302500759\("([^"]+)"\)', src)
+        title = re.search(r'q\.id1302500759\("([^"]+)"\)', src)
         if not title:
             continue
         body = re.search(
@@ -114,8 +115,29 @@ def tab_columns(jadx, labels):
             r"new (?:uk\.co\.screamingfrog\.seospider\.n(?:\.b)?\.)?(\w+)\(\)", body.group(1)
         )
         cols = [labels[c] for c in regs if c in labels]
-        if cols:
-            out.setdefault(title.group(1), []).extend(cols)
+        if not cols:
+            continue
+        # Tab identity. Two classes are both titled "Meta Description", so the display title
+        # cannot identify a tab; the code does, in `id850912242()` - the method that returns the
+        # tab's own element type - by branching on a SeoElementFilterKey:
+        #     if (id() == SeoElementFilterKey.META_KEYWORDS_DUPLICATE) { return "Meta Keywords %d" }
+        # Read the key from that method first, and fall back to any key the class references.
+        key = re.search(r"id850912242\(\)(.*?)\n    \}", src, re.S)
+        identity = None
+        if key:
+            m = re.search(r"SeoElementFilterKey\.([A-Z_0-9]+)", key.group(1))
+            identity = m.group(1) if m else None
+        if identity is None:
+            m = re.search(r"SeoElementFilterKey\.([A-Z_0-9]+)", src)
+            identity = m.group(1) if m else None
+        out.append(
+            {
+                "class": os.path.basename(path)[:-5],
+                "title": title.group(1),
+                "identity": identity,
+                "columns": cols,
+            }
+        )
     return out
 
 
@@ -130,14 +152,20 @@ def main():
         return 1
 
     labels = column_labels(args.jadx)
-    # Column labels per jar tab class title.
     jar_tabs = tab_columns(args.jadx, labels)
 
     spec_path = os.path.join(args.spec, "tabs.json")
     tabs = json.load(open(spec_path))
-    # Tab classes carry the display title; `SUBTABS` is keyed by the tab's short name.
     spec_by_title = {t["title"]: t for t in tabs}
     spec_by_name = {t["name"]: t for t in tabs}
+
+    # A tab class is identified by the filter key it branches on, not by its display title:
+    # two classes are both titled "Meta Description" and only the key
+    # (META_DESCRIPTON_DUPLICATE vs META_KEYWORDS_DUPLICATE) says which is which. Titles are
+    # only used where no two classes collide.
+    by_title = {}
+    for rec in jar_tabs:
+        by_title.setdefault(rec["title"], []).append(rec)
 
     applied = 0
 
@@ -149,16 +177,28 @@ def main():
             tab["columns"] = merged
             applied += 1
 
-    # Tabs whose title matches a tab class one-to-one.
-    for title, cols in jar_tabs.items():
-        if any(title in subs for subs in SUBTABS.values()):
+    # Identity overrides: the tab whose column list contains the key's distinguishing column.
+    IDENTITY_TO_TAB = {
+        "META_DESCRIPTON_DUPLICATE": "meta_description",
+        "META_KEYWORDS_DUPLICATE": "meta_keywords",
+    }
+    claimed = set()
+    for identity, tab_name in IDENTITY_TO_TAB.items():
+        for rec in jar_tabs:
+            if rec["identity"] == identity and tab_name in spec_by_name:
+                merge(spec_by_name[tab_name], rec["columns"])
+                claimed.add((identity, rec["title"]))
+
+    # Everything else: title match, but only when the title is unambiguous.
+    subtab_titles = {t for titles in SUBTABS.values() for t in titles}
+    for title, recs in by_title.items():
+        if len(recs) != 1 or title in subtab_titles:
             continue
-        # The two "Meta Description" tabs are disambiguated by their columns below.
-        if title == "Meta Description" and KEYWORD_TAB_COLUMN in cols:
+        if recs[0]["identity"] in IDENTITY_TO_TAB:
             continue
         tab = spec_by_title.get(title)
         if tab:
-            merge(tab, cols)
+            merge(tab, recs[0]["columns"])
 
     # Tabs the port keeps together, filled from their sub-tabs in the original.
     for name, titles in SUBTABS.items():
@@ -167,15 +207,9 @@ def main():
             continue
         cols = []
         for title in titles:
-            cols.extend(jar_tabs.get(title, []))
+            for rec in by_title.get(title, []):
+                cols.extend(rec["columns"])
         merge(tab, cols)
-
-    # The keyword tab shares its title with the description tab, so it is identified by the
-    # column only it carries.
-    if "meta_keywords" in spec_by_name:
-        for title, cols in jar_tabs.items():
-            if title == "Meta Description" and KEYWORD_TAB_COLUMN in cols:
-                merge(spec_by_name["meta_keywords"], cols)
 
     # Keep the file layout stable so a re-run is a no-op rather than a reindent.
     open(spec_path, "w").write(json.dumps(tabs, indent=1, ensure_ascii=False) + "\n")

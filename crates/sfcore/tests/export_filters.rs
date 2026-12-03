@@ -195,3 +195,136 @@ fn subtab_columns_are_merged_into_their_parent_tab() {
         );
     }
 }
+
+#[test]
+fn meta_keywords_and_meta_description_do_not_share_columns() {
+    // Both tabs are titled "Meta Description" in the distribution; only the filter key they
+    // branch on (META_DESCRIPTON_DUPLICATE vs META_KEYWORDS_DUPLICATE) says which is which.
+    // Keying the extractor by display title put Meta Keyword Occurrences on the description
+    // tab and left the keyword tab empty.
+    let cfg = SpiderConfig::default();
+    let description = sfcore::exports::columns_for_tab("meta_description", &cfg);
+    let keywords = sfcore::exports::columns_for_tab("meta_keywords", &cfg);
+
+    assert!(
+        description
+            .iter()
+            .any(|c| c == "Meta Description Occurrences"),
+        "the description tab must export its occurrence count: {description:?}"
+    );
+    assert!(
+        keywords.iter().any(|c| c == "Meta Keyword Occurrences"),
+        "the keyword tab must export its occurrence count: {keywords:?}"
+    );
+    assert!(
+        !description.iter().any(|c| c == "Meta Keyword Occurrences"),
+        "a keyword column leaked into the description tab: {description:?}"
+    );
+    assert!(
+        !keywords.iter().any(|c| c == "Meta Description Occurrences"),
+        "a description column leaked into the keyword tab: {keywords:?}"
+    );
+}
+
+#[test]
+fn every_tab_class_identity_maps_to_a_spec_tab() {
+    // The identity keys the extractor relies on, spelled out so a rename in the spec shows up
+    // here rather than silently emptying a tab.
+    let cases = [
+        ("meta_description", "Meta Description Occurrences"),
+        ("meta_keywords", "Meta Keyword Occurrences"),
+        ("page_titles", "Title Occurrences"),
+        ("h1", "H1 Occurrences"),
+        ("h2", "H2 Occurrences"),
+        ("social", "HTTP Canonical"),
+    ];
+    let cfg = SpiderConfig::default();
+    for (tab, marker) in cases {
+        let columns = sfcore::exports::columns_for_tab(tab, &cfg);
+        assert!(
+            columns.iter().any(|c| c == marker),
+            "{tab} lost its identifying column {marker}: {columns:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stat_filter_selects_the_tabs_population() {
+    // 810 of the Spider's filters are STAT (counts and slices), not per-page tags. An export of
+    // `meta_keywords:All` found no page carrying META_KEYWORDS_ALL and wrote an empty file.
+    use sfcore::model::{ContentKind, Crawl, Indexability, Page};
+    let page = |address: &str, kind: ContentKind, internal: bool| Page {
+        address: address.to_string(),
+        content_type: Some("text/html".into()),
+        status_code: 200,
+        status: "OK".into(),
+        kind,
+        is_internal: internal,
+        indexability: Indexability::Indexable,
+        meta_keywords: vec!["alpha, beta".into()],
+        ..Page::default()
+    };
+    let crawl = Crawl {
+        pages: vec![
+            page("https://example.com/a", ContentKind::Html, true),
+            page("https://example.com/b", ContentKind::Html, true),
+            page("https://cdn.example.com/x.png", ContentKind::Image, false),
+        ],
+        ..Crawl::default()
+    };
+
+    let all = sfcore::exports::rows_for_filter(&crawl, "meta_keywords", Some("META_KEYWORDS_ALL"));
+    assert_eq!(all.len(), 2, "the keyword tab shows internal HTML pages");
+    assert!(all.iter().all(|p| p.kind == ContentKind::Html));
+
+    // An issue filter that no page carries still selects nothing: the fallback is only for
+    // statistics, so a genuinely empty issue filter stays empty.
+    let missing =
+        sfcore::exports::rows_for_filter(&crawl, "meta_keywords", Some("META_KEYWORDS_MISSING"));
+    assert!(
+        missing.is_empty(),
+        "a non-STAT filter must not fall back to the whole tab"
+    );
+}
+
+#[test]
+fn the_keyword_and_description_tabs_export_different_cells() {
+    // The regression the tab-identity split was about: each tab's occurrence column must be
+    // filled from its own field.
+    use sfcore::model::{ContentKind, Indexability, Page};
+    let page = Page {
+        address: "https://example.com/p".into(),
+        content_type: Some("text/html".into()),
+        status_code: 200,
+        status: "OK".into(),
+        kind: ContentKind::Html,
+        is_internal: true,
+        indexability: Indexability::Indexable,
+        meta_descriptions: vec!["a description".into()],
+        meta_keywords: vec!["alpha, beta, gamma".into()],
+        ..Page::default()
+    };
+    assert_eq!(
+        sfcore::exports::cell(&page, "Meta Keyword Occurrences"),
+        "1"
+    );
+    // `description_occurrences` is a crawl-computed counter, not a function of the list, so the
+    // fixture sets it the way the crawler would.
+    let page = Page {
+        description_occurrences: 1,
+        ..page
+    };
+    assert_eq!(
+        sfcore::exports::cell(&page, "Meta Description Occurrences"),
+        "1"
+    );
+    assert_eq!(
+        sfcore::exports::cell(&page, "Meta Keywords 1"),
+        "alpha, beta, gamma"
+    );
+    assert_ne!(
+        sfcore::exports::cell(&page, "Meta Keywords 1"),
+        sfcore::exports::cell(&page, "Meta Description 1"),
+        "the two tabs must not read the same field"
+    );
+}

@@ -1009,6 +1009,10 @@
     "key": "outside_head",
     "label": "Outside <head>"
    }
+  ],
+  "columns": [
+   "Meta Description Occurrences",
+   "Indexability"
   ]
  },
  {
@@ -1034,9 +1038,8 @@
    }
   ],
   "columns": [
-   "Meta Description Occurrences",
-   "Indexability",
-   "Meta Keyword Occurrences"
+   "Meta Keyword Occurrences",
+   "Indexability"
   ]
  },
  {
