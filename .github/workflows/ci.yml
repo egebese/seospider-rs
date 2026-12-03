@@ -33,12 +33,23 @@ jobs:
           # setup-chrome exports CHROME_PATH; cdp::find_chrome reads it. Pinning SF_CHROME as
           # well means a change to that lookup cannot silently turn this into a skip.
           SF_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        # Two things this block must not get wrong:
+        #  * `tee` only sees stdout, and the skip marker is written with eprintln!, so stderr
+        #    has to be merged in or the grep below can never match.
+        #  * without pipefail the pipeline reports tee's status (0), so a failing test would
+        #    leave the step green. GitHub's default shell is `bash -e` with no pipefail.
         run: |
-          cargo test --release -p sfcore --test axe_live -- --nocapture | tee axe-gate.log
-          # A skip would print the SKIPPED line and still exit 0. Refuse that: the gate is
-          # only worth having if a real browser actually ran the matrix.
+          set -o pipefail
+          cargo test --release -p sfcore --test axe_live -- --nocapture 2>&1 | tee axe-gate.log
+          # A skip would still exit 0, so refuse it explicitly: the gate is only worth having
+          # if a real browser actually ran the matrix.
           if grep -q "^SKIPPED axe matrix" axe-gate.log; then
             echo "::error::The axe matrix was skipped, so no accessibility behaviour was proven."
+            exit 1
+          fi
+          # The skip marker also has to be present in the captured log, or the guard is dead.
+          if ! grep -qE "test result: ok\.|SKIPPED axe matrix" axe-gate.log; then
+            echo "::error::axe-gate.log has no test outcome; the capture is broken."
             exit 1
           fi
           grep -q "note: .* more axe rules now fire" axe-gate.log || true

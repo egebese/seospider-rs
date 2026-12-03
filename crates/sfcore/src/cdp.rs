@@ -26,13 +26,37 @@ pub struct Rendered {
     pub error: Option<String>,
 }
 
+/// Resolve the `SF_CHROME` override.
+///
+/// Returns `Some(Some(path))` when the override names an existing binary, `Some(None)` when
+/// the override is set but points nowhere — that is "there is no browser", not "look
+/// elsewhere" — and `None` when the override is unset or empty, so the caller falls back to
+/// the other environment variables and the platform candidates.
+///
+/// Kept pure so the decision can be tested without mutating process environment.
+fn resolve_chrome_override(value: &str) -> Option<Option<PathBuf>> {
+    if value.trim().is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(value);
+    Some(if path.exists() { Some(path) } else { None })
+}
+
 pub fn find_chrome() -> Option<PathBuf> {
-    // `SF_CHROME` first (this project's override), then the variables the common CI actions
-    // set: browser-actions/setup-chrome exports CHROME_PATH and installs under the toolcache,
-    // and Puppeteer/Playwright export GOOGLE_CHROME_BIN / CHROME_BIN. Without these the CI
-    // matrix test would find no browser and skip, leaving a green build that proves nothing.
+    // `SF_CHROME` is this project's explicit override, so it is authoritative: if it is set
+    // to a path that does not exist, that is "there is no browser", not "look elsewhere".
+    // Falling through here used to make a broken override silently pick up whatever Chrome
+    // happened to be installed, which hid the failure and made the skip path untestable.
+    if let Ok(p) = std::env::var("SF_CHROME") {
+        if let Some(resolved) = resolve_chrome_override(&p) {
+            return resolved;
+        }
+    }
+    // Then the variables the common CI actions set: browser-actions/setup-chrome exports
+    // CHROME_PATH and installs under the toolcache, and Puppeteer/Playwright export
+    // GOOGLE_CHROME_BIN / CHROME_BIN. Without these the CI matrix test would find no browser
+    // and skip, leaving a green build that proves nothing.
     for key in [
-        "SF_CHROME",
         "CHROME_PATH",
         "GOOGLE_CHROME_BIN",
         "CHROME_BIN",
@@ -496,4 +520,36 @@ pub async fn read_text(path: &Path) -> Result<String, String> {
     tokio::fs::read_to_string(path)
         .await
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod chrome_tests {
+    use super::resolve_chrome_override;
+    use std::path::PathBuf;
+
+    #[test]
+    fn an_empty_override_falls_through() {
+        assert_eq!(resolve_chrome_override(""), None);
+        assert_eq!(resolve_chrome_override("   "), None);
+    }
+
+    #[test]
+    fn an_existing_override_wins() {
+        let exe = std::env::current_exe().expect("current exe");
+        let resolved = resolve_chrome_override(exe.to_str().unwrap());
+        assert_eq!(resolved, Some(Some(exe)));
+    }
+
+    #[test]
+    fn a_broken_override_means_no_browser_instead_of_looking_elsewhere() {
+        // The regression this locks: a broken override used to fall through to whatever
+        // Chrome happened to be installed, which hid the misconfiguration and made the CI
+        // skip path impossible to exercise.
+        let missing = PathBuf::from("/nonexistent/definitely-not-chrome");
+        assert_eq!(
+            resolve_chrome_override("/nonexistent/definitely-not-chrome"),
+            Some(None)
+        );
+        assert!(!missing.exists());
+    }
 }
