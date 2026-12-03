@@ -12,7 +12,7 @@ columns, 62 report names, 57 CLI flags, 44 MCP tools**.
 > over the same engine, not a native Swing shell. The measured state and every remaining gap
 > are in [`docs/PARITY.md`](docs/PARITY.md).
 
-[![ci](https://github.com/<your-org>/seospider-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/<your-org>/seospider-rs/actions/workflows/ci.yml)
+[![ci](https://github.com/egebese/seospider-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/egebese/seospider-rs/actions/workflows/ci.yml)
 [![licence](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence)
 
 ![Desktop interface](docs/assets/gui.png)
