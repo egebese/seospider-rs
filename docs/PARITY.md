@@ -403,6 +403,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     itself; Ollama, which runs locally, still builds without a key. Removing the guard fails five
     tests with "a client was built with no key".
 
+62. **`--export-format xls` was rejected.** The original offers `csv|xls|xlsx|gsheet`, and `xls`
+    is its own format - a BIFF8 workbook with `*.xls` and the "old Excel workbook" label, written
+    through POI's `HSSFWorkbook` with 256-column and 65,536-row limits. Only `xlsx` existed here,
+    so a config written for the Spider failed on a format flag. `xls` now writes a real CFB/BIFF8
+    container through `easyexcel-xls`, verified by reading it back: the header row and both page
+    addresses survive the round trip, the file starts with the OLE2 magic, and an export past 256
+    columns is refused with a message naming the limit instead of being silently truncated.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

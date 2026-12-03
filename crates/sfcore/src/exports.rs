@@ -971,9 +971,17 @@ fn bool_label(v: bool) -> String {
     }
 }
 
+/// BIFF8 (`.xls`) limits: 256 columns and 65,536 rows, which the Spider enforces the same way.
+pub const XLS_MAX_COLUMNS: usize = 256;
+pub const XLS_MAX_ROWS: usize = 65_536;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutFormat {
     Csv,
+    /// Legacy BIFF8 `.xls`, which the Spider still offers as its own format (`*.xls`,
+    /// "old Excel workbook"). It is not an alias for `xlsx`: it is a different container with
+    /// 256-column and 65,536-row limits.
+    Xls,
     Xlsx,
     Json,
     Ndjson,
@@ -985,6 +993,7 @@ impl OutFormat {
     pub fn parse(s: &str) -> Option<OutFormat> {
         Some(match s.to_ascii_lowercase().as_str() {
             "csv" => OutFormat::Csv,
+            "xls" => OutFormat::Xls,
             "xlsx" | "excel" => OutFormat::Xlsx,
             "json" => OutFormat::Json,
             "ndjson" | "jsonl" => OutFormat::Ndjson,
@@ -997,6 +1006,7 @@ impl OutFormat {
     pub fn extension(&self) -> &'static str {
         match self {
             OutFormat::Csv => "csv",
+            OutFormat::Xls => "xls",
             OutFormat::Xlsx => "xlsx",
             OutFormat::Json => "json",
             OutFormat::Ndjson => "ndjson",
@@ -1055,6 +1065,43 @@ pub fn write_rows(
                 wtr.write_record(row).map_err(|e| e.to_string())?;
             }
             wtr.flush().map_err(|e| e.to_string())?;
+        }
+        OutFormat::Xls => {
+            // BIFF8 limits, which the Spider enforces the same way (256 columns, 65,536 rows).
+            const XLS_MAX_COLUMNS: usize = crate::exports::XLS_MAX_COLUMNS;
+            const XLS_MAX_ROWS: usize = crate::exports::XLS_MAX_ROWS;
+            if columns.len() > XLS_MAX_COLUMNS {
+                return Err(format!(
+                    "xls supports at most {XLS_MAX_COLUMNS} columns, this export has {}; \
+                     use xlsx or csv",
+                    columns.len()
+                ));
+            }
+            if rows.len() + 1 > XLS_MAX_ROWS {
+                return Err(format!(
+                    "xls supports at most {XLS_MAX_ROWS} rows, this export has {}; \
+                     use xlsx or csv",
+                    rows.len() + 1
+                ));
+            }
+            use easyexcel_model::model::{CellValue, TabularCell, TabularDocument, TabularTable};
+            let mut table = TabularTable::new("Export");
+            table.push_row(
+                columns
+                    .iter()
+                    .map(|c| TabularCell::header(CellValue::Text(c.clone())))
+                    .collect(),
+            );
+            for row in rows {
+                table.push_row(
+                    row.iter()
+                        .map(|v| TabularCell::new(CellValue::Text(v.clone())))
+                        .collect(),
+                );
+            }
+            let document = TabularDocument::from_tables(vec![table]);
+            let workbook = document.to_workbook();
+            easyexcel_xls::write_path(&workbook, path).map_err(|e| e.to_string())?;
         }
         OutFormat::Xlsx => {
             let mut workbook = rust_xlsxwriter::Workbook::new();

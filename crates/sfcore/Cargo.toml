@@ -28,3 +28,5 @@ percent-encoding.workspace = true
 html-escape.workspace = true
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
+easyexcel-xls = "0.1.4"
+easyexcel-model = "0.1.4"
