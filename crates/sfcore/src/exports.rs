@@ -1168,7 +1168,17 @@ pub fn tab_rows(
         tab_file_name(&tab),
         filter_label.to_ascii_lowercase().replace(' ', "_")
     );
-    if tab == "sitemaps" {
+    // The Sitemaps tab has two kinds of filter. `All` and `URLs in Sitemap` list the sitemap
+    // files; the issue filters (`Orphan URLs`, `URLs not in Sitemap`, `Non-Indexable URLs in
+    // Sitemap`, `URLs in Multiple Sitemaps`) select *pages*, and their tags are written onto
+    // pages by the analyser. Listing sitemap files for every filter meant those four never
+    // showed a page at all.
+    let sitemap_filter_selects_pages = filter_key
+        .as_deref()
+        .and_then(spec::filter)
+        .map(|f| !f.filter_key.ends_with("_ALL") && f.stat.eq_ignore_ascii_case("ISSUE"))
+        .unwrap_or(false);
+    if tab == "sitemaps" && !sitemap_filter_selects_pages {
         let rows: Vec<Vec<String>> = crawl
             .sitemaps
             .iter()
@@ -1213,7 +1223,13 @@ pub fn export_tab(
         ));
     }
     let columns = columns_for_tab(&tab, cfg);
-    let rows: Vec<Vec<String>> = if tab == "sitemaps" {
+    // See `tab_rows`: the Sitemaps issue filters select pages, not sitemap files.
+    let sitemap_filter_selects_pages = filter_key
+        .as_deref()
+        .and_then(spec::filter)
+        .map(|f| !f.filter_key.ends_with("_ALL") && f.stat.eq_ignore_ascii_case("ISSUE"))
+        .unwrap_or(false);
+    let rows: Vec<Vec<String>> = if tab == "sitemaps" && !sitemap_filter_selects_pages {
         crawl
             .sitemaps
             .iter()

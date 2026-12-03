@@ -215,6 +215,13 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     same thread pool, so one saw "No crawls are available" and the other "database is locked".
     They now hold a mutex, which took 12 consecutive runs to confirm stable.
 
+29. **Four Sitemaps filters could never list a page.** The tab mixes file filters (`All`,
+    `URLs in Sitemap`) with page filters (`Orphan URLs`, `URLs not in Sitemap`,
+    `Non-Indexable URLs in Sitemap`, `URLs in Multiple Sitemaps`), and the export returned
+    `crawl.sitemaps` for every filter. So `Sitemaps:Orphan URL` listed sitemap.xml while two
+    genuinely orphaned pages went unreported. Page filters now select pages; the file filters
+    still list the sitemap files.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

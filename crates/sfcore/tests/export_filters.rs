@@ -480,3 +480,99 @@ fn a_start_url_is_not_an_orphan() {
         "the plan should still mention orphans:\n{md}"
     );
 }
+
+#[test]
+fn sitemap_issue_filters_select_pages_not_sitemap_files() {
+    // The Sitemaps tab mixes two kinds of filter: `All` and `URLs in Sitemap` list the sitemap
+    // files, while `Orphan URLs`, `URLs not in Sitemap` and the others select pages - their tags
+    // are written onto pages by the analyser. Listing sitemap files for every filter meant those
+    // four could never show a page.
+    use sfcore::model::{ContentKind, Crawl, Discovery, Indexability, Page, SitemapRow};
+    let page = |address: &str, discovery: Discovery, inlinks: u32| Page {
+        address: address.to_string(),
+        content_type: Some("text/html".into()),
+        status_code: 200,
+        status: "OK".into(),
+        kind: ContentKind::Html,
+        discovery,
+        is_internal: true,
+        indexability: Indexability::Indexable,
+        unique_inlinks: inlinks,
+        titles: vec!["A title long enough to be analysed".into()],
+        ..Page::default()
+    };
+    let mut crawl = Crawl {
+        pages: vec![
+            page("https://example.com/", Discovery::Start, 0),
+            // Only reached through the sitemap, linked from nowhere.
+            page("https://example.com/only-in-sitemap", Discovery::Sitemap, 0),
+        ],
+        sitemaps: vec![SitemapRow {
+            url: "https://example.com/sitemap.xml".into(),
+            urls_count: 2,
+            status_code: 200,
+            ..SitemapRow::default()
+        }],
+        ..Crawl::default()
+    };
+    crawl.meta.start_urls = vec!["https://example.com/".into()];
+
+    let cfg = SpiderConfig::default();
+    // The orphan tag is written by the analyser, the same step a crawl runs before exporting.
+    sfcore::issues::analyze(&mut crawl, &cfg);
+    let dir = std::env::temp_dir().join(format!("sf-sitemap-tab-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+
+    let run = |filter: &str, stem: &str| {
+        let path = sfcore::exports::export_tab(
+            &crawl,
+            &cfg,
+            "Sitemaps",
+            filter,
+            sfcore::exports::OutFormat::Csv,
+            &dir,
+        )
+        .expect("export the sitemap tab");
+        let text = std::fs::read_to_string(&path).expect("read export");
+        let rows: Vec<String> = text
+            .lines()
+            .skip(1)
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| l.to_string())
+            .collect();
+        eprintln!("{stem} ({filter}): {} rows", rows.len());
+        rows
+    };
+
+    // A file-style filter lists the sitemap, not the pages.
+    let all = run("All", "all");
+    assert_eq!(all.len(), 1, "All must list the one sitemap file");
+    assert!(all[0].contains("sitemap.xml"), "All listed {:?}", all[0]);
+
+    let in_sitemap = run("URLs in Sitemap", "in_sitemap");
+    assert_eq!(
+        in_sitemap.len(),
+        1,
+        "URLs in Sitemap lists the sitemap file"
+    );
+
+    // A page-style filter lists pages, and the sitemap XML must not appear among them.
+    let orphans = run("Orphan URLs", "orphans");
+    assert_eq!(
+        orphans.len(),
+        1,
+        "Orphan URLs must list only the unlinked page, was {orphans:?}"
+    );
+    assert!(
+        orphans[0].contains("only-in-sitemap"),
+        "Orphan URLs listed {:?}",
+        orphans[0]
+    );
+    assert!(
+        !orphans.iter().any(|r| r.contains("sitemap.xml")),
+        "a sitemap file leaked into a page filter: {orphans:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
