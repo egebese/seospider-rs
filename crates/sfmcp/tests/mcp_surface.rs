@@ -537,3 +537,119 @@ async fn the_allowed_directory_accepts_a_new_file_inside_it_and_refuses_one_outs
     drop(store);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// `sf_load_crawl` must be confined like every write tool.
+///
+/// It took a path and handed it straight to `store::load_crawl_file`, so the confinement check
+/// on exports applied to writes only: a path outside `--allowed-directory` was still read.
+#[tokio::test]
+async fn sf_load_crawl_cannot_read_a_path_outside_the_allowed_directory() {
+    let _serial = HOME_LOCK.lock().await;
+    let base = std::env::temp_dir().join(format!("sf-mcp-read-{}", std::process::id()));
+    let inside = base.join("inside");
+    let outside = base.join("outside");
+    for d in [&inside, &outside] {
+        let _ = std::fs::remove_dir_all(d);
+        std::fs::create_dir_all(d).expect("mkdir");
+    }
+
+    let make_crawl = |name: &str| {
+        let page = sfcore::model::Page {
+            address: "https://example.com/a".into(),
+            content_type: Some("text/html".into()),
+            status_code: 200,
+            status: "OK".into(),
+            kind: sfcore::model::ContentKind::Html,
+            is_internal: true,
+            indexability: sfcore::model::Indexability::Indexable,
+            titles: vec!["A".into()],
+            ..sfcore::model::Page::default()
+        };
+        let mut crawl = sfcore::model::Crawl {
+            pages: vec![page],
+            ..sfcore::model::Crawl::default()
+        };
+        crawl.meta.name = name.into();
+        crawl.meta.start_urls = vec!["https://example.com/a".into()];
+        crawl
+    };
+    let inside_file = inside.join("crawl.json.gz");
+    let outside_file = outside.join("crawl.json.gz");
+    sfcore::store::save_crawl_file(&make_crawl("inside"), &inside_file).expect("save inside");
+    sfcore::store::save_crawl_file(&make_crawl("outside"), &outside_file).expect("save outside");
+
+    let home = base.join("home");
+    std::fs::create_dir_all(&home).expect("mkdir");
+    let _home_guard = HomeOverride::to(&home.to_string_lossy());
+
+    let port = free_port();
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sf-mcp"))
+        .args([
+            "--transport",
+            "http",
+            "--port",
+            &port.to_string(),
+            "--allowed-directory",
+            &inside.to_string_lossy(),
+        ])
+        .env("SEO_SPIDER_HOME", home.to_string_lossy().to_string())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("spawn sf-mcp");
+
+    let base_url = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    let mut ready = false;
+    for _ in 0..200 {
+        if let Ok(r) = client.get(format!("{base_url}/health")).send().await {
+            if r.status().is_success() {
+                ready = true;
+                break;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(ready, "sf-mcp never answered /health");
+
+    let load = |path: std::path::PathBuf| {
+        let client = client.clone();
+        let base_url = base_url.clone();
+        async move {
+            rpc(
+                &client,
+                &base_url,
+                serde_json::json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "sf_load_crawl", "arguments": {"path": path.to_string_lossy()}}
+                }),
+            )
+            .await
+        }
+    };
+
+    // Inside the permitted directory: loads.
+    let ok = load(inside_file).await;
+    let body = ok["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert_eq!(
+        ok["result"]["isError"], false,
+        "a crawl inside the allowed directory was refused: {body}"
+    );
+
+    // Outside it: refused, and the refusal names the directory.
+    let denied = load(outside_file).await;
+    let body = denied["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        body.contains("outside the allowed directory"),
+        "a crawl outside the allowed directory was read: {body}"
+    );
+
+    child.kill().await.ok();
+    let _ = child.wait().await;
+    let _ = std::fs::remove_dir_all(&base);
+}

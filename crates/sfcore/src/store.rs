@@ -232,9 +232,9 @@ CREATE TABLE IF NOT EXISTS projects (
                 |row| row.get(0),
             )
             .map_err(|e| format!("crawl {id} not found: {e}"))?;
-        let mut decoder = GzDecoder::new(&blob[..]);
-        let mut json = Vec::new();
-        decoder.read_to_end(&mut json).map_err(|e| e.to_string())?;
+        // A blob is written by `save_crawl`, but the database file itself is user data: a
+        // corrupted or hostile row must not expand without a bound either.
+        let json = decode_crawl_json(&blob, MAX_CRAWL_JSON_BYTES, &format!("crawl {id}"))?;
         serde_json::from_slice(&json).map_err(|e| format!("crawl {id} is corrupt: {e}"))
     }
 
@@ -386,6 +386,37 @@ CREATE TABLE IF NOT EXISTS projects (
     }
 }
 
+/// The most decompressed JSON a crawl may be read from.
+///
+/// A crawl file is shareable - it is what the Spider's `.json.gz` is for - so it is untrusted
+/// input, and gzip reaches about 1000:1. Unbounded, a few hundred kilobytes asks for gigabytes.
+/// One gigabyte is generous for a crawl of a few hundred thousand URLs and still refuses a bomb.
+pub const MAX_CRAWL_JSON_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// Decompress (or pass through) a crawl blob, bounded by `cap`.
+///
+/// The decoder is read through `take(cap + 1)`, so the allocation is bounded by the cap rather
+/// than by the stream: a bomb costs one byte over the limit, not all the memory it asked for.
+pub fn decode_crawl_json(bytes: &[u8], cap: u64, label: &str) -> Result<Vec<u8>, String> {
+    if !bytes.starts_with(&[0x1f, 0x8b]) {
+        if bytes.len() as u64 > cap {
+            return Err(format!(
+                "{label} is {} bytes, past the {} limit",
+                bytes.len(),
+                cap
+            ));
+        }
+        return Ok(bytes.to_vec());
+    }
+    let mut out = Vec::new();
+    let mut decoder = GzDecoder::new(bytes).take(cap + 1);
+    decoder.read_to_end(&mut out).map_err(|e| e.to_string())?;
+    if out.len() as u64 > cap {
+        return Err(format!("{label} decompresses past the {cap} byte limit"));
+    }
+    Ok(out)
+}
+
 /// Save a crawl as a single compressed file (`.seospider.json.gz`).
 pub fn save_crawl_file(crawl: &Crawl, path: &Path) -> Result<PathBuf, String> {
     let json = serde_json::to_vec(crawl).map_err(|e| e.to_string())?;
@@ -401,14 +432,10 @@ pub fn save_crawl_file(crawl: &Crawl, path: &Path) -> Result<PathBuf, String> {
 
 pub fn load_crawl_file(path: &Path) -> Result<Crawl, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut decoder = GzDecoder::new(&bytes[..]);
-        let mut json = Vec::new();
-        decoder.read_to_end(&mut json).map_err(|e| e.to_string())?;
-        serde_json::from_slice(&json).map_err(|e| format!("{}: {e}", path.display()))
-    } else {
-        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
-    }
+    // `load_crawl_file` is reached from the desktop window's `/api/open` and the MCP
+    // `sf_load_crawl(path)` tool, so the bytes are whatever the user pointed at.
+    let json = decode_crawl_json(&bytes, MAX_CRAWL_JSON_BYTES, &path.display().to_string())?;
+    serde_json::from_slice(&json).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Resolve a `--load-crawl` argument: a file path or a database id.

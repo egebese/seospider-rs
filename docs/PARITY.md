@@ -376,6 +376,20 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     resize. What the key changes is the viewport the page lays out against, not the capture size,
     so no test claims otherwise.
 
+58. **A crawl file was decompressed without a bound.** `store::load_crawl_file` called
+    `read_to_end` on a `.json.gz`, and that function is reached from the desktop window's
+    `/api/open`, the MCP `sf_load_crawl(path)` tool and the CLI's `--load-crawl`: the bytes are
+    whatever the user pointed at. A bomb there is a 1000:1 expansion of a few hundred kilobytes.
+    Both the file and the database blob now go through `decode_crawl_json`, bounded at
+    `MAX_CRAWL_JSON_BYTES` (1 GiB, generous for a few hundred thousand URLs) with the decoder read
+    through `take(cap + 1)`, so the allocation is bounded rather than the returned length.
+59. **The MCP confinement applied to writes only.** `--allowed-directory` was checked for every
+    tool that writes, but `sf_load_crawl(path)` handed its path straight to `load_crawl_file`, so
+    a path outside the directory was still read. It goes through `resolve_path` now, and a test
+    loads one crawl inside and one outside: the first succeeds, the second is refused with the
+    directory named. Removing the check fails it with "a crawl outside the allowed directory was
+    read".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

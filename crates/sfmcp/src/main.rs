@@ -156,11 +156,18 @@ impl Server {
                     .collect::<Vec<_>>()))
             }
             "sf_load_crawl" => {
-                let arg = arg("database_id")
-                    .or_else(|| arg("crawl_id"))
-                    .or_else(|| arg("path"))
-                    .ok_or_else(|| "sf_load_crawl needs database_id or path".to_string())?;
-                let crawl = store::resolve_crawl(&arg)?;
+                // A path is confined to `--allowed-directory` like every write tool: the
+                // confinement was applied to exports only, so `sf_load_crawl` could read any
+                // file the server could see.
+                let crawl = if let Some(path) = arg("path") {
+                    let resolved = self.resolve_path(&path)?;
+                    store::load_crawl_file(&resolved)?
+                } else {
+                    let arg = arg("database_id")
+                        .or_else(|| arg("crawl_id"))
+                        .ok_or_else(|| "sf_load_crawl needs database_id or path".to_string())?;
+                    store::resolve_crawl(&arg)?
+                };
                 let summary = crawl_summary(&crawl);
                 let mut state = self.state.lock().await;
                 state.crawls_len_update(&crawl);
