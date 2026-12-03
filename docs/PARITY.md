@@ -66,7 +66,7 @@ Eight gates, deliberately separated:
 |---|---|
 | GUI is a local web window, not Swing | `sf gui` serves the same crawl engine, tabs, filters, grid and detail panel on `127.0.0.1` and opens a browser. It is not a native Swing window: no dock icon, no native menus, no right-click tree. |
 | 17 axe rules not firing-verified | 78 of 95 produce a violation in real Chrome over a generated fixture matrix, and `axe_live.rs` re-runs that matrix in CI on every push. The other 17 break down as 11 that axe only ever reports as "incomplete" (its `reviewOnFail`/`isViolation:false` design, e.g. video captions, server-side image maps) and 6 for which no fixture produced anything but a pass. |
-| Connector clients verified without credentials | PSI is pinned against a captured 429 and a real success payload. GSC and GA4 are verified against a local server for URL, bearer token, request body and field mapping, and the unconnected path is asserted to make no request at all. What no test covers is a successful round trip against Google, which needs an OAuth token. |
+| Connector clients verified without credentials | PSI is pinned against a captured 429 and a real success payload. GSC and GA4 are verified against a local server for URL, bearer token, request body, field mapping and the refresh-token exchange, and the unconnected path is asserted to make no request at all. What no test covers is a successful round trip against Google itself, which needs a real client. |
 | Storage | SQLite + `crawl.json.gz`, not the embedded Derby database the original uses. |
 
 ## Bugs found by decompiling the distribution
@@ -221,6 +221,15 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `crawl.sitemaps` for every filter. So `Sitemaps:Orphan URL` listed sitemap.xml while two
     genuinely orphaned pages went unreported. Page filters now select pages; the file filters
     still list the sitemap files.
+
+30. **GSC and GA4 could not use the OAuth setup the Spider stores.** Both accepted only a
+    ready access token, so a user with a client id, secret and refresh token was told "not
+    connected" forever - and any access token they pasted expired within the hour. `sheets.rs`
+    already exchanged a refresh token; the same exchange now runs for both, with
+    `SF_OAUTH_TOKEN_URL` as the seam so it can be driven against a local server.
+31. **A configured refresh token was used as a bearer token.** With a client id set, `token`
+    holds the refresh token; passing it to the API produced a 401 and skipped the exchange
+    entirely. It is now treated as a refresh token whenever a client id is present.
 
 ## Bugs the behavioural tests found
 

@@ -2,7 +2,7 @@
 //! Credentials come from the crawl configuration or the environment; the tools never
 //! accept a key over MCP.
 
-use crate::config::SpiderConfig;
+use crate::config::{ApiCredentials, SpiderConfig};
 use crate::model::{ContentKind, Crawl};
 use std::time::Duration;
 
@@ -49,6 +49,45 @@ fn token(primary: &str, env_keys: &[&str]) -> String {
         }
     }
     String::new()
+}
+
+/// Exchange a refresh token for an access token, the way `sheets.rs` does.
+///
+/// The Spider refreshes silently; the port accepted only a ready access token, so a user who
+/// configured the client id and secret (the normal OAuth setup) got "not connected" forever
+/// because the token expires within the hour.
+///
+/// Credentials follow `ApiCredentials`: `account` is the client id, `secret` the client secret,
+/// `token` the refresh token once `account` is set.
+async fn refresh_access_token(creds: &ApiCredentials, label: &str) -> Result<String, String> {
+    if creds.account.is_empty() || creds.secret.is_empty() || creds.token.is_empty() {
+        return Err(format!(
+            "{label} is not connected: set an access token, or a client id, secret and refresh token"
+        ));
+    }
+    let client = http()?;
+    let resp = client
+        // `SF_OAUTH_TOKEN_URL` points this at a local server, the same seam the API bases have;
+        // without it the refresh path could not be exercised at all.
+        .post(
+            std::env::var("SF_OAUTH_TOKEN_URL")
+                .unwrap_or_else(|_| "https://oauth2.googleapis.com/token".to_string()),
+        )
+        .form(&[
+            ("client_id", creds.account.as_str()),
+            ("client_secret", creds.secret.as_str()),
+            ("refresh_token", creds.token.as_str()),
+            ("grant_type", "refresh_token"),
+        ])
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let value: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    value
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| format!("{label} token refresh failed: {value}"))
 }
 
 fn http() -> Result<reqwest::Client, String> {
@@ -175,6 +214,8 @@ impl Majestic {
 pub struct SearchConsole {
     client: reqwest::Client,
     token: String,
+    /// The credentials, so an expired access token can be refreshed.
+    creds: ApiCredentials,
     site: String,
     /// API root. Overridable because the request shape is only testable against a local
     /// server, and because enterprise proxies terminate Google APIs at their own host.
@@ -185,7 +226,14 @@ impl SearchConsole {
     pub fn new(cfg: &SpiderConfig) -> Result<Self, String> {
         Ok(Self {
             client: http()?,
-            token: token(&cfg.google_search_console.token, &["GSC_ACCESS_TOKEN"]),
+            // When a client id is set, `token` is the refresh token, not a bearer token; using
+            // it as one produced a 401 and skipped the exchange entirely.
+            token: if cfg.google_search_console.account.is_empty() {
+                token(&cfg.google_search_console.token, &["GSC_ACCESS_TOKEN"])
+            } else {
+                String::new()
+            },
+            creds: cfg.google_search_console.clone(),
             site: if cfg.google_search_console.website.is_empty() {
                 cfg.start_url().unwrap_or("").to_string()
             } else {
@@ -197,9 +245,13 @@ impl SearchConsole {
     }
 
     pub async fn analytics(&self, rows: u32) -> Result<serde_json::Value, String> {
-        if self.token.is_empty() {
-            return Err("Search Console is not connected".into());
-        }
+        // A configured client id/secret with a refresh token is a connected account: refresh
+        // rather than refusing, which is what the Spider does silently.
+        let token = if self.token.is_empty() {
+            refresh_access_token(&self.creds, "Search Console").await?
+        } else {
+            self.token.clone()
+        };
         let end = chrono::Utc::now().date_naive();
         let start = end - chrono::Duration::days(28);
         let url = format!(
@@ -216,7 +268,7 @@ impl SearchConsole {
         let resp = self
             .client
             .post(&url)
-            .bearer_auth(&self.token)
+            .bearer_auth(&token)
             .json(&body)
             .send()
             .await
@@ -233,6 +285,8 @@ impl SearchConsole {
 pub struct Analytics4 {
     client: reqwest::Client,
     token: String,
+    /// The credentials, so an expired access token can be refreshed.
+    creds: ApiCredentials,
     property: String,
     /// See `SearchConsole::base`.
     base: String,
@@ -242,7 +296,13 @@ impl Analytics4 {
     pub fn new(cfg: &SpiderConfig) -> Result<Self, String> {
         Ok(Self {
             client: http()?,
-            token: token(&cfg.google_analytics_4.token, &["GA4_ACCESS_TOKEN"]),
+            // See `SearchConsole::new`: a client id means `token` is the refresh token.
+            token: if cfg.google_analytics_4.account.is_empty() {
+                token(&cfg.google_analytics_4.token, &["GA4_ACCESS_TOKEN"])
+            } else {
+                String::new()
+            },
+            creds: cfg.google_analytics_4.clone(),
             property: cfg.google_analytics_4.property.clone(),
             base: std::env::var("SF_GA4_API_BASE")
                 .unwrap_or_else(|_| "https://analyticsdata.googleapis.com".to_string()),
@@ -250,9 +310,11 @@ impl Analytics4 {
     }
 
     pub async fn report(&self, rows: u32) -> Result<serde_json::Value, String> {
-        if self.token.is_empty() {
-            return Err("Google Analytics 4 is not connected".into());
-        }
+        let token = if self.token.is_empty() {
+            refresh_access_token(&self.creds, "Google Analytics 4").await?
+        } else {
+            self.token.clone()
+        };
         let property = if self.property.starts_with("properties/") {
             self.property.clone()
         } else {
@@ -271,7 +333,7 @@ impl Analytics4 {
         let resp = self
             .client
             .post(&url)
-            .bearer_auth(&self.token)
+            .bearer_auth(&token)
             .json(&body)
             .send()
             .await

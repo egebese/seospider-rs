@@ -50,7 +50,12 @@ async fn refresh(cfg: &SpiderConfig) -> Result<String, String> {
     }
     let client = http()?;
     let resp = client
-        .post("https://oauth2.googleapis.com/token")
+        // `SF_OAUTH_TOKEN_URL` points this at a local server, the same seam the API bases have;
+        // without it the refresh path could not be exercised at all.
+        .post(
+            std::env::var("SF_OAUTH_TOKEN_URL")
+                .unwrap_or_else(|_| "https://oauth2.googleapis.com/token".to_string()),
+        )
         .form(&[
             ("client_id", cfg.google_sheets.account.as_str()),
             ("client_secret", cfg.google_sheets.secret.as_str()),

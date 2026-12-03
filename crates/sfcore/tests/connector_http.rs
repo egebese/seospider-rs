@@ -357,3 +357,129 @@ async fn a_connector_cannot_reach_the_real_endpoint_when_the_guard_is_on() {
     );
     std::env::remove_var("SF_NO_EXTERNAL_HTTP");
 }
+
+/// A configured client id, secret and refresh token must be enough to connect.
+///
+/// The clients accepted only a ready access token, so a user with the normal OAuth setup - the
+/// three values the Spider stores - was told "not connected" forever, and the token it would
+/// have had expires within the hour. `SF_OAUTH_TOKEN_URL` and the `SF_*_API_BASE` seams let this
+/// be driven end to end against a local server.
+#[tokio::test]
+async fn a_refresh_token_is_exchanged_for_an_access_token() {
+    let _guard = ENV_LOCK.lock().await;
+
+    let log: Log = Arc::new(Mutex::new(Vec::new()));
+    let mut responses = HashMap::new();
+    responses.insert(
+        "token",
+        r#"{"access_token":"fresh-access-token","expires_in":3599,"token_type":"Bearer"}"#,
+    );
+    responses.insert(
+        "searchAnalytics",
+        r#"{"rows":[{"keys":["https://example.com/a"],"clicks":7,"impressions":70,"ctr":0.1,"position":2.0}]}"#,
+    );
+    let base = serve(log.clone(), responses).await;
+
+    let saved = std::env::var("SF_OAUTH_TOKEN_URL").ok();
+    std::env::set_var("SF_OAUTH_TOKEN_URL", format!("{base}/token"));
+    let _bases = ApiBaseOverride::to(&base);
+
+    // No access token at all: `token` holds the refresh token, `account`/`secret` the client.
+    let cfg = SpiderConfig {
+        start_urls: vec!["https://example.com/".into()],
+        google_search_console: ApiCredentials {
+            enabled: true,
+            token: "the-refresh-token".into(),
+            account: "the-client-id".into(),
+            secret: "the-client-secret".into(),
+            website: "https://example.com/".into(),
+            ..ApiCredentials::default()
+        },
+        ..SpiderConfig::default()
+    };
+    let mut crawl = Crawl::default();
+    crawl.pages.push(page("https://example.com/a"));
+
+    let matched = enrich_gsc(&mut crawl, &cfg)
+        .await
+        .expect("a refresh token must be exchanged, not refused");
+    assert_eq!(matched, 1, "the refreshed call should match the page");
+
+    let recorded = log.lock().unwrap().clone();
+    let token_call = recorded
+        .iter()
+        .find(|r| r.path.contains("/token"))
+        .expect("no token request was made");
+    assert!(
+        token_call.body.contains("grant_type=refresh_token")
+            && token_call.body.contains("refresh_token=the-refresh-token")
+            && token_call.body.contains("client_id=the-client-id"),
+        "the refresh request was malformed: {}",
+        token_call.body
+    );
+    let api_call = recorded
+        .iter()
+        .find(|r| r.path.contains("searchAnalytics"))
+        .expect("no Search Console request was made");
+    assert_eq!(
+        api_call.authorization, "Bearer fresh-access-token",
+        "the request did not carry the refreshed token"
+    );
+
+    assert_eq!(
+        crawl
+            .by_url("https://example.com/a")
+            .and_then(|p| p.extraction.get("GSC Clicks").cloned()),
+        Some("7".to_string()),
+        "the refreshed response was not mapped"
+    );
+
+    match saved {
+        Some(v) => std::env::set_var("SF_OAUTH_TOKEN_URL", v),
+        None => std::env::remove_var("SF_OAUTH_TOKEN_URL"),
+    }
+}
+
+#[tokio::test]
+async fn a_refresh_that_google_rejects_says_so() {
+    let _guard = ENV_LOCK.lock().await;
+    // The exchange itself fails: report Google's message rather than a bare "not connected",
+    // so an operator can tell an expired refresh token from a wrong client secret.
+    let log: Log = Arc::new(Mutex::new(Vec::new()));
+    let mut responses = HashMap::new();
+    responses.insert(
+        "token",
+        r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#,
+    );
+    let base = serve(log.clone(), responses).await;
+    let saved = std::env::var("SF_OAUTH_TOKEN_URL").ok();
+    std::env::set_var("SF_OAUTH_TOKEN_URL", format!("{base}/token"));
+    let _bases = ApiBaseOverride::to(&base);
+
+    let cfg = SpiderConfig {
+        start_urls: vec!["https://example.com/".into()],
+        google_search_console: ApiCredentials {
+            enabled: true,
+            token: "a-revoked-refresh-token".into(),
+            account: "the-client-id".into(),
+            secret: "the-client-secret".into(),
+            website: "https://example.com/".into(),
+            ..ApiCredentials::default()
+        },
+        ..SpiderConfig::default()
+    };
+    let mut crawl = Crawl::default();
+    crawl.pages.push(page("https://example.com/a"));
+    let err = enrich_gsc(&mut crawl, &cfg)
+        .await
+        .expect_err("a rejected refresh must fail");
+    assert!(
+        err.contains("token refresh failed") && err.contains("invalid_grant"),
+        "the error should carry Google's answer, was: {err}"
+    );
+
+    match saved {
+        Some(v) => std::env::set_var("SF_OAUTH_TOKEN_URL", v),
+        None => std::env::remove_var("SF_OAUTH_TOKEN_URL"),
+    }
+}
