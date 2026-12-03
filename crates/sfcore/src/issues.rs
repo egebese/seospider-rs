@@ -573,6 +573,17 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     }
 
     // ---------- validation ----------
+    // A resource is by definition not an HTML page, so this check cannot live inside the
+    // HTML-only `marketing` block: it would never be reachable.
+    if page.is_internal && page.kind != ContentKind::Html {
+        push(
+            &mut out,
+            "VALIDATION_RESOURCE_OVER_X_MB",
+            page.size_bytes
+                .map(|b| b > cfg.max_valid_resource_size as u64 * 1_000_000)
+                .unwrap_or(false),
+        );
+    }
     if marketing {
         push(
             &mut out,
@@ -588,15 +599,6 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         push(&mut out, "VALIDATION_MULTIPLE_HEADS", page.multiple_heads);
         push(&mut out, "VALIDATION_MISSING_BODY", page.missing_body);
         push(&mut out, "VALIDATION_MULTIPLE_BODIES", page.multiple_bodies);
-        push(
-            &mut out,
-            "VALIDATION_RESOURCE_OVER_X_MB",
-            !matches!(page.kind, ContentKind::Html)
-                && page
-                    .size_bytes
-                    .map(|b| b > cfg.max_valid_resource_size as u64 * 1_000_000)
-                    .unwrap_or(false),
-        );
         push(
             &mut out,
             "VALIDATION_DOCUMENT_OVER_X_MB",

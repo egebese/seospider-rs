@@ -9,7 +9,7 @@ Swing GUI — is not ported at all.
 ## The number that matters
 
 ```
-gate-enforced behavioural proof: 194/351 (55%)
+gate-enforced behavioural proof: 201/351 (57%)
 ```
 
 Produced by `proven_filter_count_is_measured_from_assertions`, which counts a filter only when
@@ -30,7 +30,7 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 | Measure | Value | Meaning |
 |---|---:|---|
 | Issue filters in registry | 351 | extracted from the 25.2.0 jar |
-| Gate-enforced behavioural proof | 194 (55%) | dedicated assertion per key; cannot be gamed by comments or ORs |
+| Gate-enforced behavioural proof | 201 (57%) | dedicated assertion per key; cannot be gamed by comments or ORs |
 | axe mapping asserted | 95 rules | two-way filter ↔ rule manifest; the rules need a browser to execute |
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
 | Predicate implemented, unasserted | ~110 | the remaining crawling filters |
@@ -108,6 +108,8 @@ a fixture exposed:
 21. `h2_non_sequential` compared the headings *before* the first H2, a set that cannot
     contain an H2, so the filter was unreachable. It now looks for a skipped level after the
     first H2.
+22. `VALIDATION_RESOURCE_OVER_X_MB` required a non-HTML page but lived inside the HTML-only
+    block, so it was unreachable. It now runs for every internal non-HTML resource.
 
 ## Deliberate differences
 
