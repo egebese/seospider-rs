@@ -1210,12 +1210,6 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             "JAVASCRIPT_NO_FOLLOW_ONLY_IN_HTML",
             !page.follow && page.js.as_ref().map(|j| !j.nofollow).unwrap_or(false),
         );
-        push(&mut out, "JAVASCRIPT_CONTAINS_JS_LINKS", page.has_js_links);
-        push(
-            &mut out,
-            "JAVASCRIPT_CONTAINS_JS_CONTENT",
-            page.has_js_content,
-        );
         push(
             &mut out,
             "JAVASCRIPT_PAGES_WITH_BLOCKED_RESOURCES",

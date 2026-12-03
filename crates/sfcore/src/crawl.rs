@@ -1054,7 +1054,9 @@ fn queue_link(
                             TaskKind::Resource(k) => k,
                             TaskKind::Document => ContentKind::Html,
                         };
-                        page.content_type = Some("text/html".into());
+                        if matches!(kind, TaskKind::Document) {
+                            page.content_type = Some("text/html".into());
+                        }
                         page.status_code = 0;
                         page.status = "Blocked by robots.txt".into();
                         page.indexability = Indexability::NonIndexable;
