@@ -396,6 +396,13 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     was unreachable. The order is now `is_file` → directory candidates → database id, and both
     the compressed and the plain form are tested, each failing when the first check is reverted.
 
+61. **An AI provider with no credential made a real request.** `AiClient::from_config` defaulted
+    to `openai` with an empty key, so `sf_semantic_search` sent a live Bearer request and reported
+    the 401 - an outbound call the user never asked for, and an error that reads like a rejected
+    key rather than a missing one. A cloud provider now refuses locally before any request, naming
+    itself; Ollama, which runs locally, still builds without a key. Removing the guard fails five
+    tests with "a client was built with no key".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

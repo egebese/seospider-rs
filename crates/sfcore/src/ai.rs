@@ -82,6 +82,16 @@ impl AiClient {
             ),
             other => return Err(format!("unknown AI provider '{other}'")),
         };
+        // No credential means no request. Without this the client was built with an empty key and
+        // sent a real Bearer request that came back 401: an outbound call the user never asked
+        // for, and an error that looks like a rejected key rather than a missing one. Ollama runs
+        // locally and takes no key.
+        if provider != "ollama" && api_key.is_empty() {
+            return Err(format!(
+                "the {provider} provider is not connected: set ai.apiKey, or {provider}.token, or \
+                 the matching environment variable"
+            ));
+        }
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(120))
             .build()
