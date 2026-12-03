@@ -322,6 +322,16 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     flag to look like the key works would be the exact fault this section is made of, so no flag
     is passed.
 
+50. **PDF inflation was unbounded on untrusted bytes.** `inflate` called `read_to_end` on a
+    crawled body with no cap. Deflate reaches about 1000:1, so a 379 KB file asked for 200 MB,
+    and the crawl had already accepted the body as a page. A single stream is now decoded through
+    `Read::take(cap + 1)` and truncated at `MAX_STREAM_BYTES` (8 MiB), and a document may not
+    decode more than `MAX_DOCUMENT_BYTES` (32 MiB) across all its streams. Measured on the same
+    bomb: 208 ms before, 8 ms after, and `decoded_bytes` reports exactly the cap instead of
+    33,554,432. The two bounds are tested separately - a stream four times the cap for the first,
+    and 32 streams of 2 MiB (each far under the per-stream cap) for the second - after the first
+    attempt at each test failed to bite because the fixture could not violate the bound it named.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

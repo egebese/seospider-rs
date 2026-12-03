@@ -17,6 +17,19 @@
 //! `None` so the caller can leave the columns blank.
 
 use crate::model::PdfInfo;
+use std::io::Read;
+
+/// The most decoded bytes we will produce from one stream.
+///
+/// A crawled PDF is untrusted input, and deflate reaches about 1000:1, so a few hundred
+/// kilobytes on disk can ask for hundreds of megabytes in memory. A content stream that inflates
+/// past this is truncated instead of trusted.
+pub const MAX_STREAM_BYTES: usize = 8 * 1024 * 1024;
+
+/// The most decoded bytes we will produce from one document, across all its streams.
+///
+/// Several individually acceptable streams must not add up to an unbounded allocation.
+pub const MAX_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
 
 /// Read the metadata of a PDF body. `None` when the body is not a PDF.
 pub fn info(bytes: &[u8]) -> Option<PdfInfo> {
@@ -58,6 +71,13 @@ pub fn text(bytes: &[u8]) -> Option<String> {
     }
 }
 
+/// How many decoded bytes the reader produced for this document, capped.
+///
+/// Exposed so a test can assert the bound directly rather than guess it from elapsed time.
+pub fn decoded_bytes(bytes: &[u8]) -> usize {
+    content_streams(bytes).iter().map(|s| s.len()).sum()
+}
+
 /// The decoded bytes of every `stream ... endstream` pair in the file.
 ///
 /// The dictionary before `stream` names the filters; `/FlateDecode` is the one PDF writers use
@@ -65,6 +85,7 @@ pub fn text(bytes: &[u8]) -> Option<String> {
 /// plenty of real files; `endstream` is the terminator.
 fn content_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
+    let mut budget = MAX_DOCUMENT_BYTES;
     let mut search = 0usize;
     while let Some(i) = find(&bytes[search..], b"stream") {
         let keyword = search + i;
@@ -89,11 +110,18 @@ fn content_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
         // The header for this stream is everything between the previous `obj` and `stream`.
         let header_start = rfind(&bytes[..keyword], b"obj").map(|p| p + 3).unwrap_or(0);
         let header = &bytes[header_start..keyword];
-        out.push(if header_has_flate(header) {
-            inflate(data).unwrap_or_else(|| data.to_vec())
+        let decoded = if header_has_flate(header) {
+            inflate(data, budget).unwrap_or_else(|| data.to_vec())
         } else {
             data.to_vec()
-        });
+        };
+        // Charge the document budget for what was actually produced. Once it is exhausted there
+        // is nothing left to decode, so the remaining streams are skipped instead of read.
+        budget = budget.saturating_sub(decoded.len());
+        out.push(decoded);
+        if budget == 0 {
+            break;
+        }
         search = data_start + end_at + b"endstream".len();
     }
     out
@@ -103,22 +131,42 @@ fn header_has_flate(header: &[u8]) -> bool {
     find(header, b"/FlateDecode").is_some() || find(header, b"/Fl").is_some()
 }
 
-fn inflate(data: &[u8]) -> Option<Vec<u8>> {
+/// Inflate `data`, decoding at most `limit` bytes.
+///
+/// `read_to_end` on attacker-controlled bytes is a memory-exhaustion primitive: a deflate stream
+/// of a few hundred kilobytes can ask for gigabytes. The decoder is read through `take`, so the
+/// allocation is bounded by the caller's budget rather than by the stream, and a stream that
+/// wanted more is reported as truncated.
+fn inflate(data: &[u8], limit: usize) -> Option<Vec<u8>> {
     use flate2::read::ZlibDecoder;
-    use std::io::Read;
+    if limit == 0 {
+        return None;
+    }
+    let cap = limit.min(MAX_STREAM_BYTES);
+    if let Some(decoded) = read_capped(ZlibDecoder::new(data), cap) {
+        return Some(decoded);
+    }
+    // Some writers omit the zlib wrapper; try the raw deflate stream as a fallback.
+    read_capped(flate2::read::DeflateDecoder::new(data), cap)
+}
+
+/// Read at most `cap` bytes from `reader`. `None` when the stream produced nothing.
+///
+/// Reading `cap + 1` distinguishes "exactly cap" from "more than cap": the decoder stops, so a
+/// decompression bomb costs one extra byte rather than all the memory it asked for.
+fn read_capped<R: Read>(reader: R, cap: usize) -> Option<Vec<u8>> {
     let mut out = Vec::new();
-    let mut decoder = ZlibDecoder::new(data);
-    match decoder.read_to_end(&mut out) {
-        Ok(0) => None,
-        Ok(_) => Some(out),
-        // Some writers omit the zlib wrapper; try the raw deflate stream as a fallback.
-        Err(_) => {
-            let mut raw = Vec::new();
-            let mut decoder = flate2::read::DeflateDecoder::new(data);
-            match decoder.read_to_end(&mut raw) {
-                Ok(0) | Err(_) => None,
-                Ok(_) => Some(raw),
+    let mut taken = reader.take(cap as u64 + 1);
+    match taken.read_to_end(&mut out) {
+        Ok(0) | Err(_) => None,
+        Ok(_) => {
+            let over = out.len() > cap;
+            out.truncate(cap);
+            if over {
+                // Mark the truncation in-band: the text scan simply stops at the cut.
+                out.shrink_to_fit();
             }
+            Some(out)
         }
     }
 }

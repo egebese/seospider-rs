@@ -197,3 +197,138 @@ fn text_is_read_from_a_compressed_stream_despite_binary_noise() {
         "the compressed drawn string was not read: {text:?}"
     );
 }
+
+/// A tiny Flate stream that expands to a huge buffer must not be decoded in full.
+///
+/// This is the decompression-bomb shape: 400 MB of zeros compresses to a few hundred kilobytes.
+/// Without a cap, `read_to_end` allocates all of it from a body the crawler accepted as a page.
+#[test]
+fn an_oversized_stream_is_truncated_at_the_cap() {
+    // Build a document whose content stream inflates to far more than the per-stream cap.
+    let total = sfcore::pdf::MAX_STREAM_BYTES * 4;
+    let raw = vec![b'A'; total];
+    let compressed = deflate(&raw);
+    assert!(
+        compressed.len() < total / 100,
+        "the fixture is not a bomb: {} bytes for {total}",
+        compressed.len()
+    );
+
+    let mut objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>".to_vec(),
+    ];
+    let mut stream = format!(
+        "<< /Length {} /Filter /FlateDecode >>\nstream\n",
+        compressed.len()
+    )
+    .into_bytes();
+    stream.extend_from_slice(&compressed);
+    stream.extend_from_slice(b"\nendstream");
+    objs.push(stream);
+    objs.push(b"<< /Subject (Bomb) >>".to_vec());
+    let info = objs.len();
+    let mut body = b"%PDF-1.7\n".to_vec();
+    let mut offs = Vec::new();
+    for (n, o) in objs.iter().enumerate() {
+        offs.push(body.len());
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = body.len();
+    body.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offs {
+        body.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    body.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R /Info {info} 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objs.len() + 1
+        )
+        .as_bytes(),
+    );
+
+    // The document on disk is small; the decoded form must stay within the cap.
+    assert!(
+        body.len() < sfcore::pdf::MAX_STREAM_BYTES,
+        "the fixture document should be small on disk, was {}",
+        body.len()
+    );
+    // The stream asked for four times the cap; at most the cap may be materialised. Asserted on
+    // the decoded byte count, not on elapsed time: a timing assertion passes on a fast machine
+    // even when the bound is gone.
+    let decoded = sfcore::pdf::decoded_bytes(&body);
+    assert!(
+        decoded <= sfcore::pdf::MAX_STREAM_BYTES,
+        "the bomb was decoded in full: {decoded} bytes from a {} byte document, cap {}",
+        body.len(),
+        sfcore::pdf::MAX_STREAM_BYTES
+    );
+    assert_eq!(
+        decoded,
+        sfcore::pdf::MAX_STREAM_BYTES,
+        "the cap should be reached exactly, not undershot"
+    );
+    assert!(
+        sfcore::pdf::info(&body).is_some(),
+        "the document was rejected"
+    );
+}
+
+/// The per-document budget bounds many streams that are each well within the per-stream cap.
+///
+/// Each stream inflates to a quarter of the per-stream cap, so the per-stream cap alone can never
+/// fire. Thirty-two of them (2 MiB each) sum to well past the document budget, which is the only
+/// bound that can stop them.
+#[test]
+fn the_document_budget_bounds_many_streams() {
+    const COUNT: usize = 32;
+    let each = sfcore::pdf::MAX_STREAM_BYTES / 4;
+    assert!(
+        each * COUNT > sfcore::pdf::MAX_DOCUMENT_BYTES,
+        "the fixture must exceed the document budget"
+    );
+    assert!(
+        each < sfcore::pdf::MAX_STREAM_BYTES,
+        "each stream must stay under the per-stream cap, or this tests the wrong bound"
+    );
+    let raw = vec![b'B'; each];
+    let compressed = deflate(&raw);
+
+    let mut objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>".to_vec(),
+    ];
+    for _ in 0..COUNT {
+        let mut s = format!(
+            "<< /Length {} /Filter /FlateDecode >>\nstream\n",
+            compressed.len()
+        )
+        .into_bytes();
+        s.extend_from_slice(&compressed);
+        s.extend_from_slice(b"\nendstream");
+        objs.push(s);
+    }
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let decoded = sfcore::pdf::decoded_bytes(&body);
+    assert!(
+        decoded <= sfcore::pdf::MAX_DOCUMENT_BYTES,
+        "the document budget did not bound the work: decoded {decoded}, budget {}",
+        sfcore::pdf::MAX_DOCUMENT_BYTES
+    );
+    assert!(
+        decoded < each * COUNT,
+        "every stream was decoded in full, so no budget applied: {decoded} of {}",
+        each * COUNT
+    );
+}
