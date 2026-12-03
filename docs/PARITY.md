@@ -176,6 +176,13 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     page field drives self-referencing-meta-refresh indexability, which the original computes
     during the crawl rather than from storage, and gating it would change indexability.
 
+22. **Six config keys differed from the distribution only in capitalisation.** The Spider
+    spells acronyms in capitals (`crawlCSS`, `crawlJavaScript`, `crawlSWF`, `storeCSS`,
+    `storeJavaScript`, `storeSWF`); ours emitted `crawlCss`, `crawlJavaScript`, `crawlSwf` and
+    so on, so a config file written for the original silently did not apply. A gate now rejects
+    any emitted key that matches a distribution key case-insensitively but not exactly, while
+    still allowing keys of our own that the distribution has no equivalent for.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

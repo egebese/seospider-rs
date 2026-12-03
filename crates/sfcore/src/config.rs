@@ -274,11 +274,17 @@ pub struct SpiderConfig {
     pub store_images: bool,
     pub crawl_media: bool,
     pub store_media: bool,
+    #[serde(rename = "crawlCSS")]
     pub crawl_css: bool,
+    #[serde(rename = "storeCSS")]
     pub store_css: bool,
+    #[serde(rename = "crawlJavaScript")]
     pub crawl_javascript: bool,
+    #[serde(rename = "storeJavaScript")]
     pub store_javascript: bool,
+    #[serde(rename = "crawlSWF")]
     pub crawl_swf: bool,
+    #[serde(rename = "storeSWF")]
     pub store_swf: bool,
     pub crawl_internal_links: bool,
     pub store_internal_links: bool,

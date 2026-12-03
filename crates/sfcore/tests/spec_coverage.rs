@@ -801,3 +801,45 @@ fn no_scratch_examples_are_committed() {
         "scratch example programs are in the tree: {found:?}. Delete them; this crate ships none."
     );
 }
+
+/// No emitted config key may differ from a distribution key only in capitalisation.
+///
+/// The Spider spells acronyms in capitals: `crawlCSS`, `crawlJavaScript`, `crawlSWF`,
+/// `storeCSS`, `storeJavaScript`, `storeSWF`, `extractPDFInfo`, `storePDF`. Our snake_case
+/// fields produced `crawlCss`, `crawlJavaScript`, `crawlSwf` and friends, so a config file
+/// written for the original silently did not apply to the port.
+///
+/// Keys of our own that the distribution has no equivalent for (`startUrls`, `outputFolder`,
+/// `saveCrawl`, the per-provider API blocks) are allowed: they are orchestration, not the
+/// persisted crawl config. A key that *looks* like a distribution key but is spelled
+/// differently is not allowed, because it is a silent no-op.
+#[test]
+fn no_config_key_differs_from_the_distribution_only_by_case() {
+    let cfg = sfcore::config::SpiderConfig::default();
+    let json = serde_json::to_value(&cfg).expect("serialise the default config");
+    let ours: Vec<&String> = json.as_object().expect("object").keys().collect();
+
+    let spec_json = include_str!("../../../spec/config.json");
+    let spec: serde_json::Value = serde_json::from_str(spec_json).expect("parse the spec");
+    let mut known: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for fields in spec.as_object().expect("object").values() {
+        for field in fields.as_array().expect("array") {
+            let key = field["key"].as_str().expect("key").to_string();
+            known.entry(key.to_ascii_lowercase()).or_insert(key);
+        }
+    }
+
+    let mut mismatched: Vec<String> = Vec::new();
+    for key in ours {
+        if known.values().any(|k| k == key) {
+            continue;
+        }
+        if let Some(right) = known.get(&key.to_ascii_lowercase()) {
+            mismatched.push(format!("{key} should be {right}"));
+        }
+    }
+    assert!(
+        mismatched.is_empty(),
+        "config keys that differ from the distribution only in capitalisation: {mismatched:?}"
+    );
+}
