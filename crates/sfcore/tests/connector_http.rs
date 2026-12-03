@@ -25,6 +25,37 @@ type Log = Arc<Mutex<Vec<Recorded>>>;
 /// required because the guard is held across `await` points.
 static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Points the two API bases at a local server and puts the old values back on drop.
+///
+/// Restoring in `Drop` rather than after the assertions matters: an assertion that panics
+/// would otherwise leave the process pointing at a server that has stopped listening, so the
+/// next test in this binary would fail for a reason that has nothing to do with it.
+struct ApiBaseOverride {
+    saved: [(&'static str, Option<String>); 2],
+}
+
+impl ApiBaseOverride {
+    fn to(base: &str) -> ApiBaseOverride {
+        const KEYS: [&str; 2] = ["SF_GSC_API_BASE", "SF_GA4_API_BASE"];
+        let saved = KEYS.map(|k| (k, std::env::var(k).ok()));
+        for k in KEYS {
+            std::env::set_var(k, base);
+        }
+        ApiBaseOverride { saved }
+    }
+}
+
+impl Drop for ApiBaseOverride {
+    fn drop(&mut self) {
+        for (key, value) in &self.saved {
+            match value {
+                Some(v) => std::env::set_var(key, v),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+}
+
 async fn serve(log: Log, responses: HashMap<&'static str, &'static str>) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -92,10 +123,7 @@ async fn the_google_connectors_send_the_right_requests_and_map_the_responses() {
     responses.insert("runReport", GA4_OK);
     let base = serve(log.clone(), responses).await;
 
-    let saved_gsc = std::env::var("SF_GSC_API_BASE").ok();
-    let saved_ga4 = std::env::var("SF_GA4_API_BASE").ok();
-    std::env::set_var("SF_GSC_API_BASE", &base);
-    std::env::set_var("SF_GA4_API_BASE", &base);
+    let _bases = ApiBaseOverride::to(&base);
 
     let cfg = SpiderConfig {
         start_urls: vec!["https://example.com/".into()],
@@ -119,15 +147,6 @@ async fn the_google_connectors_send_the_right_requests_and_map_the_responses() {
 
     let gsc_matched = enrich_gsc(&mut crawl, &cfg).await.expect("gsc");
     let ga_matched = enrich_ga4(&mut crawl, &cfg).await.expect("ga4");
-
-    match saved_gsc {
-        Some(v) => std::env::set_var("SF_GSC_API_BASE", v),
-        None => std::env::remove_var("SF_GSC_API_BASE"),
-    }
-    match saved_ga4 {
-        Some(v) => std::env::set_var("SF_GA4_API_BASE", v),
-        None => std::env::remove_var("SF_GA4_API_BASE"),
-    }
 
     let recorded = log.lock().unwrap().clone();
     assert_eq!(recorded.len(), 2, "expected one request per connector");
@@ -230,6 +249,9 @@ async fn the_google_connectors_send_the_right_requests_and_map_the_responses() {
 
 #[tokio::test]
 async fn a_connector_without_a_token_reports_that_it_is_not_connected() {
+    // The API bases are set to a local server that records nothing, then restored on drop.
+    // This test also runs after the one above, so a leaked override would show up here as a
+    // call being recorded.
     let _guard = ENV_LOCK.lock().await;
     // No request must be made: an unconfigured connector is "no data", never a silent zero.
     let cfg = SpiderConfig {
@@ -239,24 +261,12 @@ async fn a_connector_without_a_token_reports_that_it_is_not_connected() {
 
     let log: Log = Arc::new(Mutex::new(Vec::new()));
     let base = serve(log.clone(), HashMap::new()).await;
-    let saved_gsc = std::env::var("SF_GSC_API_BASE").ok();
-    let saved_ga4 = std::env::var("SF_GA4_API_BASE").ok();
-    std::env::set_var("SF_GSC_API_BASE", &base);
-    std::env::set_var("SF_GA4_API_BASE", &base);
+    let _bases = ApiBaseOverride::to(&base);
 
     let mut crawl = Crawl::default();
     crawl.pages.push(page("https://example.com/a"));
     let gsc_err = enrich_gsc(&mut crawl, &cfg).await.expect_err("must fail");
     let ga_err = enrich_ga4(&mut crawl, &cfg).await.expect_err("must fail");
-
-    match saved_gsc {
-        Some(v) => std::env::set_var("SF_GSC_API_BASE", v),
-        None => std::env::remove_var("SF_GSC_API_BASE"),
-    }
-    match saved_ga4 {
-        Some(v) => std::env::set_var("SF_GA4_API_BASE", v),
-        None => std::env::remove_var("SF_GA4_API_BASE"),
-    }
 
     assert!(
         gsc_err.contains("not connected"),
@@ -270,4 +280,42 @@ async fn a_connector_without_a_token_reports_that_it_is_not_connected() {
         log.lock().unwrap().is_empty(),
         "an unconfigured connector still called the API"
     );
+}
+
+#[test]
+fn the_guard_restores_both_bases() {
+    // The guard's whole job is to leave no trace; prove it by setting known values, entering
+    // the guard, and checking the values are back afterwards. This runs in its own test so a
+    // failure points at the guard rather than at a connector.
+    let keys = ["SF_GSC_API_BASE", "SF_GA4_API_BASE"];
+    for k in keys {
+        std::env::set_var(k, "http://original.invalid");
+    }
+    {
+        let _bases = ApiBaseOverride::to("http://temporary.invalid");
+        for k in keys {
+            assert_eq!(std::env::var(k).unwrap(), "http://temporary.invalid");
+        }
+    }
+    for k in keys {
+        assert_eq!(
+            std::env::var(k).unwrap(),
+            "http://original.invalid",
+            "{k} was not restored on drop"
+        );
+    }
+
+    // And an unset variable must go back to unset, not to an empty string.
+    for k in keys {
+        std::env::remove_var(k);
+    }
+    {
+        let _bases = ApiBaseOverride::to("http://temporary.invalid");
+    }
+    for k in keys {
+        assert!(
+            std::env::var(k).is_err(),
+            "{k} must be removed again, not left as an empty value"
+        );
+    }
 }

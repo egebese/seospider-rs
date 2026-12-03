@@ -15,6 +15,31 @@ use serde_json::{json, Value};
 /// `child.kill()` placed after the assertions never runs when an assertion panics, which is
 /// how a stray `sf-mcp` was left listening after an injected-failure run. Killing in `Drop`
 /// makes the cleanup unconditional.
+/// Points `SEO_SPIDER_HOME` at a scratch directory and restores it on drop.
+///
+/// The server process inherits this variable, so the test has to set it in-process; restoring
+/// it in `Drop` means a failing assertion cannot leave the path behind for whatever runs next.
+struct HomeOverride {
+    saved: Option<String>,
+}
+
+impl HomeOverride {
+    fn to(path: &str) -> HomeOverride {
+        let saved = std::env::var("SEO_SPIDER_HOME").ok();
+        std::env::set_var("SEO_SPIDER_HOME", path);
+        HomeOverride { saved }
+    }
+}
+
+impl Drop for HomeOverride {
+    fn drop(&mut self) {
+        match &self.saved {
+            Some(v) => std::env::set_var("SEO_SPIDER_HOME", v),
+            None => std::env::remove_var("SEO_SPIDER_HOME"),
+        }
+    }
+}
+
 struct Server {
     child: tokio::process::Child,
 }
@@ -239,7 +264,7 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
     std::fs::create_dir_all(&home).expect("mkdir");
     let home_str = home.to_string_lossy().to_string();
     // The store path is read from this variable, and the server we spawn inherits it.
-    std::env::set_var("SEO_SPIDER_HOME", &home_str);
+    let _home = HomeOverride::to(&home_str);
 
     let page = |address: &str, title: &str| sfcore::model::Page {
         address: address.to_string(),

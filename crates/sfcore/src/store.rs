@@ -11,20 +11,33 @@ use std::path::{Path, PathBuf};
 
 pub const DB_FILENAME: &str = "seospider.db";
 
-pub fn default_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("SEO_SPIDER_HOME") {
-        // A shell expands `~/x` before the program sees it only when unquoted; an explicit
-        // assignment such as `SEO_SPIDER_HOME=~/.seospider` reaches us verbatim with the tilde.
-        // Expanding it here means that form works instead of silently creating a directory
-        // literally named "~" and then reporting no crawls.
-        let expanded = match (dir.strip_prefix("~/"), std::env::var("HOME")) {
-            (Some(rest), Ok(home)) => format!("{home}/{rest}"),
-            _ => dir,
-        };
-        return PathBuf::from(expanded);
+/// Where the crawl store lives, from explicit inputs.
+///
+/// Pure on purpose: the rule is a string decision, so it is tested by passing values rather
+/// than by rewriting the process environment, which two tests cannot do at once.
+///
+/// * `home_override` is `SEO_SPIDER_HOME`. An empty value counts as unset — otherwise
+///   `SEO_SPIDER_HOME=` would quietly put `seospider.db` in the current directory.
+/// * A leading `~/` is expanded against `home`. A shell only expands it when the assignment
+///   is unquoted, so `SEO_SPIDER_HOME=~/.seospider` reaches the program verbatim.
+/// * Without the override the default is `<home>/.seospider`, falling back to `.` when even
+///   `HOME` is unset.
+pub fn resolve_dir(home_override: Option<&str>, home: Option<&str>) -> PathBuf {
+    if let Some(dir) = home_override.map(str::trim).filter(|d| !d.is_empty()) {
+        if let Some(rest) = dir.strip_prefix("~/") {
+            if let Some(home) = home.map(str::trim).filter(|h| !h.is_empty()) {
+                return PathBuf::from(format!("{home}/{rest}"));
+            }
+        }
+        return PathBuf::from(dir);
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join(".seospider")
+    PathBuf::from(home.map(str::trim).filter(|h| !h.is_empty()).unwrap_or(".")).join(".seospider")
+}
+
+pub fn default_dir() -> PathBuf {
+    let home_override = std::env::var("SEO_SPIDER_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    resolve_dir(home_override.as_deref(), home.as_deref())
 }
 
 pub fn default_db_path() -> PathBuf {
