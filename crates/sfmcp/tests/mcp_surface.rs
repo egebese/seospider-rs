@@ -499,6 +499,39 @@ async fn the_allowed_directory_accepts_a_new_file_inside_it_and_refuses_one_outs
     );
     assert!(!escape.exists(), "the escape wrote a file anyway");
 
+    // A symlink inside the permitted directory pointing out of it, with a leaf that does not
+    // exist yet. This is the case the existing-prefix canonicaliser has to get right: the leaf
+    // cannot be resolved, so the *ancestor* must be, and that ancestor resolves through the
+    // symlink to a directory outside.
+    #[cfg(unix)]
+    {
+        let link = inside.join("link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&outside, &link).expect("symlink");
+        let through_link = link.join("through.csv");
+
+        let blocked = call(
+            "sf_export_seo_element_urls".into(),
+            serde_json::json!({
+                "seo_element": "internal",
+                "filter": "All",
+                "output_path": through_link.to_string_lossy().to_string()
+            }),
+        )
+        .await;
+        let body = blocked["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            body.contains("outside the allowed directory"),
+            "a symlink escape was not refused: {body}"
+        );
+        assert!(
+            !outside.join("through.csv").exists(),
+            "the symlink escape wrote a file outside the permitted directory"
+        );
+    }
+
     child.kill().await.ok();
     let _ = child.wait().await;
     drop(store);

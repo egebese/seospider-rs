@@ -237,6 +237,13 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     so the whole upload can be driven against a local server; the test asserts the exchange
     happens and that the Sheets call carries the refreshed token.
 
+33. **The confinement guard had no symlink test.** The existing-prefix canonicaliser is the
+    security-critical part of `--allowed-directory`, and the only escape case covered was a
+    plain `../outside`. A symlink inside the permitted directory pointing out of it, with a leaf
+    that does not exist yet, is the case where resolving the *ancestor* matters. Measured on
+    macOS: refused, and nothing is written outside. The test now covers it, and a naive guard
+    that compares paths as written fails with "a symlink escape was not refused".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
