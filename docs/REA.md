@@ -130,9 +130,16 @@ contract `app record` would have pinned for commands.
 | Area | Approximation | Why |
 |---|---|---|
 | Title/description pixel width | per-glyph width table (9.5px / 6.8px base) | the original uses Java font metrics for a specific font |
-| Link score | documented depth-flow split of 10 per start URL | the original's weighting is internal |
 | Crawl storage | SQLite + gzipped JSON | the original uses an embedded Derby database |
 | axe-core | static subset only | executing axe-core needs a browser automation loop |
+
+Link score is no longer approximated either: `issues.rs` ports the Spider's own state
+machine — `1/n` for every URL, then 20 passes of
+`score(v) = 0.15/n + 0.85 × Σ(score(u) / uniqueOutlinks(u))` over inbound links, damping
+0.85 and the 0.15/n redistribution taken from the enum's constants
+(`0.8500000238418579f`, `0.1499999761581421d`). Verified against an independently computed
+three-page topology (A→B, A→C, B→A, C→A, C→B gives 0.43 / 0.33 / 0.23) both as a unit test
+and through a real crawl export.
 
 Carbon rating is no longer approximated either: `content.rs` uses the enum's own bands
 (`A+` ≤ 95 g, `A` ≤ 186, `B` ≤ 341, `C` ≤ 493, `D` ≤ 656, `E` ≤ 846, else `F`) and the

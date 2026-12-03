@@ -366,3 +366,62 @@ fn near_duplicates_skip_pages_with_no_fingerprint() {
         assert!(fires(p, "CONTENT_NEAR_DUPLICATES"), "{}", p.address);
     }
 }
+
+// ------------------------------------------------------------------ link score
+
+#[test]
+fn link_score_matches_the_originals_damped_iteration() {
+    // The Spider assigns 1/n to every URL, then runs 20 passes of
+    //     score(v) = 0.15/n + 0.85 * sum(score(u) / uniqueOutlinks(u))
+    // over v's inbound links (LinkScoreInitialAssignmentState / LinkScoreIterationState).
+    //
+    // Topology: A -> B, A -> C, B -> A, C -> A, C -> B, so unique outlink counts are
+    // 2, 1, 2. The expected values were computed independently with the formula alone.
+    let p = |address: &str| Page {
+        address: address.to_string(),
+        ..page(address)
+    };
+    let a = "https://example.com/a";
+    let b = "https://example.com/b";
+    let c = "https://example.com/c";
+    // analyze() indexes only hyperlink rows, so the fixture has to say so.
+    let link = |from: &str, to: &str| LinkRow {
+        from: from.to_string(),
+        to: to.to_string(),
+        link_type: "Hyperlink".into(),
+        is_internal: true,
+        follow: true,
+        ..LinkRow::default()
+    };
+    let mut crawl = crawl_of(vec![p(a), p(b), p(c)]);
+    crawl.links = vec![link(a, b), link(a, c), link(b, a), link(c, a), link(c, b)];
+
+    // analyze() rebuilds the inlink/outlink index from crawl.links, which is what the crawl
+    // pipeline does too.
+    let cfg = SpiderConfig::default();
+    issues::analyze(&mut crawl, &cfg);
+
+    let score = |u: &str| crawl.by_url(u).map(|p| p.link_score).unwrap_or(-1.0);
+    // The previous depth-flow model started start URLs at 10, so any score above 1 would
+    // mean the old model is still in place.
+    let total: f64 = crawl.pages.iter().map(|p| p.link_score).sum();
+    assert!(
+        total < 1.5,
+        "link scores must stay normalised around 1, total was {total}"
+    );
+    assert!(
+        (score(a) - 0.43).abs() < 1e-9,
+        "A should be 0.43, was {}",
+        score(a)
+    );
+    assert!(
+        (score(b) - 0.33).abs() < 1e-9,
+        "B should be 0.33, was {}",
+        score(b)
+    );
+    assert!(
+        (score(c) - 0.23).abs() < 1e-9,
+        "C should be 0.23, was {}",
+        score(c)
+    );
+}

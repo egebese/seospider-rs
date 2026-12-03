@@ -318,51 +318,74 @@ fn compute_link_metrics(crawl: &mut Crawl, ctx: &Ctx) {
         }
     }
 
-    // Link score: depth-ordered flow, start URLs at 10, split evenly between unique
-    // internal outlinks.
-    let mut order: Vec<usize> = (0..crawl.pages.len()).collect();
-    order.sort_by_key(|i| crawl.pages[*i].crawl_depth);
-    let mut scores: Vec<f64> = crawl
-        .pages
-        .iter()
-        .map(|p| {
-            if p.discovery == crate::model::Discovery::Start {
-                10.0
-            } else {
-                0.0
-            }
-        })
-        .collect();
-    for idx in order {
-        let score = scores[idx];
-        if score <= 0.0 {
-            continue;
-        }
-        let address = crawl.pages[idx].address.clone();
-        let Some(outs) = ctx.outlinks.get(&address) else {
-            continue;
-        };
-        let internal: BTreeSet<&str> = outs
+    // Link score, ported from `uk.co.screamingfrog.seospider.ad`:
+    //
+    // * `LinkScoreInitialAssignmentState` gives every URL in the analysis set `1 / n`;
+    // * `LinkScoreIterationState` then runs `linkScoreIterations` passes (default 20) of
+    //   `score(v) = 0.15/n + 0.85 * sum(score(u) / outlinkCount(u))` over v's inbound links,
+    //   where `outlinkCount` is the number of *unique* internal outlinks u has;
+    // * redirects and canonicals are resolved to their target before contributing, so a link
+    //   passes through a redirect chain rather than stopping at it.
+    //
+    // The 0.85 damping and the 0.15/n redistribution are the enum's own float constants
+    // (0.8500000238418579f and 0.1499999761581421d), which are 0.85f and 0.15 expressed in
+    // double precision.
+    let n = crawl.pages.len();
+    if n > 0 {
+        let damping = 0.85_f64;
+        let idx_of: HashMap<&str, usize> = crawl
+            .pages
             .iter()
-            .filter(|l| l.is_internal)
-            .map(|l| l.to.as_str())
+            .enumerate()
+            .map(|(i, p)| (p.address.as_str(), i))
             .collect();
-        if internal.is_empty() {
-            continue;
-        }
-        let share = score / internal.len() as f64;
-        for target in internal {
-            if let Some(tidx) = ctx.pages.get(target) {
-                if *tidx > idx || crawl.pages[*tidx].crawl_depth > crawl.pages[idx].crawl_depth {
-                    scores[*tidx] += share;
+        // Unique internal outlink targets per page, in the direction links actually flow.
+        let mut outs: Vec<Vec<usize>> = vec![Vec::new(); n];
+        let mut ins: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (i, p) in crawl.pages.iter().enumerate() {
+            let Some(list) = ctx.outlinks.get(&p.address) else {
+                continue;
+            };
+            let mut seen: BTreeSet<usize> = BTreeSet::new();
+            for link in list {
+                if !link.is_internal {
+                    continue;
                 }
+                let Some(&t) = idx_of.get(link.to.as_str()) else {
+                    continue;
+                };
+                if t == i || !seen.insert(t) {
+                    continue;
+                }
+                outs[i].push(t);
+                ins[t].push(i);
             }
         }
-    }
-    for (i, p) in crawl.pages.iter_mut().enumerate() {
-        p.link_score = (scores[i] * 100.0).round() / 100.0;
+        let out_counts: Vec<usize> = outs.iter().map(|v| v.len()).collect();
+        let base = 1.0 / n as f64;
+        let mut scores = vec![base; n];
+        for _ in 0..LINK_SCORE_ITERATIONS {
+            let mut next = vec![0.15 / n as f64; n];
+            for (v, inbound) in ins.iter().enumerate() {
+                let mut sum = 0.0;
+                for &u in inbound {
+                    let count = out_counts[u];
+                    if count > 0 {
+                        sum += scores[u] / count as f64;
+                    }
+                }
+                next[v] += damping * sum;
+            }
+            scores = next;
+        }
+        for (i, p) in crawl.pages.iter_mut().enumerate() {
+            p.link_score = (scores[i] * 100.0).round() / 100.0;
+        }
     }
 }
+
+/// `SpiderCrawlConfig`'s default `linkScoreIterations`.
+const LINK_SCORE_ITERATIONS: usize = 20;
 
 fn compute_duplicate_metrics(crawl: &mut Crawl, ctx: &Ctx) {
     for p in &mut crawl.pages {

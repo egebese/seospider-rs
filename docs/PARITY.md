@@ -69,7 +69,6 @@ Eight gates, deliberately separated:
 | 17 axe rules not firing-verified | 73 of 95 were observed firing in real Chrome over a generated fixture matrix. The other 22 need conditions a generic page cannot create, and no CI step runs Chrome, so they stay mapping-only. |
 | Connector clients partially live-verified | The PSI client was exercised against the real endpoint: the quota-error path is pinned by a captured 429 body, and `parse_row` is pinned by a real success payload shape. GSC and GA4 still need OAuth. |
 
-| Link score | Documented depth-flow split of 10 per start URL; the original weighting is not public. |
 | Storage | SQLite + `crawl.json.gz`, not Derby. |
 
 ## Bugs the behavioural tests found
