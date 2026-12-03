@@ -525,7 +525,7 @@ const BEHAVIOUR_SUITES: &[&str] = &[
     include_str!("issue_behaviour_http5.rs"),
     include_str!("issue_behaviour_http6.rs"),
     include_str!("issue_behaviour_http7.rs"),
-    include_str!("axe_firing.rs"),
+    include_str!("axe_pinned.inc"),
 ];
 
 #[test]

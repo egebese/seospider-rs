@@ -6,7 +6,9 @@ reports which rules fired, which is the only honest way to prove an accessibilit
 """
 import json, os, sys
 
-rules = json.load(open('spec/axe_rules.json'))
+# Read the spec relative to this file so the generator works from any working directory.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+rules = json.load(open(os.path.join(ROOT, 'spec', 'axe_rules.json')))
 
 
 NO_TITLE = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'

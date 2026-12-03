@@ -20,5 +20,15 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+
+      # The axe rules are only proven when they fire. This installs Chrome, generates the
+      # fixture matrix and crawls it through the real accessibility pipeline, so a behaviour
+      # regression in run_axe fails the build instead of leaving a pinned list green.
+      - name: Install Chrome for the accessibility gate
+        uses: browser-actions/setup-chrome@v1
+      - name: Axe behaviour gate
+        env:
+          SF_REQUIRE_AXE: "1"
+        run: cargo test --release -p sfcore --test axe_live -- --nocapture
       - name: Proven coverage report
         run: cargo test -p sfcore --test spec_coverage -- --nocapture

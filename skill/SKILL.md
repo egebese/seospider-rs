@@ -178,7 +178,7 @@ CLI shortcuts for the common ones: `--threads`, `--limit`, `--depth`, `--include
 ## Verification commands (run these, don't trust claims)
 
 ```sh
-cargo test --workspace   # 105 tests: unit + behavioural fixtures + spec gates
+cargo test --workspace   # unit + behaviour + gates: unit + behavioural fixtures + spec gates
 cargo clippy --workspace --all-targets
 sf spec summary          # 35 tabs, 1205 filters, 351 issues, 62 reports, 108 columns, 95 axe rules
 sf spec mcp              # 44 original tools + 6 extras

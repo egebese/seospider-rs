@@ -34,7 +34,7 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 | axe mapping asserted | 95 rules | two-way filter ↔ rule manifest; the rules need a browser to execute |
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
 | Predicate implemented, unasserted | 16 | 11 axe rules that axe reports as "incomplete", never a violation, plus 6 that need a condition a fixture cannot create |
-| axe rules | 95 mapped, 78 firing-verified | 78 observed producing a violation in real Chrome over a generated matrix (`tools/axe_matrix.py`); 11 are incomplete-only by axe design; 6 need conditions a headless fixture cannot create |
+| axe rules | 95 mapped, 78 firing-gated | 78 are re-verified on every run: `axe_live.rs` generates the matrix, crawls it through real Chrome and fails if any pinned rule stops firing. 11 are incomplete-only by axe design; 6 need conditions a fixture cannot create |
 | GUI | absent | CLI + MCP only |
 
 ## What is proven
