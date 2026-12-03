@@ -196,6 +196,15 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     slices. Resources do carry indexability in the Spider - a 2xx stylesheet is Indexable - so
     the chart now counts the same population as the card.
 
+25. **The URL explorer opened on a tab filter and showed nothing.** The first `<option>` of a
+    `<select>` is its default, and the list began with the spec's first tab (`javascript`), whose
+    filter no page of an ordinary crawl carries, so a fresh report read "0 URLs" with an empty
+    table. The select now starts with "All URLs".
+26. **The layout graph threw before it drew.** It called `step()`, which does not exist, and
+    published `{tx, ty}` from outside the function that declares them, so the script raised two
+    `ReferenceError`s. The projection is now published inside `draw()`, the dead call is gone,
+    and the caption no longer promises drag-to-pan and scroll-to-zoom that nothing implements.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

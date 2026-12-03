@@ -206,16 +206,18 @@ pub fn render_html(crawl: &Crawl, cfg: &SpiderConfig, brief: &str) -> String {
     );
     let brief_html = markdown_to_html(brief);
     let generated = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
-    let filter_tabs: String = spec::tabs()
-        .iter()
-        .map(|t| {
+    // The first option is the default selection. Without an "All" entry the explorer opened on
+    // whichever tab the spec lists first (`javascript`), whose filter no page carried, so a
+    // fresh report showed "0 URLs" on a seven-URL crawl.
+    let filter_tabs: String = std::iter::once(r#"<option value="">All URLs</option>"#.to_string())
+        .chain(spec::tabs().iter().map(|t| {
             format!(
                 r#"<option value="{name}">{title} ({n})</option>"#,
                 name = t.name,
                 title = t.title,
                 n = t.filters.len()
             )
-        })
+        }))
         .collect();
 
     format!(
@@ -345,7 +347,7 @@ footer{{padding:18px 22px;color:var(--muted);border-top:1px solid var(--line);fo
 <section id="links">
   <div class="card"><h2>Link graph <span class="muted">(internal hyperlinks, sample)</span></h2>
   <canvas id="graph" style="height:520px"></canvas>
-  <p class="muted">Drag to pan, scroll to zoom. Node size = inlinks, colour = indexability.</p></div>
+  <p class="muted">Hover a node to see its URL. Node size = inlinks, colour = indexability.</p></div>
 </section>
 <section id="technical">
   <div class="card"><h2>Technical checks</h2><div id="techTable"></div></div>
@@ -658,11 +660,13 @@ function drawGraph() {{
       ctx.fill();
       if (size > 7) {{ ctx.strokeStyle = '#0c0f14'; ctx.lineWidth = 1.5; ctx.stroke(); }}
     }}
+    // Publish the projection the hit-test needs. `tx`/`ty` are block-scoped to this function,
+    // so the old `c._transform = {{tx, ty}}` outside it threw before the graph was drawn.
+    c._transform = {{ tx, ty }};
   }};
   simulate();
   draw();
-  c._pts = pts; c._transform = {{tx, ty}};
-  step();
+  c._pts = pts;
   c.onmousemove = e => {{
     const r = c.getBoundingClientRect(); let best = null, bd = 1e9;
     const t = c._transform || {{ tx: x => x, ty: y => y }};
