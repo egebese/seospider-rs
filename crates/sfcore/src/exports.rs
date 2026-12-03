@@ -179,15 +179,30 @@ pub fn rows_for_filter<'a>(crawl: &'a Crawl, tab: &str, filter_key: Option<&str>
     if !tagged.is_empty() || filter_key.is_none() {
         return tagged;
     }
-    // No page carries the tag: fall back to the tab's population.
-    let is_stat = filter_key
-        .and_then(crate::spec::filter)
-        .map(|f| f.stat.eq_ignore_ascii_case("STAT"))
-        .unwrap_or(false);
-    if !is_stat {
-        return tagged;
-    }
+    // Only the `*_ALL` filters are the tab's whole population. Every other STAT filter names a
+    // subset - `INTERNAL_PDF`, `INTERNAL_IMAGES`, `AMP_NON_200_BY_STATUS` - and returning the
+    // whole tab for those is simply wrong: a PDF export listed every page on the site. A subset
+    // filter with no matching page is an empty export, which is the truth.
+    let key = match filter_key {
+        Some(k) if is_tab_population_filter(k) => k,
+        _ => return tagged,
+    };
+    let _ = key;
     crawl.pages.iter().filter(|p| tab_accepts(tab, p)).collect()
+}
+
+/// Whether a filter selects the tab's whole population rather than a subset of it.
+///
+/// The Spider names those `TAB_ALL` (`INTERNAL_ALL`, `META_KEYWORDS_ALL`, `EXTERNAL_ALL`); the
+/// `stat` column alone is not enough, because 774 of the 810 STAT filters name a subset.
+pub fn is_tab_population_filter(filter_key: &str) -> bool {
+    if !filter_key.ends_with("_ALL") {
+        return false;
+    }
+    // `TITLE_ALL`, `H1_ALL` and friends are also whole-tab, and end in `_ALL` too.
+    crate::spec::filter(filter_key)
+        .map(|f| f.stat.eq_ignore_ascii_case("STAT") || f.kind.eq_ignore_ascii_case("NORMAL"))
+        .unwrap_or(false)
 }
 
 /// Whether a page belongs in a tab at all, independent of any filter.

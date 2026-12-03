@@ -328,3 +328,83 @@ fn the_keyword_and_description_tabs_export_different_cells() {
         "the two tabs must not read the same field"
     );
 }
+
+#[test]
+fn subset_stat_filters_yield_distinct_subsets() {
+    // The population fallback must apply only to whole-tab filters. It once applied to every
+    // STAT filter, so `internal:PDF` returned all six pages of a site that had no PDF at all,
+    // and any subset filter looked like the whole tab.
+    use sfcore::model::{ContentKind, Crawl, Indexability, Page};
+    let page = |address: &str, kind: ContentKind| Page {
+        address: address.to_string(),
+        content_type: Some("application/octet-stream".into()),
+        status_code: 200,
+        status: "OK".into(),
+        kind,
+        is_internal: true,
+        indexability: Indexability::Indexable,
+        ..Page::default()
+    };
+    let crawl = Crawl {
+        pages: vec![
+            page("https://example.com/a.html", ContentKind::Html),
+            page("https://example.com/b.html", ContentKind::Html),
+            page("https://example.com/c.png", ContentKind::Image),
+            page("https://example.com/d.css", ContentKind::Css),
+            page("https://example.com/e.js", ContentKind::JavaScript),
+        ],
+        ..Crawl::default()
+    };
+    // Give each page the content-kind tag the crawler stamps, as `analyze` would.
+    let mut crawl = crawl;
+    for p in &mut crawl.pages {
+        p.issues
+            .push(sfcore::spec::content_filter_for(p.kind).to_string());
+    }
+
+    let rows = |key: &str| {
+        sfcore::exports::rows_for_filter(&crawl, "internal", Some(key))
+            .iter()
+            .map(|p| p.address.clone())
+            .collect::<Vec<_>>()
+    };
+
+    let html = rows("INTERNAL_HTML");
+    let images = rows("INTERNAL_IMAGES");
+    let css = rows("INTERNAL_CSS");
+    let js = rows("INTERNAL_JAVASCRIPT");
+    let all = rows("INTERNAL_ALL");
+
+    assert_eq!(html.len(), 2, "two HTML pages: {html:?}");
+    assert_eq!(images.len(), 1, "one image: {images:?}");
+    assert_eq!(css.len(), 1, "one stylesheet: {css:?}");
+    assert_eq!(js.len(), 1, "one script: {js:?}");
+    assert_eq!(all.len(), 5, "the whole tab: {all:?}");
+
+    // Every subset must be itself, not the tab.
+    for (name, subset) in [
+        ("html", &html),
+        ("images", &images),
+        ("css", &css),
+        ("js", &js),
+    ] {
+        assert_ne!(subset, &all, "{name} returned the whole tab");
+        assert!(subset.len() < all.len(), "{name} is not a proper subset");
+    }
+    // And the subsets must not be each other.
+    assert_ne!(images, css, "different kinds must not collapse together");
+    assert_ne!(images, js);
+    assert_ne!(css, js);
+
+    // A subset filter with no matching page is empty, never the tab. This is the PDF case: the
+    // fixture has no PDF, so the answer is "none", not "everything".
+    assert!(
+        rows("INTERNAL_PDF").is_empty(),
+        "a subset with no members must be empty"
+    );
+    assert!(
+        !sfcore::exports::is_tab_population_filter("INTERNAL_PDF"),
+        "PDF is a subset filter, not the tab population"
+    );
+    assert!(sfcore::exports::is_tab_population_filter("INTERNAL_ALL"));
+}

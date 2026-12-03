@@ -848,3 +848,44 @@ async fn near_duplicate_family_fires() {
         "the closest match must be recorded"
     );
 }
+
+// ------------------------------------------------------------------ PDF links
+
+#[tokio::test]
+async fn a_linked_pdf_is_crawled_and_lands_in_the_pdf_filter() {
+    // `extract.rs` tags an `.pdf` href as a `PDF` link, but `should_crawl_link` had no arm for
+    // that type, so the link fell into the catch-all and was never requested. The Internal
+    // tab's PDF filter could therefore never list anything.
+    let (crawl, base) = crawl_site(
+        vec![
+            (
+                "/",
+                "text/html",
+                r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>A page that links to a PDF document in the same folder</title>
+<meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
+<link rel="canonical" href="BASE/"></head><body><h1>Index</h1>
+<a href="BASE/doc.pdf">the document</a></body></html>"#
+                    .to_string(),
+            ),
+            ("/doc.pdf", "application/pdf", "%PDF-1.4\n".to_string()),
+        ],
+        |_cfg| {},
+    )
+    .await;
+
+    let pdf = format!("{base}/doc.pdf");
+    let page = crawl
+        .by_url(&pdf)
+        .unwrap_or_else(|| panic!("the PDF was not crawled; pages: {:?}", crawl.pages.len()));
+    assert_eq!(page.kind, sfcore::model::ContentKind::Pdf, "wrong kind");
+    assert!(
+        page.issues.iter().any(|i| i == "INTERNAL_PDF"),
+        "the PDF filter tag is missing: {:?}",
+        page.issues
+    );
+    // It belongs to the Internal tab, so the tab's own filter must find it.
+    let rows = sfcore::exports::rows_for_filter(&crawl, "internal", Some("INTERNAL_PDF"));
+    assert_eq!(rows.len(), 1, "the PDF filter must list exactly the PDF");
+    assert_eq!(rows[0].address, pdf);
+}

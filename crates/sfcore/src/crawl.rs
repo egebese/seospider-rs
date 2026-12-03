@@ -984,6 +984,18 @@ fn should_crawl_link(
         "SWF" => cfg
             .crawl_swf
             .then_some(TaskKind::Resource(ContentKind::Plugin)),
+        // A PDF linked from a page is a document the Spider follows like any other URL: the
+        // Internal tab has a PDF filter (`INTERNAL_PDF`), so it has to appear there. There is
+        // no separate PDF crawl flag - `extract.rs` tags the link `PDF`, and without an arm
+        // here it fell into the catch-all and was never requested, which left that filter
+        // permanently empty.
+        "PDF" => {
+            if link.is_internal {
+                cfg.crawl_internal_links.then_some(TaskKind::Document)
+            } else {
+                cfg.crawl_external_links.then_some(TaskKind::Document)
+            }
+        }
         "HTML Canonical" => cfg.crawl_canonicals.then_some(TaskKind::Document),
         "HTML Hreflang" => cfg.crawl_hreflang.then_some(TaskKind::Document),
         "HTML Rel Next" => cfg.crawl_rel_next_prev.then_some(TaskKind::Document),

@@ -135,6 +135,15 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     was written even when it contained only a header. It now deletes header-only exports and
     keeps populated ones, and the test asserts both halves.
 
+15. **The STAT fallback returned the whole tab for every subset filter.** Restricting exports
+    to the tab population fixed `meta_keywords:All`, but it applied to all 810 STAT filters, so
+    `internal:PDF` on a site with no PDF listed every page. Only a `*_ALL` filter selects the
+    tab; a subset with no members is an empty export.
+16. **PDFs were never crawled.** `extract.rs` tags an `.pdf` href as a `PDF` link and
+    `INTERNAL_PDF` is an Internal-tab filter, but `should_crawl_link` had no `PDF` arm, so the
+    link fell into the catch-all and was never requested - the filter could never list
+    anything.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

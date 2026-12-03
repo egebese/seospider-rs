@@ -572,14 +572,21 @@ fn proven_filter_count_is_measured_from_assertions() {
         .map(|i| i.filter_key.as_str())
         .collect();
 
-    // Every counted key must exist in the extracted registry.
+    // Every counted key must exist in the extracted registry - or be a filter in the spec.
+    // The registry only holds issue filters; the content-kind and status filters
+    // (`INTERNAL_PDF`, `INTERNAL_IMAGES`, `AMP_NON_200_BY_STATUS`) are STAT filters with no
+    // severity, and they are just as worth proving.
+    let spec_filters: std::collections::BTreeSet<&str> = sfcore::spec::FILTERS
+        .iter()
+        .map(|f| f.filter_key.as_str())
+        .collect();
     let unknown: Vec<&String> = proven
         .iter()
-        .filter(|k| !registry.contains(k.as_str()))
+        .filter(|k| !registry.contains(k.as_str()) && !spec_filters.contains(k.as_str()))
         .collect();
     assert!(
         unknown.is_empty(),
-        "proven keys not in the registry: {unknown:?}"
+        "proven keys are in neither the registry nor the filter spec: {unknown:?}"
     );
 
     // No suite may fall back to the un-keyed harvest helper.
