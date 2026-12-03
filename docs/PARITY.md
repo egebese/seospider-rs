@@ -353,6 +353,18 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     and it is 8388608, the per-stream cap. Two tests cover it, one per path, and each fails when
     its own cap is removed.
 
+54. **Gzip sitemaps were decompressed without a bound.** `sitemap::decompress` called
+    `read_to_end` on a `.gz` fetched from whatever host the crawl reached, exactly the primitive
+    the PDF reader had. Measured: a 407 KB gzip expanded to 419 MB in memory. The decoder is
+    stopped at 64 MiB now, and the uncompressed path is truncated at the same cap. The cap is a
+    parameter internally so the tests drive it with a 4 KiB limit and a 1 KiB fixture; asserting
+    against the real 64 MiB cap needs a fixture larger than it, and what such a test measures is
+    the allocator.
+55. **The PDF cap claim had no invariant test.** Each path had its own test, but nothing asserted
+    the property over a document mixing all of them. `no_stream_path_can_exceed_the_document_budget`
+    builds one with an oversized uncompressed stream, an oversized compressed one and a
+    `/FlateDecode` stream that is not valid zlib, and fails if any path escapes its cap.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

@@ -406,3 +406,69 @@ fn an_undecodable_flate_stream_falls_back_within_the_caps() {
         "the failed-inflate fallback bypassed the caps: decoded {decoded}"
     );
 }
+
+/// A regression guard for the claim itself: no path may push more than the document budget.
+///
+/// The individual tests above each cover one path. This one asserts the *invariant* over a
+/// document that mixes every path - an oversized uncompressed stream, an oversized compressed
+/// one, and a `/FlateDecode` stream that is not valid zlib - so a future path that forgets to
+/// cap itself is caught even if no test names it.
+#[test]
+fn no_stream_path_can_exceed_the_document_budget() {
+    let big = vec![b'C'; sfcore::pdf::MAX_DOCUMENT_BYTES * 2];
+    let compressed = deflate(&big);
+    let garbage: Vec<u8> = (0..sfcore::pdf::MAX_STREAM_BYTES * 2)
+        .map(|i| (i * 37 % 251) as u8)
+        .collect();
+
+    let mut objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>".to_vec(),
+    ];
+    // 1. uncompressed and far too large
+    let mut raw_stream = format!("<< /Length {} >>\nstream\n", big.len()).into_bytes();
+    raw_stream.extend_from_slice(&big);
+    raw_stream.extend_from_slice(b"\nendstream");
+    objs.push(raw_stream);
+    // 2. compressed, inflates past the caps
+    let mut flate_stream = format!(
+        "<< /Length {} /Filter /FlateDecode >>\nstream\n",
+        compressed.len()
+    )
+    .into_bytes();
+    flate_stream.extend_from_slice(&compressed);
+    flate_stream.extend_from_slice(b"\nendstream");
+    objs.push(flate_stream);
+    // 3. claims FlateDecode but is not valid zlib, so the raw fallback is used
+    let mut bad_stream = format!(
+        "<< /Length {} /Filter /FlateDecode >>\nstream\n",
+        garbage.len()
+    )
+    .into_bytes();
+    bad_stream.extend_from_slice(&garbage);
+    bad_stream.extend_from_slice(b"\nendstream");
+    objs.push(bad_stream);
+
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let decoded = sfcore::pdf::decoded_bytes(&body);
+    assert!(
+        decoded <= sfcore::pdf::MAX_DOCUMENT_BYTES,
+        "a stream path exceeded the document budget: decoded {decoded}, budget {}",
+        sfcore::pdf::MAX_DOCUMENT_BYTES
+    );
+    // Three streams at the per-stream cap is the most this fixture can produce, and that is
+    // below the document budget; the point is that no path escaped its cap to exceed it.
+    assert_eq!(
+        decoded,
+        sfcore::pdf::MAX_STREAM_BYTES * 3,
+        "each of the three streams should stop at the per-stream cap"
+    );
+}

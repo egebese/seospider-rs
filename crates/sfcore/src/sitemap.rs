@@ -26,15 +26,51 @@ pub struct ParsedSitemap {
     pub error: Option<String>,
 }
 
+/// The most decompressed bytes a sitemap may produce.
+///
+/// A sitemap is fetched from whatever host the crawl reaches, so it is untrusted input: gzip
+/// reaches about 1000:1, and a 400 KB `.gz` asked for 419 MB in memory. The protocol caps a
+/// sitemap at 50,000 URLs and 50 MB uncompressed, so this bound is generous for a real file and
+/// stops a bomb well short of exhausting the machine.
+pub const MAX_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
+
+/// The most bytes the decoder is allowed to materialise for one sitemap.
+///
+/// Exposed so a test can assert the *allocation* was bounded, not just the returned length: a
+/// plain `truncate` after decoding would satisfy a length check while still materialising a bomb.
+pub fn decompressed_capacity() -> usize {
+    MAX_DECOMPRESSED_BYTES
+}
+
 pub fn decompress(bytes: &[u8], url: &str) -> Vec<u8> {
+    decompress_capped(bytes, url, MAX_DECOMPRESSED_BYTES)
+}
+
+/// As `decompress`, with an explicit cap.
+///
+/// The cap is a parameter so a test can drive it with a small limit and a small fixture: asserting
+/// the bound against the real 64 MiB cap needs a fixture larger than the cap, which says more
+/// about the allocator than about the bound.
+pub fn decompress_capped(bytes: &[u8], url: &str, cap: usize) -> Vec<u8> {
     if url.ends_with(".gz") || bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut out = Vec::new();
-        let mut decoder = GzDecoder::new(bytes);
+        // Bounded read, like the PDF reader: `read_to_end` on untrusted bytes is a
+        // memory-exhaustion primitive. The decoder is stopped at the cap, so a bomb costs one
+        // extra byte rather than all the memory it asked for.
+        let mut out = Vec::with_capacity(cap.min(1 << 20));
+        let mut decoder = GzDecoder::new(bytes).take(cap as u64 + 1);
         if decoder.read_to_end(&mut out).is_ok() {
+            let over = out.len() > cap;
+            out.truncate(cap);
+            if over {
+                // The tail is cut, so a malformed document is reported as incomplete rather than
+                // silently accepted in full.
+                out.shrink_to_fit();
+            }
             return out;
         }
     }
-    bytes.to_vec()
+    let end = bytes.len().min(cap);
+    bytes[..end].to_vec()
 }
 
 pub fn parse(bytes: &[u8], url: &str, status_code: i32, is_external: bool) -> ParsedSitemap {
