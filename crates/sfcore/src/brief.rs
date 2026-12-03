@@ -102,10 +102,29 @@ pub fn build(crawl: &Crawl, cfg: &SpiderConfig) -> Brief {
         *status_buckets.entry(key).or_insert(0) += 1;
     }
     let dup_groups = dashboard::duplicate_groups(crawl);
+    // An orphan is a URL the crawl reached without a link to it - from a sitemap, or from a
+    // canonical, hreflang or pagination annotation - so nothing on the site points at it.
+    //
+    // Counting "zero inlinks" alone made every start URL an orphan, since nothing links to the
+    // URL the crawl begins from. It also ignored how the page was found, so a start URL passed
+    // on the command line was reported as unlinked.
     let orphans: Vec<&crate::model::Page> = crawl
         .pages
         .iter()
-        .filter(|p| p.is_internal && p.kind == ContentKind::Html && p.unique_inlinks == 0)
+        .filter(|p| {
+            p.is_internal
+                && p.kind == ContentKind::Html
+                && p.unique_inlinks == 0
+                && matches!(
+                    p.discovery,
+                    crate::model::Discovery::Sitemap
+                        | crate::model::Discovery::Canonical
+                        | crate::model::Discovery::Hreflang
+                        | crate::model::Discovery::Pagination
+                        | crate::model::Discovery::Amp
+                        | crate::model::Discovery::Robots
+                )
+        })
         .collect();
     let missing_title = groups
         .iter()

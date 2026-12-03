@@ -183,6 +183,13 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     any emitted key that matches a distribution key case-insensitively but not exactly, while
     still allowing keys of our own that the distribution has no equivalent for.
 
+23. **Every start URL was reported as an orphan.** The brief counted "internal HTML with zero
+    inlinks" as an orphan, and nothing links to the URL a crawl begins from, so every brief
+    opened by telling the operator to link its own start page. An orphan is a URL the crawl
+    reached *without* a link - from a sitemap, or a canonical, hreflang or pagination
+    annotation - so the check now requires one of those discovery sources and excludes `Start`.
+    On a fixture of seven URLs the brief went from "1 orphan: index.html" to no orphan at all.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

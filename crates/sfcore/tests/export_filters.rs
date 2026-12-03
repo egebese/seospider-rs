@@ -434,3 +434,49 @@ fn subset_stat_filters_yield_distinct_subsets() {
     assert!(sfcore::exports::is_tab_population_filter("INTERNAL_ALL"));
     assert!(sfcore::exports::is_tab_population_filter("MOBILE_ALL"));
 }
+
+#[test]
+fn a_start_url_is_not_an_orphan() {
+    // The brief counted "internal HTML with zero inlinks" as an orphan, so the URL the crawl
+    // begins from - which nothing can link to - was always reported as unlinked.
+    use sfcore::model::{ContentKind, Crawl, Discovery, Indexability, Page};
+    let page = |address: &str, discovery: Discovery, inlinks: u32| Page {
+        address: address.to_string(),
+        content_type: Some("text/html".into()),
+        status_code: 200,
+        status: "OK".into(),
+        kind: ContentKind::Html,
+        discovery,
+        is_internal: true,
+        indexability: Indexability::Indexable,
+        unique_inlinks: inlinks,
+        ..Page::default()
+    };
+    let mut crawl = Crawl {
+        pages: vec![
+            page("https://example.com/", Discovery::Start, 0),
+            page("https://example.com/linked", Discovery::Link, 1),
+            // Found in a sitemap and linked from nowhere: this is a real orphan.
+            page("https://example.com/only-in-sitemap", Discovery::Sitemap, 0),
+        ],
+        ..Crawl::default()
+    };
+    crawl.meta.start_urls = vec!["https://example.com/".into()];
+
+    let brief = sfcore::brief::build(&crawl, &sfcore::config::SpiderConfig::default());
+    let md = &brief.markdown;
+
+    assert!(
+        !md.contains("`https://example.com/`"),
+        "the start URL must not be listed as an orphan:\n{md}"
+    );
+    assert!(
+        md.contains("only-in-sitemap"),
+        "a sitemap-discovered URL with no inlinks must be listed as an orphan:\n{md}"
+    );
+    // And the plan must still tell the operator to link it.
+    assert!(
+        md.contains("orphan URLs") || md.contains("orphan URL"),
+        "the plan should still mention orphans:\n{md}"
+    );
+}
