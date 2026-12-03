@@ -102,27 +102,6 @@ fn link_outlink_families_fire() {
 }
 
 #[test]
-fn sitemap_size_limits_are_reported_per_sitemap() {
-    // These two are sitemap-level findings: the "URL" is the sitemap itself, so they are
-    // counted in `issue_counts` rather than written onto a page. That is the design, and this
-    // test pins it so nobody turns them into per-page filters.
-    let mut crawl = Crawl::default();
-    crawl.pages.push(page_at("http://h/p"));
-    crawl.sitemaps = vec![SitemapRow {
-        url: "http://h/too-many.xml".into(),
-        urls_count: 60_000,
-        over_url_limit: true,
-        ..SitemapRow::default()
-    }];
-    sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
-    let counts = crawl.issue_counts();
-    assert!(
-        counts.contains_key("SITEMAPS_OVER_50K_URLS"),
-        "the over-50k sitemap was not counted: {counts:?}"
-    );
-}
-
-#[test]
 fn severity_filters_are_registry_facts_not_findings() {
     // HIGH / MEDIUM / ISSUE / OPPORTUNITY / WARNING are registry severity values. The honest
     // proof is that the extraction recorded each of them, which is what the Spider's severity
@@ -145,20 +124,16 @@ fn pixel_threshold_fires_for_a_short_description() {
     let mut crawl = Crawl::default();
     let mut p = page_at("http://h/short");
     p.meta_descriptions = vec!["Tiny".into()];
+    // The pixel rule reads the measured width, which the crawl computes after extraction.
+    p.meta_description_width = Some(10);
     crawl.pages.push(p);
     sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
-    let got = &crawl.pages[0].issues;
-    assert!(
-        got.iter()
-            .any(|i| i == "META_DESCRIPTON_BELOW_X_PIXELS"
-                || i == "META_DESCRIPTON_BELOW_X_CHARACTERS"),
-        "no short-description filter fired: {got:?}"
-    );
     support::fires(
         &crawl,
         "http://h/short",
         "META_DESCRIPTON_BELOW_X_CHARACTERS",
     );
+    support::fires(&crawl, "http://h/short", "META_DESCRIPTON_BELOW_X_PIXELS");
 }
 
 #[test]
@@ -169,11 +144,7 @@ fn pagination_loop_fires_on_a_self_referential_sequence() {
     p.rel_prev = vec!["http://h/p2".into()];
     crawl.pages.push(p);
     sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
-    let got = &crawl.pages[0].issues;
-    assert!(
-        got.iter().any(|i| i.starts_with("PAGINATION_")),
-        "no pagination filter fired: {got:?}"
-    );
+    support::fires(&crawl, "http://h/p2", "PAGINATION_PAGINATION_LOOP");
 }
 
 #[test]
@@ -189,14 +160,8 @@ fn amp_indexability_and_return_link_fire() {
     nonamp.amphtml = vec!["http://h/amp".into()];
     crawl.pages = vec![amp, target, nonamp];
     sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
-    let a = crawl
-        .by_url("http://h/amp")
-        .map(|p| p.issues.clone())
-        .unwrap_or_default();
-    assert!(
-        a.iter().any(|i| i == "AMP_NON_INDEXABLE_CANONICAL"),
-        "AMP non-indexable canonical did not fire: {a:?}"
-    );
+    support::fires(&crawl, "http://h/amp", "AMP_NON_INDEXABLE_CANONICAL");
+    support::fires(&crawl, "http://h/nonamp", "MISSING_NON_AMP_RETURN_LINK");
 }
 
 #[test]
@@ -243,6 +208,7 @@ fn social_image_size_fires() {
     let mut image = page_at("http://h/og.png");
     image.kind = ContentKind::Image;
     image.content_type = Some("image/png".into());
+    // 100x100 is far below the 1200x630 the social card requires.
     image.image_width = Some(100);
     image.image_height = Some(100);
     let mut p = page_at("http://h/og");
@@ -250,15 +216,8 @@ fn social_image_size_fires() {
     p.social.twitter_image = vec!["http://h/og.png".into()];
     crawl.pages = vec![p, image];
     sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
-    let got = crawl
-        .by_url("http://h/og")
-        .map(|p| p.issues.clone())
-        .unwrap_or_default();
-    assert!(
-        got.iter()
-            .any(|i| i == "SOCIAL_OG_IMAGE_INCORRECT_SIZE" || i == "SOCIAL_X_IMAGE_INCORRECT_SIZE"),
-        "no social image size filter fired: {got:?}"
-    );
+    support::fires(&crawl, "http://h/og", "SOCIAL_OG_IMAGE_INCORRECT_SIZE");
+    support::fires(&crawl, "http://h/og", "SOCIAL_X_IMAGE_INCORRECT_SIZE");
 }
 
 #[test]
@@ -332,6 +291,9 @@ fn js_updated_families_fire_individually() {
     p.h1 = vec!["Served heading".into()];
     p.meta_descriptions = vec!["Served description".into()];
     p.has_js_content = true;
+    p.indexability = Indexability::NonIndexable;
+    p.indexability_status = Some(sfcore::indexability::REASON_NOINDEX.into());
+    p.follow = false;
     p.js = Some(JsInfo {
         title: Some("Rendered title".into()),
         h1: vec!["Rendered heading".into()],
@@ -349,6 +311,8 @@ fn js_updated_families_fire_individually() {
         "JAVASCRIPT_METADESCRIPTION_JS_UPDATED",
     );
     support::fires(&crawl, "http://h/js", "JAVASCRIPT_CONTAINS_JS_CONTENT");
+    support::fires(&crawl, "http://h/js", "JAVASCRIPT_NO_INDEX_ONLY_IN_HTML");
+    support::fires(&crawl, "http://h/js", "JAVASCRIPT_NO_FOLLOW_ONLY_IN_HTML");
 }
 
 #[test]
@@ -382,7 +346,7 @@ fn external_no_response_and_server_error_fire_individually() {
 }
 
 #[test]
-fn sitemap_limit_flags_are_counted_per_sitemap() {
+fn sitemap_over_size_limit_is_counted() {
     let mut crawl = Crawl::default();
     crawl.pages.push(page_at("http://h/p"));
     crawl.sitemaps = vec![SitemapRow {
@@ -391,5 +355,18 @@ fn sitemap_limit_flags_are_counted_per_sitemap() {
         ..SitemapRow::default()
     }];
     sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
-    assert!(crawl.issue_counts().contains_key("SITEMAPS_OVER_50_MB"));
+    support::counts(&crawl, "SITEMAPS_OVER_50_MB");
+}
+
+#[test]
+fn sitemap_over_url_limit_is_counted() {
+    let mut crawl = Crawl::default();
+    crawl.pages.push(page_at("http://h/p"));
+    crawl.sitemaps = vec![SitemapRow {
+        url: "http://h/too-many.xml".into(),
+        over_url_limit: true,
+        ..SitemapRow::default()
+    }];
+    sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
+    support::counts(&crawl, "SITEMAPS_OVER_50K_URLS");
 }

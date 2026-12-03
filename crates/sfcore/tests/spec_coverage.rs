@@ -259,13 +259,21 @@ fn proven_by_suites(sources: &[&str]) -> std::collections::BTreeSet<String> {
     use std::collections::BTreeSet;
     let mut proven = BTreeSet::new();
     for source in sources {
-        for (start, _) in source.match_indices("support::fires(") {
+        for (start, _) in source
+            .match_indices("support::fires(")
+            .chain(source.match_indices("support::counts("))
+        {
             // A call written inside a comment proves nothing.
             let line_start = source[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
             if source[line_start..start].contains("//") {
                 continue;
             }
-            let open = start + "support::fires".len();
+            let name_len = if source[start..].starts_with("support::counts(") {
+                "support::counts".len()
+            } else {
+                "support::fires".len()
+            };
+            let open = start + name_len;
             let mut depth = 1usize;
             let mut end = open + 1;
             let mut in_string: Option<char> = None;
@@ -325,10 +333,13 @@ fn proven_by_suites(sources: &[&str]) -> std::collections::BTreeSet<String> {
             // A trailing comma (the rustfmt default) leaves one empty element; it is not an
             // argument. Dropping empties is what makes multi-line calls count at all.
             args.retain(|a| !a.is_empty());
-            if args.len() != 3 {
+            // `fires` takes (crawl, url, key); `counts` takes (crawl, key).
+            let is_counts = source[start..].starts_with("support::counts(");
+            let want = if is_counts { 2 } else { 3 };
+            if args.len() != want {
                 continue;
             }
-            let key = args[2];
+            let key = args[want - 1];
             if !key.starts_with('"') || !key.ends_with('"') || key.len() < 3 {
                 continue;
             }
@@ -544,7 +555,7 @@ fn proven_filter_count_is_measured_from_assertions() {
     eprintln!("axe mapping asserted (separate kind of proof): {axe_mapped} rules");
     // Floor only: raise it when new dedicated assertions land. Never lower it to pass.
     assert!(
-        proven.len() >= 252,
+        proven.len() >= 261,
         "proven coverage dropped to {}/{}: add dedicated assertions instead of lowering this floor",
         proven.len(),
         registry.len()

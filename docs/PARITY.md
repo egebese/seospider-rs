@@ -9,7 +9,7 @@ Swing GUI — is not ported at all.
 ## The number that matters
 
 ```
-gate-enforced behavioural proof: 252/351 (72%)
+gate-enforced behavioural proof: 261/351 (74%)
 ```
 
 Produced by `proven_filter_count_is_measured_from_assertions`, which counts a filter only when
@@ -30,10 +30,10 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 | Measure | Value | Meaning |
 |---|---:|---|
 | Issue filters in registry | 351 | extracted from the 25.2.0 jar |
-| Gate-enforced behavioural proof | 252 (72%) | dedicated assertion per key; cannot be gamed by comments or ORs |
+| Gate-enforced behavioural proof | 261 (74%) | dedicated assertion per key; cannot be gamed by comments or ORs |
 | axe mapping asserted | 95 rules | two-way filter ↔ rule manifest; the rules need a browser to execute |
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
-| Predicate implemented, unasserted | ~110 | the remaining crawling filters |
+| Predicate implemented, unasserted | 90 | 89 axe rules (mapping asserted, execution needs a browser) + 5 severity values |
 | axe rules | 95 mapped, 0 firing-asserted | mapping pinned by `axe_manifest.rs`; executing them needs Chrome |
 | GUI | absent | CLI + MCP only |
 

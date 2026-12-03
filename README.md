@@ -6,7 +6,7 @@ throughout: **35 tabs, 1205 filters, 351 issue filters, 95 axe-core rules, 108 e
 columns, 62 report names, 57 CLI flags, 44 MCP tools**.
 
 > **This is not 1:1 parity and the project does not claim it.** The registry is fully ported
-> as data; **252 of 351 issue filters (72%) have a gate-enforced behavioural assertion**. The connectors
+> as data; **261 of 351 issue filters (74%) have a gate-enforced behavioural assertion**. The connectors
 > are tested against populated fields but not the live APIs, and 89 axe rules are exercised in
 > Chrome rather than asserted per rule. The desktop interface (`sf gui`) is a local web window
 > over the same engine, not a native Swing shell. The measured state and every remaining gap

@@ -62,3 +62,15 @@ pub fn fires_ok(crawl: &Crawl, url: &str, key: &str) -> bool {
         .map(|p| p.issues.iter().any(|i| i == key))
         .unwrap_or(false)
 }
+
+/// Assert a filter is present in `issue_counts`, the per-crawl map that also carries the
+/// sitemap-level findings (where the "URL" is the sitemap itself).
+#[track_caller]
+pub fn counts(crawl: &Crawl, key: &'static str) {
+    let counts = crawl.issue_counts();
+    assert!(
+        counts.contains_key(key),
+        "{key} was not counted; keys: {:?}",
+        counts.keys().take(20).collect::<Vec<_>>()
+    );
+}
