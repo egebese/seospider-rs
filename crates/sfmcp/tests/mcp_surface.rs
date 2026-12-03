@@ -10,6 +10,51 @@
 
 use serde_json::{json, Value};
 
+/// A spawned server that cannot outlive the test.
+///
+/// `child.kill()` placed after the assertions never runs when an assertion panics, which is
+/// how a stray `sf-mcp` was left listening after an injected-failure run. Killing in `Drop`
+/// makes the cleanup unconditional.
+struct Server {
+    child: tokio::process::Child,
+}
+
+impl Server {
+    async fn start(port: u16) -> Server {
+        let child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sf-mcp"))
+            .args(["--transport", "http", "--port", &port.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("spawn sf-mcp");
+        Server { child }
+    }
+
+    /// Wait for `/health`, so a slow start cannot masquerade as a failure.
+    async fn wait_ready(&mut self, client: &reqwest::Client, base: &str) {
+        for _ in 0..200 {
+            if let Ok(r) = client.get(format!("{base}/health")).send().await {
+                if r.status().is_success() {
+                    return;
+                }
+            }
+            if let Ok(Some(status)) = self.child.try_wait() {
+                panic!("sf-mcp exited during startup: {status}");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("sf-mcp never answered /health on {base}");
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        // `kill_on_drop` handles the common case; this covers a process that already exited.
+        let _ = self.child.start_kill();
+    }
+}
+
 fn free_port() -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     listener.local_addr().expect("addr").port()
@@ -30,26 +75,10 @@ async fn rpc(client: &reqwest::Client, base: &str, body: Value) -> Value {
 #[tokio::test]
 async fn every_advertised_tool_reaches_a_dispatch_arm() {
     let port = free_port();
-    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sf-mcp"))
-        .args(["--transport", "http", "--port", &port.to_string()])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("spawn sf-mcp");
-
+    let mut server = Server::start(port).await;
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::Client::new();
-    let mut up = false;
-    for _ in 0..200 {
-        if let Ok(r) = client.get(format!("{base}/health")).send().await {
-            if r.status().is_success() {
-                up = true;
-                break;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(up, "sf-mcp never answered /health on {base}");
+    server.wait_ready(&client, &base).await;
 
     let init = rpc(
         &client,
@@ -118,8 +147,8 @@ async fn every_advertised_tool_reaches_a_dispatch_arm() {
         }
     }
 
-    child.kill().await.ok();
-    let _ = child.wait().await;
+    drop(server);
+    server_gone(&client, &base).await;
 
     assert!(
         rpc_errors.is_empty(),
@@ -136,22 +165,10 @@ async fn an_unknown_method_and_an_unknown_tool_are_distinguishable() {
     // A client must be able to tell "this server is too old" (-32601) apart from "that tool
     // exists but rejected the arguments" (a result with isError).
     let port = free_port();
-    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sf-mcp"))
-        .args(["--transport", "http", "--port", &port.to_string()])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("spawn sf-mcp");
+    let mut server = Server::start(port).await;
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::Client::new();
-    for _ in 0..200 {
-        if let Ok(r) = client.get(format!("{base}/health")).send().await {
-            if r.status().is_success() {
-                break;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
+    server.wait_ready(&client, &base).await;
 
     let unknown_method = rpc(
         &client,
@@ -194,6 +211,18 @@ async fn an_unknown_method_and_an_unknown_tool_are_distinguishable() {
         "the message should name the problem, got {text:?}"
     );
 
-    child.kill().await.ok();
-    let _ = child.wait().await;
+    drop(server);
+    server_gone(&client, &base).await;
+}
+
+/// Assert the server stopped listening, so a leaked process fails the test rather than the
+/// next run.
+async fn server_gone(client: &reqwest::Client, base: &str) {
+    for _ in 0..60 {
+        if client.get(format!("{base}/health")).send().await.is_err() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("sf-mcp was still answering on {base} after the test dropped it");
 }
