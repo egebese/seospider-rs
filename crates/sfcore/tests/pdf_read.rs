@@ -472,3 +472,79 @@ fn no_stream_path_can_exceed_the_document_budget() {
         "each of the three streams should stop at the per-stream cap"
     );
 }
+
+/// A PDF's own hyperlinks, which `extractPDFLinks` reports and crawls.
+#[test]
+fn links_inside_a_pdf_are_read() {
+    let link =
+        b"<< /Type /Annot /Subtype /Link /A << /S /URI /URI (https://example.com/inside-pdf) >> \
+                 /Rect [72 700 200 720] >>";
+    let mut objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Annots [5 0 R] >>"
+            .to_vec(),
+        b"<< /Length 42 >>\nstream\nBT /F1 12 Tf 72 720 Td (text) Tj ET\nendstream".to_vec(),
+        link.to_vec(),
+    ];
+    objs.push(b"<< /Subject (x) >>".to_vec());
+    let mut body = b"%PDF-1.7\n".to_vec();
+    let mut offs = Vec::new();
+    for (n, b) in objs.iter().enumerate() {
+        offs.push(body.len());
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(b);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = body.len();
+    body.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offs {
+        body.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    body.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objs.len() + 1
+        )
+        .as_bytes(),
+    );
+
+    let links = pdf::links(&body, false);
+    assert_eq!(links.len(), 1, "the /URI action was not read: {links:?}");
+    assert_eq!(links[0].target, "https://example.com/inside-pdf");
+    assert!(pdf::links(b"<html>not a pdf", false).is_empty());
+}
+
+/// The link text is read from the annotation, one dictionary out from the action.
+#[test]
+fn the_link_text_is_read_from_the_annotation() {
+    let link = b"<< /Type /Annot /Subtype /Link /Contents (the report) \
+                 /A << /S /URI /URI (https://example.com/x) >> /Rect [0 0 10 10] >>";
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>".to_vec(),
+        link.to_vec(),
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, b) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(b);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let without = pdf::links(&body, false);
+    assert_eq!(without.len(), 1);
+    assert_eq!(
+        without[0].text, None,
+        "text must not be read when not asked for"
+    );
+
+    let with = pdf::links(&body, true);
+    assert_eq!(
+        with[0].text.as_deref(),
+        Some("the report"),
+        "the annotation's /Contents was not read"
+    );
+}

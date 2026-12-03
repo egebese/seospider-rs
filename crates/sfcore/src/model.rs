@@ -416,6 +416,10 @@ pub struct Page {
     pub pdf: Option<PdfInfo>,
     /// The text read out of a PDF body, filled when `storePDF` is on.
     pub pdf_text: Option<String>,
+    /// Hyperlinks found inside a PDF, filled when `extractPDFLinks` is on. They are carried on
+    /// the page because the extractor runs where the page is built, while queuing happens later.
+    #[serde(default)]
+    pub pdf_links: Vec<crate::pdf::PdfLink>,
     pub extraction: BTreeMap<String, String>,
     pub custom_search_counts: BTreeMap<String, u32>,
     pub custom_js: BTreeMap<String, String>,
@@ -576,6 +580,7 @@ impl Page {
             forms: Vec::new(),
             pdf: None,
             pdf_text: None,
+            pdf_links: Vec::new(),
             extraction: BTreeMap::new(),
             custom_search_counts: BTreeMap::new(),
             custom_js: BTreeMap::new(),

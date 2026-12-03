@@ -813,6 +813,11 @@ fn page_from(task: &Task, res: &FetchResult, cfg: &SpiderConfig) -> Page {
                     }
                 }
             }
+            // `extractPDFLinks` reports and crawls the links inside a PDF. Without it the file is
+            // still requested and reports a response code, but its links are ignored.
+            if cfg.extract_pdf_links {
+                page.pdf_links = crate::pdf::links(body, cfg.extract_pdf_link_text);
+            }
         }
     }
     // The Spider sets the carbon figure only when it is extracting page size
@@ -951,7 +956,58 @@ fn handle_result(
                 queue_link(cfg, state, &link, kind, discovery, task.depth + 1);
             }
         }
+    }
 
+    // `extractPDFLinks`: a PDF's own hyperlinks are outlinks of that URL, so they are stored and
+    // crawled like any other. They arrive here rather than through `discovered_links` because
+    // that path is the markup extractor, which only runs for HTML.
+    if !page.pdf_links.is_empty() {
+        for l in page.pdf_links.clone() {
+            let resolved = Url::parse(&page.address)
+                .ok()
+                .and_then(|b| crate::urls::resolve(&b, &l.target, false));
+            let Some(target) = resolved.map(|u| crate::urls::normalize(&u)) else {
+                continue;
+            };
+            let internal = cfg
+                .start_url()
+                .map(|s| crate::urls::host_of(s) == crate::urls::host_of(&target))
+                .unwrap_or(false);
+            state.links.push(LinkRow {
+                from: page.address.clone(),
+                to: target.clone(),
+                link_type: "PDF Link".into(),
+                anchor: l.text.clone(),
+                alt: None,
+                rel: None,
+                target: None,
+                follow: true,
+                is_internal: internal,
+                is_javascript: false,
+                position: "pdf".into(),
+                fragment: None,
+            });
+            if internal && cfg.crawl_internal_links || !internal && cfg.crawl_external_links {
+                let link = ExtractedLink {
+                    to: target,
+                    link_type: "Hyperlink".into(),
+                    follow: true,
+                    is_internal: internal,
+                    ..Default::default()
+                };
+                queue_link(
+                    cfg,
+                    state,
+                    &link,
+                    TaskKind::Document,
+                    Discovery::Link,
+                    task.depth + 1,
+                );
+            }
+        }
+    }
+
+    if page.kind == ContentKind::Html && (200..300).contains(&page.status_code) {
         // A meta refresh is followed like a redirect: its target is visited even when no link
         // points at it. `crawlMetaRefresh` decides whether it is followed at all.
         if let Some(target) = page.redirect_url.clone() {

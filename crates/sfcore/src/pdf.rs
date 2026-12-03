@@ -71,6 +71,145 @@ pub fn text(bytes: &[u8]) -> Option<String> {
     }
 }
 
+/// One hyperlink found inside a PDF.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PdfLink {
+    /// The destination, as the PDF wrote it.
+    pub target: String,
+    /// The link's visible text, when `extractPDFLinkText` asked for it and the annotation
+    /// carried a `/Contents` entry.
+    pub text: Option<String>,
+}
+
+/// Hyperlinks inside a PDF: `/Link` annotations with a `/URI` action.
+///
+/// `extractPDFLinks` reports and crawls these; without it a PDF is requested and reports a
+/// response code, but its links are ignored. The scan is over raw bytes for the same reason the
+/// metadata read is: a PDF is binary, and decoding it first shifts every offset.
+///
+/// Only `/Subtype /Link` annotations with a `/URI` action are read, which is what a crawler can
+/// follow. A `/Dest` (internal jump within the document) is not a URL and is skipped.
+pub fn links(bytes: &[u8], with_text: bool) -> Vec<PdfLink> {
+    if !bytes.starts_with(b"%PDF") {
+        return Vec::new();
+    }
+    let mut out: Vec<PdfLink> = Vec::new();
+    let mut search = 0usize;
+    while let Some(i) = find(&bytes[search..], b"/URI") {
+        let at = search + i + b"/URI".len();
+        if bytes
+            .get(at)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+        {
+            search = at;
+            continue;
+        }
+        // The value follows in the same dictionary: `(https://..)` or `<hex>`.
+        // Bound the window *after* trimming: `get(..512.min(bytes.len() - at))` measured the
+        // untrimmed distance, and `skip_ws` returns a shorter slice, so the bound could fall
+        // inside the value or, when the trimmed slice was shorter, return `None` outright.
+        let tail = skip_ws(&bytes[at..]);
+        let rest = tail.get(..512.min(tail.len()));
+        let target = match rest.and_then(|r| r.first().map(|f| (*f, r))) {
+            Some((b'(', r)) => closing_paren(r).map(|end| unescape(&r[1..end])),
+            Some((b'<', r)) if r.get(1) != Some(&b'<') => r
+                .iter()
+                .position(|b| *b == b'>')
+                .map(|end| decode_hex(&r[1..end])),
+            _ => None,
+        };
+        // `/S /URI` names the action type; the value is the *next* `/URI`. Advancing by the
+        // keyword length rather than to `at` is what lets the loop reach it: returning to
+        // `search = at` re-found the same `/S` operand and never progressed.
+        let Some(target) = target.filter(|t| !t.is_empty()) else {
+            // `at` is already past the keyword, so the next search starts there and reaches the
+            // second `/URI` in `/S /URI /URI (...)`. Going back to the match position re-found
+            // the same one forever.
+            search = at;
+            continue;
+        };
+        {
+            // The annotation dictionary is the `<< ... >>` this `/URI` sits in. Its `/Contents`
+            // holds the link text when the writer supplied one.
+            let text = with_text
+                .then(|| dict_string_within(bytes, at, b"Contents"))
+                .flatten();
+            if !out.iter().any(|l| l.target == target) {
+                out.push(PdfLink { target, text });
+            }
+        }
+        search = at;
+    }
+    out
+}
+
+/// The annotation dictionary around `at`, as a byte range, for the link-text read.
+pub fn annotation_span(bytes: &[u8], at: usize) -> Option<(usize, usize)> {
+    let start = enclosing_dict_start(bytes, at)?;
+    let end = dict_end(&bytes[start..])? + start;
+    Some((start, end))
+}
+
+/// A string entry in the annotation dictionary that contains `at`.
+///
+/// `/Contents` sits on the annotation, but the `/URI` is usually one level deeper, inside the
+/// `/A << ... >>` action dictionary - so walking back to the *nearest* `<<` finds the action, not
+/// the annotation, and the text was never found. Walk out to the enclosing bracket instead.
+fn dict_string_within(bytes: &[u8], at: usize, key: &[u8]) -> Option<String> {
+    let start = enclosing_dict_start(bytes, at)?;
+    // The annotation ends where its depth returns to zero.
+    let end = dict_end(&bytes[start..])? + start;
+    let dict = &bytes[start..end];
+    // If the annotation nests the action, `dict_end` already covered it, so a plain search inside
+    // the annotation is correct and `dict_string` takes the first match.
+    dict_string(dict, key)
+}
+
+/// Walk back from `at` to the `<<` that opens the outermost dictionary still containing it.
+fn enclosing_dict_start(bytes: &[u8], at: usize) -> Option<usize> {
+    // Walk back only within the object that contains `at`. Without that bound the scan ran into
+    // the *previous* objects' dictionaries and returned the catalogue instead of the annotation -
+    // measured: span (17, 50), which is `<< /Type /Catalog ... >>`.
+    let floor = rfind(&bytes[..at], b" obj").map(|p| p + 4).unwrap_or(0);
+    let mut best: Option<usize> = None;
+    let mut i = at;
+    while i > floor {
+        i -= 1;
+        if i > floor && bytes[i] == b'>' && bytes[i - 1] == b'>' {
+            i -= 1;
+            continue;
+        }
+        if i > floor && bytes[i] == b'<' && bytes[i - 1] == b'<' {
+            best = Some(i - 1);
+            i -= 1;
+        }
+    }
+    best
+}
+
+/// Index of the `>>` closing the dictionary that starts at `b[0..2] == b"<<"`.
+fn dict_end(b: &[u8]) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut i = 0usize;
+    while i + 1 < b.len() {
+        if b[i] == b'<' && b[i + 1] == b'<' {
+            depth += 1;
+            i += 2;
+            continue;
+        }
+        if b[i] == b'>' && b[i + 1] == b'>' {
+            depth -= 1;
+            i += 2;
+            if depth == 0 {
+                return Some(i);
+            }
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
 /// How many decoded bytes the reader produced for this document, capped.
 ///
 /// Exposed so a test can assert the bound directly rather than guess it from elapsed time.

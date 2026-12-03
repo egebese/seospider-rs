@@ -426,6 +426,16 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `Err` naming the limit and the format, and the refused path writes no file. Removing either
     guard fails the corresponding test.
 
+65. **`extractPDFLinks` and `extractPDFLinkText` were parsed and ignored.** Nothing read a
+    PDF's own hyperlinks, so a link inside a PDF was never reported or crawled - the key is
+    documented as doing exactly that. `pdf::links` now reads `/Link` annotations with a `/URI`
+    action, and the crawl stores them as `PDF Link` rows and queues the internal targets. Measured
+    on a fixture whose PDF links a local page: `on` crawls 3 URLs, `off` crawls 2.
+    Two bugs in the reader were found by testing it rather than by reading it: the search loop
+    stopped on `/S /URI` and never reached the value, and the annotation-dictionary walk ran back
+    into the *previous* objects and returned the catalogue (span (17, 50)) instead of the
+    annotation. Both are fixed and covered.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

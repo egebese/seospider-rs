@@ -929,3 +929,112 @@ async fn a_date_valued_retry_after_backs_off_the_host() {
 
     server.abort();
 }
+
+/// `extractPDFLinks` makes a PDF's own hyperlinks crawlable; without it they are ignored.
+#[tokio::test]
+async fn a_pdf_link_is_crawled_only_when_the_key_is_on() {
+    let host = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+
+    // The PDF's /URI has to point at this fixture, whose address is only known after binding,
+    // so the body is built per request from the bound origin.
+    let pdf_for = |origin: &str| {
+        let link = format!(
+            "<< /Type /Annot /Subtype /Link /Contents (the target) /A << /S /URI \
+             /URI ({origin}/from-pdf.html) >> /Rect [0 0 10 10] >>"
+        );
+        let objs: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>".to_vec(),
+            link.into_bytes(),
+        ];
+        let mut body = b"%PDF-1.7\n".to_vec();
+        let mut offs = Vec::new();
+        for (n, o) in objs.iter().enumerate() {
+            offs.push(body.len());
+            body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+            body.extend_from_slice(o);
+            body.extend_from_slice(b"\nendobj\n");
+        }
+        let xref = body.len();
+        body.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes(),
+        );
+        for o in offs {
+            body.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+        }
+        body.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objs.len() + 1
+            )
+            .as_bytes(),
+        );
+        body
+    };
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let origin = format!("http://{addr}");
+    *host.lock().unwrap() = origin.clone();
+    let pdf = pdf_for(&origin);
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let pdf = pdf.clone();
+        async move {
+            match req.uri().path() {
+                "/doc.pdf" => axum::response::Response::builder()
+                    .header("content-type", "application/pdf")
+                    .body(axum::body::Body::from(pdf))
+                    .unwrap(),
+                "/from-pdf.html" => axum::response::Response::builder()
+                    .header("content-type", "text/html")
+                    .body(axum::body::Body::from(format!(
+                        "{HEAD}<p>reached from the pdf</p></body></html>"
+                    )))
+                    .unwrap(),
+                _ => axum::response::Response::builder()
+                    .header("content-type", "text/html")
+                    .body(axum::body::Body::from(format!(
+                        r#"{HEAD}<a href="/doc.pdf">the pdf</a></body></html>"#
+                    )))
+                    .unwrap(),
+            }
+        }
+    });
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let run = |cfg_fn: fn(&mut SpiderConfig)| {
+        let origin = origin.clone();
+        async move {
+            let mut cfg = SpiderConfig {
+                start_urls: vec![format!("{origin}/")],
+                threads: 1,
+                crawl_analysis: true,
+                ..SpiderConfig::default()
+            };
+            cfg_fn(&mut cfg);
+            crawl::run(cfg, CrawlMode::Spider, None).await
+        }
+    };
+
+    let on = run(|c| {
+        c.extract_pdf_links = true;
+        c.extract_pdf_link_text = true;
+    })
+    .await;
+    assert!(
+        page_text(&on, "/from-pdf.html").is_some(),
+        "the PDF's link was not crawled: {:?}",
+        on.pages.iter().map(|p| &p.address).collect::<Vec<_>>()
+    );
+
+    let off = run(|c| c.extract_pdf_links = false).await;
+    assert!(
+        page_text(&off, "/from-pdf.html").is_none(),
+        "the PDF's link was crawled with extractPDFLinks off"
+    );
+
+    server.abort();
+}
