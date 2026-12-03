@@ -8,6 +8,26 @@ import json, os, sys
 
 rules = json.load(open('spec/axe_rules.json'))
 
+
+NO_TITLE = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width"></head>'
+            '<body><main><h1>p</h1><p>text</p></main></body></html>')
+AAA_CONTRAST = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>aaa</title>'
+                '<meta name="viewport" content="width=device-width"></head><body><main><h1>p</h1>'
+                '<p style="color:#6b6b6b;background-color:#ffffff;font-size:32px;font-weight:700">'
+                'Large bold grey text on white sits between 4.5 and 7 to 1</p></main></body></html>')
+SKIP_LINK_BAD = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>skip</title>'
+                 '<meta name="viewport" content="width=device-width"></head><body>'
+                 '<a href="#content">Go to content</a>'
+                 '<div id="content"><p>text without any landmark</p></div></body></html>')
+NO_LANG = ('<!doctype html><html><head><meta charset="utf-8"><title>no lang</title>'
+           '<meta name="viewport" content="width=device-width"></head>'
+           '<body><main><h1>p</h1></main></body></html>')
+META_REFRESH_SLOW = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                     '<title>refresh</title><meta http-equiv="refresh" content="30">'
+                     '<meta name="viewport" content="width=device-width"></head>'
+                     '<body><main><h1>p</h1></main></body></html>')
+
 LANG_INVALID = ('<!doctype html><html lang="zz-ZZ"><head><meta charset="utf-8">'
                 '<title>invalid lang</title></head><body><main><h1>p</h1></main></body></html>')
 LANG_MISMATCH = ('<!doctype html><html lang="en" xml:lang="fr"><head><meta charset="utf-8">'
@@ -137,6 +157,10 @@ open(os.path.join(out, 'x.png'), 'wb').write(b'\x89PNG\r\n\x1a\n')
 open(os.path.join(out, 'other.html'), 'w').write(
     '<!doctype html><html lang="en"><head><title>frame</title></head>'
     '<body><main><h1>f</h1></main></body></html>')
+open(os.path.join(out, 'focusframe.html'), 'w').write(
+    '<!doctype html><html lang="en"><head><title>focusable</title></head>'
+    '<body><a href="/x">focusable link</a></body></html>')
+open(os.path.join(out, 'long.mp3'), 'wb').write(b'ID3' + b'\x00' * 4096)
 open(os.path.join(out, 'focus.html'), 'w').write(
     '<!doctype html><html lang="en"><head><title>focusable frame</title></head>'
     '<body><main><h1>f</h1><button>inside</button></main></body></html>')
@@ -244,6 +268,87 @@ OVERRIDES.update({
     "aria-conditional-attr": {"body": '<div role="checkbox" aria-checked="true" aria-pressed="true">x</div>'},
     "aria-braille-equivalent": {"body": '<button aria-label="x" aria-braillelabel="y">x</button>'},
     "frame-tested": {"body": '<iframe src="other.html" title="untested"></iframe>'},
+})
+
+# Third pass, written from the rule metadata inside vendor/axe.min.js so each page meets the
+# rule's actual `selector`/`matches` precondition instead of a guess.
+OVERRIDES.update({
+    # selector: [aria-brailleroledescription], [aria-braillelabel]
+    "aria-braille-equivalent": {"body": '<div role="img" aria-label="x" aria-braillelabel="y">x</div>'},
+    # matches aria-allowed-attr-matches + conditional attr check
+    "aria-conditional-attr": {"body": '<div role="checkbox" aria-checked="true" aria-required="false">x</div>'},
+    # none:[aria-prohibited-attr] on an element whose role prohibits naming
+    "aria-prohibited-attr": {"body": '<div role="paragraph" aria-label="x">y</div>'},
+    # bypass-matches: page-level, no skip link and no heading-based bypass
+    "bypass": {"body": '<div><a href="/a">one</a> <a href="/b">two</a></div>'},
+    # enabled:false, AAA ratio 7:1
+    "color-contrast-enhanced": {"body": '<p style="color:#8a8a8a;background:#fff">AAA contrast failure text</p>'},
+    # selector dd/dt whose parent is not dl
+    "dlitem": {"body": '<div><dt>term</dt><dd>def</dd></div>'},
+    # duplicate-id-aria-matches: ids referenced by aria attributes, duplicated
+    "duplicate-id-aria": {"body": '<input aria-labelledby="d"><span id="d"></span><span id="d"></span>'},
+    # none:[multiple-label] on input/select/textarea
+    "form-field-multiple-labels": {"body": '<label for="a">A</label><label for="a">B</label><input id="a" type="text">'},
+    # frame-focusable-content-matches: same-origin iframe with focusable content and no tabindex
+    "frame-focusable-content": {"body": '<iframe src="focusframe.html" title="f"></iframe>'},
+    # frame-tested with isViolation:false only yields incomplete, so it is excluded below.
+    # identical-links-same-purpose needs enabled:true and two same-purpose links
+    "identical-links-same-purpose": {"body": '<a href="/a">Read more</a><a href="/b">Read more</a>'},
+    # none:[duplicate-img-label] with parentSelector p/li/td
+    "image-redundant-alt": {"body": '<p>Product <img src="x.png" alt="Product"></p>'},
+    # enabled:false; aside nested inside main
+    "landmark-complementary-is-top-level": {"body": '<main><aside>x</aside></main>'},
+    # link-in-text-block-matches: a link inside a paragraph, no underline, similar colour
+    "link-in-text-block": {"body": '<p style="color:#111">Some text <a href="/x" style="color:#111;text-decoration:none">a link</a> and more text.</p>'},
+    # selector li whose parent is not ul/ol
+    "listitem": {"body": '<div><li>item</li></div>'},
+    # enabled:false, minDelay 72s
+    "meta-refresh-no-exceptions": {"head": '<meta http-equiv="refresh" content="10">'},
+    # scaleMinimum 5: maximum-scale below 5
+    "meta-viewport-large": {"head": '<meta name="viewport" content="width=device-width,maximum-scale=1.0">'},
+    # no-autoplay-audio-matches: audio[autoplay] longer than allowedDuration
+    "no-autoplay-audio": {"body": '<audio autoplay src="long.mp3"></audio>'},
+    # selector img[ismap]
+    "server-side-image-map": {"body": '<img src="x.png" alt="a" ismap>'},
+    # skip-link-matches: an in-page anchor that is not a skip link
+    "skip-link": {"body": '<a href="#main">go</a><div id="main"><p>x</p></div>'},
+    # th-has-data-cells on a data table whose th has no data cells
+    "th-has-data-cells": {"body": '<table><tr><th>Head</th></tr></table>'},
+    # none:[caption] on video
+    "video-caption": {"body": '<video controls src="v.mp4"></video>'},
+})
+
+# Rules that cannot produce a violation by construction: `frame-tested` uses
+# isViolation:false, so axe reports incomplete, never a violation. Counting it as a firing
+# filter would be a lie, so it is listed as expected-unfirable in docs/PARITY.md.
+
+# Fourth pass: the rules that still produced nothing. Each uses the exact precondition from
+# the rule's `matches`/check implementation in vendor/axe.min.js.
+OVERRIDES.update({
+    # aria-allowed-attr-matches + the conditional table-row attributes
+    "aria-conditional-attr": {"body": '<table><tr role="row" aria-posinset="2"><td>x</td></tr></table>'},
+    # link-in-text-block-matches needs an inline link whose colour matches the paragraph and
+    # which is not underlined; the earlier attempt sat in a <main> landmark that suppressed it.
+    "link-in-text-block": {"body": '<div style="width:600px"><p>Read the introduction to this section <a href="/x" style="color:#111;text-decoration:none">documentation link</a> before continuing with the rest of the material here.</p></div>'},
+    # aria-braille-equivalent needs an accessible name on the element to compare against.
+    "aria-braille-equivalent": {"body": '<button aria-braillelabel="chart">sales</button><div role="img" aria-braillelabel="c" aria-label="t">x</div>'},
+    # frame-focusable-content-matches: a frame with tabindex=-1 whose content is focusable.
+    "frame-focusable-content": {"body": '<iframe src="focusframe.html" title="f" tabindex="-1" width="200" height="80"></iframe>'},
+    # document-title: no <title> at all.
+    "document-title": {"doc": NO_TITLE},
+    # AAA contrast needs a ratio between 4.5 and 7.
+    "color-contrast-enhanced": {"doc": AAA_CONTRAST},
+    # skip-link-matches: an internal anchor that is the *first* focusable thing and is not a skip
+    # target, in a page without a main landmark.
+    "skip-link": {"doc": SKIP_LINK_BAD},
+    # html-has-lang: <html> with no lang attribute.
+    "html-has-lang": {"doc": NO_LANG},
+    # meta-viewport-large: maximum-scale below 5 with user-scalable allowed.
+    "meta-viewport-large": {"head": '<meta name="viewport" content="width=device-width, maximum-scale=2">'},
+    # landmark-complementary-is-top-level: aside inside a section, not inside main.
+    "landmark-complementary-is-top-level": {"body": '<header><h1>t</h1></header><aside>side</aside><footer>x</footer>'},
+    # meta-refresh-no-exceptions: a refresh delay under 72000ms and over 0.
+    "meta-refresh-no-exceptions": {"doc": META_REFRESH_SLOW},
 })
 
 manifest = {}

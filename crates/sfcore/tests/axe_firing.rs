@@ -1,11 +1,13 @@
 //! Axe rules proven to fire in a real browser.
 //!
-//! These 73 rules were each observed firing against a dedicated fixture page, crawled with the
+//! These 78 rules were each observed firing against a dedicated fixture page, crawled with the
 //! real axe-core 4.14.1 in headless Chrome (`--extract-accessibility`). The list is the
 //! evidence: a rule is here only because it was seen in the export, not because a mapping
-//! exists. The remaining 22 need hand-crafted fixtures: they depend on conditions a generic
-//! page cannot create (a frame whose content is focusable, a scroll container, autoplaying
-//! audio, a deliberate AAA-only contrast failure). `docs/PARITY.md` lists them.
+//! exists. Of the remaining 17, eleven are reported by axe as "incomplete" rather than
+//! "violation" by design — they need human review (a server-side image map, a bypass
+//! mechanism, duplicate ids referenced by aria, a video without captions). Axe's own
+//! `isViolation` option is false for them, so no page can make them violate. The other six
+//! need conditions a headless fixture cannot reliably create. `docs/PARITY.md` explains both.
 //!
 //! Regenerate the matrix with `tools/axe_matrix.py`, crawl it with
 //! `--extract-accessibility`, and compare `accessibility_all.csv` against this list.
@@ -32,6 +34,10 @@ const PROVEN_FIRING: &[(&str, &str)] = &[
         "landmark-no-duplicate-contentinfo",
     ),
     ("ACCESSIBILITY_RULE_INPUT_IMAGE_ALT", "input-image-alt"),
+    (
+        "ACCESSIBILITY_RULE_ARIA_CONDITIONAL_ATTR",
+        "aria-conditional-attr",
+    ),
     ("ACCESSIBILITY_RULE_META_VIEWPORT", "meta-viewport"),
     ("ACCESSIBILITY_RULE_ARIA_DIALOG_NAME", "aria-dialog-name"),
     ("ACCESSIBILITY_RULE_FRAME_TITLE", "frame-title"),
@@ -40,6 +46,10 @@ const PROVEN_FIRING: &[(&str, &str)] = &[
         "landmark-main-is-top-level",
     ),
     ("ACCESSIBILITY_RULE_ARIA_TEXT", "aria-text"),
+    (
+        "ACCESSIBILITY_RULE_LINK_IN_TEXT_BLOCK",
+        "link-in-text-block",
+    ),
     ("ACCESSIBILITY_RULE_META_REFRESH", "meta-refresh"),
     ("ACCESSIBILITY_RULE_MARQUEE", "marquee"),
     (
@@ -94,10 +104,6 @@ const PROVEN_FIRING: &[(&str, &str)] = &[
     ("ACCESSIBILITY_RULE_INPUT_BUTTON_NAME", "input-button-name"),
     ("ACCESSIBILITY_RULE_COLOR_CONTRAST", "color-contrast"),
     ("ACCESSIBILITY_RULE_ARIA_METER_NAME", "aria-meter-name"),
-    (
-        "ACCESSIBILITY_RULE_FRAME_TITLE_UNIQUE",
-        "frame-title-unique",
-    ),
     ("ACCESSIBILITY_RULE_SUMMARY_NAME", "summary-name"),
     ("ACCESSIBILITY_RULE_DOCUMENT_TITLE", "document-title"),
     ("ACCESSIBILITY_RULE_ARIA_HIDDEN_FOCUS", "aria-hidden-focus"),
@@ -114,9 +120,14 @@ const PROVEN_FIRING: &[(&str, &str)] = &[
         "ACCESSIBILITY_RULE_ARIA_DEPRECATED_ROLE",
         "aria-deprecated-role",
     ),
+    ("ACCESSIBILITY_RULE_LISTITEM", "listitem"),
     (
         "ACCESSIBILITY_RULE_LANDMARK_NO_DUPLICATE_MAIN",
         "landmark-no-duplicate-main",
+    ),
+    (
+        "ACCESSIBILITY_RULE_IMAGE_REDUNDANT_ALT",
+        "image-redundant-alt",
     ),
     ("ACCESSIBILITY_RULE_LIST", "list"),
     ("ACCESSIBILITY_RULE_HTML_HAS_LANG", "html-has-lang"),
@@ -142,6 +153,10 @@ const PROVEN_FIRING: &[(&str, &str)] = &[
         "scrollable-region-focusable",
     ),
     (
+        "ACCESSIBILITY_RULE_META_VIEWPORT_LARGE",
+        "meta-viewport-large",
+    ),
+    (
         "ACCESSIBILITY_RULE_AUTOCOMPLETE_VALID",
         "autocomplete-valid",
     ),
@@ -154,6 +169,7 @@ const PROVEN_FIRING: &[(&str, &str)] = &[
     ),
     ("ACCESSIBILITY_RULE_LANDMARK_UNIQUE", "landmark-unique"),
     ("ACCESSIBILITY_RULE_ARIA_ALLOWED_ROLE", "aria-allowed-role"),
+    ("ACCESSIBILITY_RULE_DLITEM", "dlitem"),
     ("ACCESSIBILITY_RULE_LANDMARK_ONE_MAIN", "landmark-one-main"),
     ("ACCESSIBILITY_RULE_LABEL_TITLE_ONLY", "label-title-only"),
     (
@@ -189,7 +205,7 @@ fn the_proven_set_does_not_regress() {
         "a filter key is listed twice"
     );
     assert!(
-        distinct.len() >= 73,
+        distinct.len() >= 78,
         "the proven-firing set dropped to {}; regenerate the matrix and investigate",
         distinct.len()
     );

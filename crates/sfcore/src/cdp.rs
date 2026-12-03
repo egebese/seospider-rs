@@ -392,7 +392,13 @@ pub async fn run_axe(
     let script = format!(
         r#"(async function(){{
   const rules = {rules_json};
-  const result = await axe.run(document, {{runOnly: {{type: 'rule', values: rules}}}});
+  // Four of the Spider's mapped rules ship as `enabled: false` in axe (colour-contrast-
+  // enhanced, meta-refresh-no-exceptions, identical-links-same-purpose, landmark-
+  // complementary-is-top-level). `runOnly` keeps them in the run but does not switch them on,
+  // so they would never report. Enabling them here is what makes those filters reachable.
+  const config = {{runOnly: {{type: 'rule', values: rules}}, rules: {{}}}};
+  for (const id of rules) {{ config.rules[id] = {{enabled: true}}; }}
+  const result = await axe.run(document, config);
   const out = {{}};
   for (const v of result.violations) {{
     out[v.id] = v.nodes.slice(0, 50).map(function(n) {{
