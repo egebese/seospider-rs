@@ -443,6 +443,17 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `/URI` action both yield no links, while a real `/Subtype /Link` still does. Removing the gate
     fails both with "was reported as a hyperlink".
 
+67. **The link text was the annotation's `/Contents`, not the visible text.** `extractPDFLinkText`
+    asks for each link's text; `/Contents` is an optional annotation description and is absent on
+    normal links, so the reader reported a field that usually does not exist and was wrong when it
+    did. The text now comes from the page's content stream: the operators that place and show text
+    (`Tm`, `Td`, `TD`, `T*`, `Tj`, `TJ`, `'`, `"`) are interpreted to get each run's origin, and the
+    runs whose origin falls inside the link's `/Rect` are joined. Two links over two lines get
+    their own line, an annotation description is not used, and a link over empty space reports no
+    text rather than a guess. The limits are documented in the module: without font metrics the
+    advance width is estimated, so two links sharing one line may be attributed imperfectly, and
+    rotated text is not handled.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

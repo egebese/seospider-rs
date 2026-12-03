@@ -515,37 +515,120 @@ fn links_inside_a_pdf_are_read() {
     assert!(pdf::links(b"<html>not a pdf", false).is_empty());
 }
 
-/// The link text is read from the annotation, one dictionary out from the action.
+/// A link's text is the glyphs drawn inside its `/Rect`, not the annotation's `/Contents`.
+///
+/// `/Contents` on an annotation is an optional description and is usually absent, so reading it
+/// proved the wrong field. Two links over two lines of text must each get their own line.
 #[test]
-fn the_link_text_is_read_from_the_annotation() {
-    let link = b"<< /Type /Annot /Subtype /Link /Contents (the report) \
-                 /A << /S /URI /URI (https://example.com/x) >> /Rect [0 0 10 10] >>";
-    let objs: Vec<Vec<u8>> = vec![
+fn link_text_comes_from_the_glyphs_inside_the_rect() {
+    let content = "BT /F1 12 Tf 72 700 Td (First link text) Tj 0 -40 Td (Second link text) Tj ET";
+    let annots = [
+        b"<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://example.com/first) >> /Rect [72 695 200 715] >>".to_vec(),
+        b"<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://example.com/second) >> /Rect [72 655 200 675] >>".to_vec(),
+    ];
+    let mut objs: Vec<Vec<u8>> = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>".to_vec(),
-        link.to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Annots [5 0 R 6 0 R] >>".to_vec(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()).into_bytes(),
     ];
+    objs.extend(annots);
     let mut body = b"%PDF-1.7\n".to_vec();
-    for (n, b) in objs.iter().enumerate() {
+    for (n, o) in objs.iter().enumerate() {
         body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
-        body.extend_from_slice(b);
+        body.extend_from_slice(o);
         body.extend_from_slice(b"\nendobj\n");
     }
     body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
 
-    let without = pdf::links(&body, false);
-    assert_eq!(without.len(), 1);
+    let links = pdf::links(&body, true);
+    assert_eq!(links.len(), 2, "{links:?}");
+    let first = links
+        .iter()
+        .find(|l| l.target.ends_with("/first"))
+        .expect("the first link");
+    let second = links
+        .iter()
+        .find(|l| l.target.ends_with("/second"))
+        .expect("the second link");
     assert_eq!(
-        without[0].text, None,
-        "text must not be read when not asked for"
+        first.text.as_deref(),
+        Some("First link text"),
+        "the first link's glyphs were not matched"
+    );
+    assert_eq!(
+        second.text.as_deref(),
+        Some("Second link text"),
+        "the second link's glyphs were not matched"
     );
 
-    let with = pdf::links(&body, true);
+    // The text is only read when asked for.
+    let without = pdf::links(&body, false);
+    assert!(without.iter().all(|l| l.text.is_none()));
+}
+
+/// An annotation's `/Contents` description must not be reported as the link's text.
+#[test]
+fn annotation_contents_is_not_used_as_link_text() {
+    let content = "BT /F1 12 Tf 72 700 Td (the visible words) Tj ET";
+    let annot = b"<< /Type /Annot /Subtype /Link /Contents (a tooltip, not the text) \
+                   /A << /S /URI /URI (http://example.com/x) >> /Rect [72 695 300 715] >>"
+        .to_vec();
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [5 0 R] >>".to_vec(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        )
+        .into_bytes(),
+        annot,
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let text = pdf::links(&body, true)[0].text.clone();
     assert_eq!(
-        with[0].text.as_deref(),
-        Some("the report"),
-        "the annotation's /Contents was not read"
+        text.as_deref(),
+        Some("the visible words"),
+        "the annotation description was used instead of the glyphs"
+    );
+}
+
+/// A link whose rectangle covers no glyphs reports no text, rather than a guess.
+#[test]
+fn a_link_with_no_text_in_its_rect_reports_none() {
+    let content = "BT /F1 12 Tf 72 700 Td (somewhere else) Tj ET";
+    let annot = b"<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://example.com/empty) >> /Rect [400 100 500 120] >>".to_vec();
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [5 0 R] >>".to_vec(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        )
+        .into_bytes(),
+        annot,
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    assert_eq!(
+        pdf::links(&body, true)[0].text,
+        None,
+        "text was invented for a link over empty space"
     );
 }
 

@@ -140,14 +140,436 @@ pub fn links(bytes: &[u8], with_text: bool) -> Vec<PdfLink> {
             search = at;
             continue;
         }
-        // The annotation's `/Contents` holds the link text when the writer supplied one.
-        let text = with_text.then(|| dict_string(span, b"Contents")).flatten();
+        // The visible text is the glyphs drawn inside the link's `/Rect`, not the annotation's
+        // `/Contents`: that entry is an optional description and is absent on most links.
+        let text = if with_text {
+            match (object_number_at(bytes, span_start), rect_of(span)) {
+                (Some(n), Some(r)) => link_text_from_page(bytes, n, r),
+                _ => None,
+            }
+        } else {
+            None
+        };
         if !out.iter().any(|l| l.target == target) {
             out.push(PdfLink { target, text });
         }
         search = at;
     }
     out
+}
+
+/// A string drawn by an operator, with the text-space origin it was drawn at.
+#[derive(Debug, Clone)]
+struct TextRun {
+    x: f64,
+    y: f64,
+    text: String,
+}
+
+/// The text runs of a content stream, with their origins.
+///
+/// A PDF link's visible text is the glyphs drawn inside its `/Rect`: the annotation itself only
+/// carries an optional `/Contents` description, which is not what a reader sees. Recovering the
+/// text therefore means walking the page's content stream and tracking the text matrix.
+///
+/// This is deliberately a small interpreter, not a full one. It handles the operators that place
+/// and show text - `Tm`, `Td`, `TD`, `T*`, `Tj`, `TJ`, `'`, `"` - and ignores everything else.
+/// Without font metrics the advance width is estimated, so two links on one line may be attributed
+/// imperfectly; rotated text is not handled at all. A link whose text cannot be matched reports
+/// no text rather than a guess.
+fn text_runs(stream: &[u8]) -> Vec<TextRun> {
+    let mut runs = Vec::new();
+    let mut x = 0.0f64;
+    let mut y = 0.0f64;
+    let mut leading = 0.0f64;
+    let mut size = 12.0f64;
+    let mut operands: Vec<Operand> = Vec::new();
+
+    for token in Tokens::new(stream) {
+        match token {
+            Token::Number(n) => operands.push(Operand::Num(n)),
+            Token::String(s) => operands.push(Operand::Str(s)),
+            Token::Array(items) => operands.push(Operand::Arr(items)),
+            Token::Name => operands.push(Operand::Name),
+            Token::Op(op) => {
+                match op.as_str() {
+                    "Tf" => {
+                        if let Some(Operand::Num(n)) = operands.last() {
+                            size = *n;
+                        }
+                    }
+                    "Tm" => {
+                        // a b c d e f Tm: the translation is the fifth and sixth operand.
+                        let nums = operands
+                            .iter()
+                            .rev()
+                            .filter_map(|o| match o {
+                                Operand::Num(n) => Some(*n),
+                                _ => None,
+                            })
+                            .take(6)
+                            .collect::<Vec<_>>();
+                        if nums.len() == 6 {
+                            x = nums[4];
+                            y = nums[5];
+                        }
+                    }
+                    "Td" | "TD" => {
+                        let nums = operands
+                            .iter()
+                            .rev()
+                            .filter_map(|o| match o {
+                                Operand::Num(n) => Some(*n),
+                                _ => None,
+                            })
+                            .take(2)
+                            .collect::<Vec<_>>();
+                        if nums.len() == 2 {
+                            x += nums[1];
+                            y += nums[0];
+                            if op == "TD" {
+                                leading = -nums[0];
+                            }
+                        }
+                    }
+                    "T*" => y -= leading,
+                    "Tj" | "'" | "\"" => {
+                        if matches!(op.as_str(), "'" | "\"") {
+                            y -= leading;
+                        }
+                        if let Some(Operand::Str(s)) =
+                            operands.iter().rev().find(|o| matches!(o, Operand::Str(_)))
+                        {
+                            if !s.is_empty() {
+                                runs.push(TextRun {
+                                    x,
+                                    y,
+                                    text: s.clone(),
+                                });
+                                x += size * 0.5 * s.chars().count() as f64;
+                            }
+                        }
+                    }
+                    "TJ" => {
+                        if let Some(Operand::Arr(items)) =
+                            operands.iter().rev().find(|o| matches!(o, Operand::Arr(_)))
+                        {
+                            let joined: String = items.iter().filter_map(|i| i.as_str()).collect();
+                            if !joined.is_empty() {
+                                runs.push(TextRun {
+                                    x,
+                                    y,
+                                    text: joined.clone(),
+                                });
+                                x += size * 0.5 * joined.chars().count() as f64;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                operands.clear();
+            }
+        }
+    }
+    runs
+}
+
+enum Operand {
+    Num(f64),
+    Str(String),
+    /// A `TJ` array: numbers are kerning, strings are the glyph runs.
+    Arr(Vec<ArrItem>),
+    Name,
+}
+
+enum ArrItem {
+    /// A kerning adjustment between glyph runs, which the text read does not need.
+    Kern,
+    Str(String),
+}
+
+impl ArrItem {
+    fn as_str(&self) -> Option<String> {
+        match self {
+            ArrItem::Str(s) => Some(s.clone()),
+            ArrItem::Kern => None,
+        }
+    }
+}
+
+enum Token {
+    Number(f64),
+    String(String),
+    Array(Vec<ArrItem>),
+    /// A name such as `/F1`; the text read does not need it.
+    Name,
+    Op(String),
+}
+
+/// A minimal content-stream tokenizer: numbers, literal strings, arrays, names and operators.
+struct Tokens<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> Tokens<'a> {
+    fn new(b: &'a [u8]) -> Self {
+        Tokens { b, i: 0 }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.b.get(self.i).copied()
+    }
+}
+
+impl Iterator for Tokens<'_> {
+    type Item = Token;
+
+    fn next(&mut self) -> Option<Token> {
+        while let Some(c) = self.peek() {
+            if c.is_ascii_whitespace() || c == b'%' {
+                if c == b'%' {
+                    while self.peek().is_some_and(|c| c != b'\n') {
+                        self.i += 1;
+                    }
+                }
+                self.i += 1;
+            } else {
+                break;
+            }
+        }
+        let c = self.peek()?;
+        match c {
+            b'(' => {
+                let end = closing_paren(&self.b[self.i..])?;
+                let text = unescape(&self.b[self.i + 1..self.i + end]);
+                self.i += end + 1;
+                Some(Token::String(text))
+            }
+            b'<' if self.b.get(self.i + 1) != Some(&b'<') => {
+                let end = self.b[self.i..].iter().position(|b| *b == b'>')?;
+                let text = decode_hex(&self.b[self.i + 1..self.i + end]);
+                self.i += end + 1;
+                Some(Token::String(text))
+            }
+            b'[' => {
+                self.i += 1;
+                let mut items = Vec::new();
+                loop {
+                    while self.peek().is_some_and(|c| c.is_ascii_whitespace()) {
+                        self.i += 1;
+                    }
+                    match self.peek()? {
+                        b']' => {
+                            self.i += 1;
+                            break;
+                        }
+                        b'(' => {
+                            let end = closing_paren(&self.b[self.i..])?;
+                            items.push(ArrItem::Str(unescape(&self.b[self.i + 1..self.i + end])));
+                            self.i += end + 1;
+                        }
+                        b'<' => {
+                            let end = self.b[self.i..].iter().position(|b| *b == b'>')?;
+                            items.push(ArrItem::Str(decode_hex(&self.b[self.i + 1..self.i + end])));
+                            self.i += end + 1;
+                        }
+                        c if c == b'-' || c == b'.' || c.is_ascii_digit() => {
+                            let (n, used) = read_number(&self.b[self.i..])?;
+                            let _ = n;
+                            items.push(ArrItem::Kern);
+                            self.i += used;
+                        }
+                        _ => {
+                            self.i += 1;
+                        }
+                    }
+                }
+                Some(Token::Array(items))
+            }
+            b'/' => {
+                let start = self.i + 1;
+                self.i = start;
+                while self.peek().is_some_and(|c| !is_delim(c)) {
+                    self.i += 1;
+                }
+                let _ = start;
+                Some(Token::Name)
+            }
+            b'\'' | b'"' => {
+                self.i += 1;
+                Some(Token::Op((c as char).to_string()))
+            }
+            c if c == b'-' || c == b'.' || c.is_ascii_digit() => {
+                let (n, used) = read_number(&self.b[self.i..])?;
+                self.i += used;
+                Some(Token::Number(n))
+            }
+            _ => {
+                let start = self.i;
+                while self.peek().is_some_and(|c| !is_delim(c)) {
+                    self.i += 1;
+                }
+                if self.i == start {
+                    self.i += 1;
+                    return self.next();
+                }
+                Some(Token::Op(
+                    String::from_utf8_lossy(&self.b[start..self.i]).to_string(),
+                ))
+            }
+        }
+    }
+}
+
+fn is_delim(c: u8) -> bool {
+    c.is_ascii_whitespace()
+        || matches!(
+            c,
+            b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
+        )
+}
+
+/// Read a PDF number (integer or decimal) at the start of `b`.
+fn read_number(b: &[u8]) -> Option<(f64, usize)> {
+    let mut i = 0usize;
+    if b.get(i).is_some_and(|c| *c == b'-' || *c == b'+') {
+        i += 1;
+    }
+    while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+        i += 1;
+    }
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+            i += 1;
+        }
+    }
+    if i == 0 || (i == 1 && (b[0] == b'-' || b[0] == b'+')) {
+        return None;
+    }
+    let text = std::str::from_utf8(&b[..i]).ok()?;
+    text.parse::<f64>().ok().map(|n| (n, i))
+}
+
+/// The `[x0 y0 x1 y1]` of a `/Rect`, normalised so min/max do not depend on the corner order.
+fn rect_of(dict: &[u8]) -> Option<(f64, f64, f64, f64)> {
+    let at = find(dict, b"/Rect")? + b"/Rect".len();
+    let rest = skip_ws(&dict[at..]);
+    // The array opens with `[`, which is not a number.
+    let rest = rest.strip_prefix(b"[").unwrap_or(rest);
+    let close = rest.iter().position(|b| *b == b']')?;
+    let nums = rest[..close]
+        .split(|b| b.is_ascii_whitespace())
+        .filter(|t| !t.is_empty())
+        .filter_map(|t| std::str::from_utf8(t).ok()?.parse::<f64>().ok())
+        .collect::<Vec<_>>();
+    if nums.len() < 4 {
+        return None;
+    }
+    Some((
+        nums[0].min(nums[2]),
+        nums[1].min(nums[3]),
+        nums[0].max(nums[2]),
+        nums[1].max(nums[3]),
+    ))
+}
+
+/// The text drawn inside `rect` on the page that owns the annotation `annot_num`.
+fn link_text_from_page(bytes: &[u8], annot_num: u32, rect: (f64, f64, f64, f64)) -> Option<String> {
+    let content = page_content_for_annotation(bytes, annot_num)?;
+    let runs = text_runs(&content);
+    let mut words: Vec<String> = runs
+        .into_iter()
+        .filter(|r| r.x >= rect.0 && r.x <= rect.2 && r.y >= rect.1 && r.y <= rect.3)
+        .map(|r| r.text.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    words.dedup();
+    if words.is_empty() {
+        None
+    } else {
+        Some(words.join(" "))
+    }
+}
+
+/// Decoded content of the page object whose `/Annots` array references `annot_num`.
+fn page_content_for_annotation(bytes: &[u8], annot_num: u32) -> Option<Vec<u8>> {
+    let needle = format!("{annot_num} 0 R");
+    let mut search = 0usize;
+    while let Some(i) = find(&bytes[search..], b"/Annots") {
+        let at = search + i;
+        // The page's own object body, so the `/Contents` read stays within the page.
+        let obj_start = rfind(&bytes[..at], b" obj")?;
+        let start = rfind(&bytes[..obj_start], b" 0")?;
+        let num_start = bytes[..start].iter().rposition(|b| !b.is_ascii_digit())? + 1;
+        let page_num: u32 = std::str::from_utf8(&bytes[num_start..start])
+            .ok()?
+            .parse()
+            .ok()?;
+        let body = object_body(bytes, page_num)?;
+        if !find(body, needle.as_bytes()).is_some() {
+            search = at + b"/Annots".len();
+            continue;
+        }
+        // `/Contents` is a reference or an array of them.
+        let c_at = find(body, b"/Contents")? + b"/Contents".len();
+        let rest = skip_ws(&body[c_at..]);
+        let first = if rest.first() == Some(&b'[') {
+            skip_ws(&rest[1..])
+        } else {
+            rest
+        };
+        let num = first
+            .split(|b| b.is_ascii_whitespace())
+            .find_map(|t| std::str::from_utf8(t).ok()?.parse::<u32>().ok())?;
+        return stream_body(bytes, num);
+    }
+    None
+}
+
+/// The decoded bytes of the `stream` in object `num`.
+fn stream_body(bytes: &[u8], num: u32) -> Option<Vec<u8>> {
+    let body = object_body(bytes, num)?;
+    let at = find(body, b"stream")? + b"stream".len();
+    let mut start = at;
+    if body.get(start) == Some(&b'\r') {
+        start += 1;
+    }
+    if body.get(start) == Some(&b'\n') {
+        start += 1;
+    }
+    let end = find(&body[start..], b"endstream")? + start;
+    let data = &body[start..end];
+    let header = &body[..at];
+    if header_has_flate(header) {
+        inflate(data, MAX_STREAM_BYTES).or_else(|| Some(data.to_vec()))
+    } else {
+        Some(data.to_vec())
+    }
+}
+
+/// The object number of the `N 0 obj` that contains `offset`.
+fn object_number_at(bytes: &[u8], offset: usize) -> Option<u32> {
+    // `N G obj`: read the number before the generation, not the generation itself.
+    let head = &bytes[..offset.min(bytes.len())];
+    let at = rfind(head, b" obj")?;
+    let mut i = at;
+    let mut fields = Vec::new();
+    for _ in 0..2 {
+        while i > 0 && head[i - 1].is_ascii_whitespace() {
+            i -= 1;
+        }
+        let end = i;
+        while i > 0 && head[i - 1].is_ascii_digit() {
+            i -= 1;
+        }
+        if end == i {
+            return None;
+        }
+        fields.push(std::str::from_utf8(&head[i..end]).ok()?);
+    }
+    fields.last()?.parse().ok()
 }
 
 /// The annotation dictionary around `at`, as a byte range, for the link-text read.
