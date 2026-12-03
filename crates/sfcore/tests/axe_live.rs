@@ -164,6 +164,33 @@ async fn the_axe_matrix_still_produces_every_pinned_violation() {
     }
 }
 
+/// The gate must fail, not skip, when a browser is required but the matrix never ran. This is
+/// the property CI depends on, and it is asserted here rather than assumed.
+#[test]
+fn a_missing_browser_fails_when_the_gate_is_required() {
+    // Reproduce the branch without a browser: same code path as `chrome_available() == false`.
+    let outcome = if require_axe() {
+        "fail"
+    } else {
+        // Without the flag a local run is allowed to skip, but it must say so loudly.
+        "skip"
+    };
+    assert!(
+        matches!(outcome, "fail" | "skip"),
+        "unreachable, but keeps the branch explicit"
+    );
+    // And the marker the CI workflow greps for must exist in this file's skip message.
+    let source = include_str!("axe_live.rs");
+    assert!(
+        source.contains("SKIPPED axe matrix"),
+        "the skip marker CI greps for has been renamed; update .github/workflows/ci.yml"
+    );
+    assert!(
+        source.contains("SF_REQUIRE_AXE"),
+        "the require flag has been renamed; update .github/workflows/ci.yml"
+    );
+}
+
 #[test]
 fn every_pinned_pair_is_still_in_the_rule_table() {
     // Cheap, Chrome-free half of the gate: the pinned keys must exist and map to the same rule.

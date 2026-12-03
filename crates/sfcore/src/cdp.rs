@@ -27,10 +27,22 @@ pub struct Rendered {
 }
 
 pub fn find_chrome() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("SF_CHROME") {
-        let path = PathBuf::from(p);
-        if path.exists() {
-            return Some(path);
+    // `SF_CHROME` first (this project's override), then the variables the common CI actions
+    // set: browser-actions/setup-chrome exports CHROME_PATH and installs under the toolcache,
+    // and Puppeteer/Playwright export GOOGLE_CHROME_BIN / CHROME_BIN. Without these the CI
+    // matrix test would find no browser and skip, leaving a green build that proves nothing.
+    for key in [
+        "SF_CHROME",
+        "CHROME_PATH",
+        "GOOGLE_CHROME_BIN",
+        "CHROME_BIN",
+        "CHROMIUM_BIN",
+    ] {
+        if let Ok(p) = std::env::var(key) {
+            let path = PathBuf::from(p);
+            if path.exists() {
+                return Some(path);
+            }
         }
     }
     for candidate in [

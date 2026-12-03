@@ -25,10 +25,29 @@ jobs:
       # fixture matrix and crawls it through the real accessibility pipeline, so a behaviour
       # regression in run_axe fails the build instead of leaving a pinned list green.
       - name: Install Chrome for the accessibility gate
+        id: chrome
         uses: browser-actions/setup-chrome@v1
       - name: Axe behaviour gate
         env:
           SF_REQUIRE_AXE: "1"
-        run: cargo test --release -p sfcore --test axe_live -- --nocapture
+          # setup-chrome exports CHROME_PATH; cdp::find_chrome reads it. Pinning SF_CHROME as
+          # well means a change to that lookup cannot silently turn this into a skip.
+          SF_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          cargo test --release -p sfcore --test axe_live -- --nocapture | tee axe-gate.log
+          # A skip would print the SKIPPED line and still exit 0. Refuse that: the gate is
+          # only worth having if a real browser actually ran the matrix.
+          if grep -q "^SKIPPED axe matrix" axe-gate.log; then
+            echo "::error::The axe matrix was skipped, so no accessibility behaviour was proven."
+            exit 1
+          fi
+          grep -q "note: .* more axe rules now fire" axe-gate.log || true
       - name: Proven coverage report
         run: cargo test -p sfcore --test spec_coverage -- --nocapture
+      - name: Upload axe gate log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: axe-gate
+          path: axe-gate.log
+          if-no-files-found: warn
