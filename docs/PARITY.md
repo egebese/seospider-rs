@@ -9,7 +9,7 @@ Swing GUI — is not ported at all.
 ## The number that matters
 
 ```
-gate-enforced behavioural proof: 146/351 (42%)
+gate-enforced behavioural proof: 194/351 (55%)
 ```
 
 Produced by `proven_filter_count_is_measured_from_assertions`, which counts a filter only when
@@ -30,7 +30,7 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 | Measure | Value | Meaning |
 |---|---:|---|
 | Issue filters in registry | 351 | extracted from the 25.2.0 jar |
-| Gate-enforced behavioural proof | 146 (42%) | dedicated assertion per key; cannot be gamed by comments or ORs |
+| Gate-enforced behavioural proof | 194 (55%) | dedicated assertion per key; cannot be gamed by comments or ORs |
 | axe mapping asserted | 95 rules | two-way filter ↔ rule manifest; the rules need a browser to execute |
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
 | Predicate implemented, unasserted | ~110 | the remaining crawling filters |
@@ -102,6 +102,12 @@ a fixture exposed:
     filters were dead.
 19. The URL tab's `All` filter was emitted only for internal **non-HTML** pages, so
     `URL: All` exported images and PDFs and nothing else.
+20. A robots-blocked page was created without a content kind, so
+    `RESPONSE_CODE_INTERNAL_BLOCKED` could never fire — every blocked page looked like a
+    blocked resource.
+21. `h2_non_sequential` compared the headings *before* the first H2, a set that cannot
+    contain an H2, so the filter was unreachable. It now looks for a skipped level after the
+    first H2.
 
 ## Deliberate differences
 

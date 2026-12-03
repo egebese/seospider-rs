@@ -388,8 +388,27 @@ pub fn parse(html: &str, base_url: &Url) -> Extraction {
     if let Some(first_h1) = ex.heading_sequence.iter().position(|h| h == "h1") {
         ex.h1_non_sequential = first_h1 > 0;
     }
+    // An H2 is out of sequence when a deeper heading level appears before the first H2
+    // (h2 then h4 without an h3), which is the skip the H2 tab reports. Comparing against
+    // the slice *before* the first H2 could never match, because by definition none of it
+    // is an H2.
     if let Some(first_h2) = ex.heading_sequence.iter().position(|h| h == "h2") {
-        ex.h2_non_sequential = ex.heading_sequence.iter().take(first_h2).any(|h| h == "h2");
+        let level = |tag: &str| {
+            tag.trim_start_matches('h')
+                .parse::<u8>()
+                .ok()
+                .filter(|l| (1..=6).contains(l))
+        };
+        let mut last = 2u8;
+        for tag in ex.heading_sequence.iter().skip(first_h2) {
+            if let Some(l) = level(tag) {
+                if l > last + 1 {
+                    ex.h2_non_sequential = true;
+                    break;
+                }
+                last = l;
+            }
+        }
     }
 
     // link elements: canonical, hreflang, amp, pagination, css, fonts, mobile alternate

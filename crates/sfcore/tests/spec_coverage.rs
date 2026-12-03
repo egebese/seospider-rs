@@ -437,7 +437,7 @@ fn proven_by_suites(sources: &[&str]) -> std::collections::BTreeSet<String> {
             if body.contains("||") {
                 continue;
             }
-            for pattern in ["flagged(", ".any(|i| i == "] {
+            for pattern in ["flagged(", ".any(|i| i == ", "fires(&"] {
                 let mut rest = body;
                 while let Some(pos) = rest.find(pattern) {
                     let before = &rest[..pos];
@@ -475,6 +475,7 @@ const BEHAVIOUR_SUITES: &[&str] = &[
     include_str!("connector_behaviour.rs"),
     include_str!("issue_behaviour_http2.rs"),
     include_str!("issue_behaviour_http3.rs"),
+    include_str!("issue_behaviour_http4.rs"),
 ];
 
 #[test]
@@ -510,13 +511,21 @@ fn proven_filter_count_is_measured_from_assertions() {
         registry.len(),
         pct
     );
+    if std::env::var("SF_DUMP_PROVEN").is_ok() {
+        let mut all: Vec<&String> = proven.iter().collect();
+        all.sort();
+        println!(
+            "PROVEN_LIST {}",
+            all.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(",")
+        );
+    }
     // The axe rules are proven as a mapping (`axe_manifest.rs`), not as a firing predicate:
     // executing them needs a browser. Report the two kinds separately so neither is inflated.
     let axe_mapped = sfcore::accessibility::RULES.key_to_rule.len();
     eprintln!("axe mapping asserted (separate kind of proof): {axe_mapped} rules");
     // Floor only: raise it when new dedicated assertions land. Never lower it to pass.
     assert!(
-        proven.len() >= 146,
+        proven.len() >= 194,
         "proven coverage dropped to {}/{}: add dedicated assertions instead of lowering this floor",
         proven.len(),
         registry.len()

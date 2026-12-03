@@ -811,6 +811,12 @@ fn handle_result(
     }
     // robots.txt blocking also affects whether a response was even requested
     if blocked && cfg.robots_txt_mode == RobotsTxtMode::Respect {
+        // A blocked document has no response, and it is still an HTML document: without the
+        // kind the blocked filters cannot tell an HTML block from a blocked resource.
+        page.kind = match task.kind {
+            TaskKind::Resource(k) => k,
+            TaskKind::Document => ContentKind::Html,
+        };
         page.status_code = 0;
         page.status = "Blocked by robots.txt".into();
     }
@@ -1042,6 +1048,13 @@ fn queue_link(
                     RobotsTxtMode::Respect => {
                         // record a blocked row without requesting it
                         let mut page = Page::new(&url);
+                        // A blocked document is still an HTML document. Without the kind the
+                        // blocked-vs-blocked-resource filters cannot be told apart.
+                        page.kind = match kind {
+                            TaskKind::Resource(k) => k,
+                            TaskKind::Document => ContentKind::Html,
+                        };
+                        page.content_type = Some("text/html".into());
                         page.status_code = 0;
                         page.status = "Blocked by robots.txt".into();
                         page.indexability = Indexability::NonIndexable;

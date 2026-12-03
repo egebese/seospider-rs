@@ -54,3 +54,11 @@ pub fn fires_any(crawl: &Crawl, url: &str) {
         .unwrap_or_default();
     panic!("HARVEST {url} => {issues:?}");
 }
+
+/// True when `key` is present on `url`. For assertions that need to explain more than a bool.
+pub fn fires_ok(crawl: &Crawl, url: &str, key: &str) -> bool {
+    crawl
+        .by_url(url)
+        .map(|p| p.issues.iter().any(|i| i == key))
+        .unwrap_or(false)
+}
