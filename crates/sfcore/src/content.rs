@@ -171,29 +171,49 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// Digital carbon estimate and the A-F rating (Sustainable Web Design model, as the
-/// Spider's Carbon Rating uses).
-pub fn carbon(bytes: u64, green_hosting: bool) -> (f64, char) {
-    let gb = bytes as f64 / 1_000_000_000.0;
-    let energy = gb * 0.81; // kWh per GB, SWD model
-    let mut grams = energy * 442.0;
-    if green_hosting {
-        grams *= 0.2;
+/// Grammes of CO2 per transferred byte, from `uk.co.screamingfrog.utils.co2.HostGreenType`.
+pub const GRAMS_PER_BYTE_GREEN: f64 = 1.2103E-7;
+/// The same for a host that is not green.
+pub const GRAMS_PER_BYTE_DEFAULT: f64 = 1.482E-7;
+
+/// The Spider's carbon rating bands, from `uk.co.screamingfrog.utils.co2.id`.
+///
+/// Each entry is `(label, upper bound in grammes)`, tested in order with `<=`, so anything
+/// above the last bound is F. Note this is a seven-band scale and the first band is `A+`,
+/// not a six-band A–F one.
+pub const CARBON_RATINGS: &[(&str, f64)] = &[
+    ("A+", 95.0),
+    ("A", 186.0),
+    ("B", 341.0),
+    ("C", 493.0),
+    ("D", 656.0),
+    ("E", 846.0),
+    ("F", 847.0),
+];
+
+/// `uk.co.screamingfrog.utils.co2.id1595569444.id1595569444`: first band whose bound is not
+/// exceeded, F beyond all of them.
+pub fn carbon_rating(grams: f64) -> &'static str {
+    for (label, bound) in CARBON_RATINGS {
+        if grams <= *bound {
+            return label;
+        }
     }
-    let rating = if grams <= 0.095 {
-        'A'
-    } else if grams <= 0.186 {
-        'B'
-    } else if grams <= 0.341 {
-        'C'
-    } else if grams <= 0.543 {
-        'D'
-    } else if grams <= 0.849 {
-        'E'
+    "F"
+}
+
+/// Grammes of CO2 for a transferred byte count.
+///
+/// The Spider computes `(green ? 1.2103E-7 : 1.482E-7) * bytes * 1000` — the ×1000 is in
+/// `PageData.id398034486`, so the constants are per byte and there is no energy model step.
+pub fn carbon(transferred_bytes: u64, green_web_host: bool) -> (f64, &'static str) {
+    let per_byte = if green_web_host {
+        GRAMS_PER_BYTE_GREEN
     } else {
-        'F'
+        GRAMS_PER_BYTE_DEFAULT
     };
-    (grams, rating)
+    let grams = per_byte * transferred_bytes as f64 * 1000.0;
+    (grams, carbon_rating(grams))
 }
 
 pub fn cosine(a: &[f32], b: &[f32]) -> f64 {
@@ -227,6 +247,30 @@ mod tests {
     fn counts_words_and_sentences() {
         assert_eq!(word_count("Hello there, world! This is a test."), 7);
         assert_eq!(sentence_count("One. Two! Three?"), 3);
+    }
+
+    #[test]
+    fn carbon_uses_the_spiders_per_byte_constants() {
+        // Expected values computed independently from the two constants in
+        // uk.co.screamingfrog.utils.co2.HostGreenType and the formula in PageData.
+        let cases = [
+            (100_000u64, false, 14.82, "A+"),
+            (500_000, false, 74.1, "A+"),
+            (1_000_000, false, 148.2, "A"),
+            (1_000_000, true, 121.03, "A"),
+            (2_000_000, false, 296.4, "B"),
+            (3_000_000, false, 444.6, "C"),
+            (5_000_000, false, 741.0, "E"),
+            (10_000_000, false, 1482.0, "F"),
+        ];
+        for (bytes, green, expected_grams, expected_rating) in cases {
+            let (grams, rating) = carbon(bytes, green);
+            assert!(
+                (grams - expected_grams).abs() < 1e-9,
+                "{bytes} bytes green={green}: grams were {grams}, expected {expected_grams}"
+            );
+            assert_eq!(rating, expected_rating, "{bytes} bytes green={green}");
+        }
     }
 
     #[test]

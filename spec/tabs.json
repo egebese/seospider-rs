@@ -455,7 +455,12 @@
   "name": "custom_extraction",
   "title": "Custom Extraction",
   "description": "Internal HTML pages with 2xx response",
-  "filters": []
+  "filters": [
+   {
+    "key": "extractor",
+    "label": "Extractor {0}"
+   }
+  ]
  },
  {
   "name": "custom_search",
@@ -465,6 +470,10 @@
    {
     "key": "all",
     "label": "All"
+   },
+   {
+    "key": "filter",
+    "label": "Filter {0}"
    }
   ]
  },
@@ -472,7 +481,12 @@
   "name": "custom_javascript",
   "title": "Custom JavaScript",
   "description": "Internal HTML pages with 2xx response",
-  "filters": []
+  "filters": [
+   {
+    "key": "extractor",
+    "label": "Extractor {0}"
+   }
+  ]
  },
  {
   "name": "directives",
@@ -546,6 +560,10 @@
    {
     "key": "refresh",
     "label": "Refresh"
+   },
+   {
+    "key": "outside_head",
+    "label": "Outside <head>"
    }
   ]
  },
@@ -942,10 +960,6 @@
     "label": "Server Error (5xx)"
    },
    {
-    "key": "error",
-    "label": "All Error (4xx 5xx & No Response)"
-   },
-   {
     "key": "all.internal",
     "label": "Internal All"
    },
@@ -998,10 +1012,6 @@
     "label": "Internal Server Error (5xx)"
    },
    {
-    "key": "error.internal",
-    "label": "Internal All Error (4xx 5xx & No Response)"
-   },
-   {
     "key": "all.external",
     "label": "External All"
    },
@@ -1044,10 +1054,6 @@
    {
     "key": "servererror.external",
     "label": "External Server Error (5xx)"
-   },
-   {
-    "key": "error.external",
-    "label": "External All Error (4xx 5xx & No Response)"
    }
   ]
  },
@@ -1444,19 +1450,106 @@
   "name": "validation",
   "title": "Validation",
   "description": "Internal URLs with 2xx response",
-  "filters": []
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "invalid_elements_in_head",
+    "label": "Invalid HTML Elements in <head>"
+   },
+   {
+    "key": "head_not_first_element",
+    "label": "<head> Not First In <html> Element"
+   },
+   {
+    "key": "missing_head",
+    "label": "Missing <head> Tag"
+   },
+   {
+    "key": "multiple_heads",
+    "label": "Multiple <head> Tags"
+   },
+   {
+    "key": "missing_body",
+    "label": "Missing <body> Tag"
+   },
+   {
+    "key": "multiple_bodies",
+    "label": "Multiple <body> Tags"
+   },
+   {
+    "key": "document_over_15_mb",
+    "label": "HTML Document Over 15MB"
+   },
+   {
+    "key": "resource_over_15_mb",
+    "label": "Resource Over 15MB"
+   },
+   {
+    "key": "document_over_x_mb",
+    "label": "HTML Document Over {0}MB"
+   },
+   {
+    "key": "resource_over_x_mb",
+    "label": "Resource Over {0}MB"
+   },
+   {
+    "key": "body_element_preceding_html",
+    "label": "<body> Element Preceding <html>"
+   },
+   {
+    "key": "high_carbon_rating",
+    "label": "High Carbon Rating"
+   }
+  ]
  },
  {
   "name": "mobile",
   "title": "Mobile",
   "description": "",
-  "filters": []
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   },
+   {
+    "key": "viewport_not_set",
+    "label": "Viewport Not Set"
+   },
+   {
+    "key": "target_size",
+    "label": "Target Size"
+   },
+   {
+    "key": "content_not_sized_correctly",
+    "label": "Content Not Sized Correctly"
+   },
+   {
+    "key": "illegible_font_size",
+    "label": "Illegible Font Size"
+   },
+   {
+    "key": "unsupported_plugins",
+    "label": "Contains Unsupported Plugins"
+   },
+   {
+    "key": "mobile_alt",
+    "label": "Mobile Alternate Link"
+   }
+  ]
  },
  {
   "name": "ai",
   "title": "AI",
   "description": "Internal HTML URLs with 2xx response",
-  "filters": []
+  "filters": [
+   {
+    "key": "all",
+    "label": "All"
+   }
+  ]
  },
  {
   "name": "accessibility",

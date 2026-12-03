@@ -242,10 +242,18 @@ fn every_tab_filter_is_registered() {
         "ai",
         "link_metrics",
     ] {
-        assert!(
-            sfcore::spec::tab(tab).is_some(),
-            "tab {tab} missing from the spec"
-        );
+        let found =
+            sfcore::spec::tab(tab).unwrap_or_else(|| panic!("tab {tab} missing from the spec"));
+        // A tab whose filter list is empty can advertise nothing and export nothing: this
+        // is exactly how Validation and Mobile shipped with zero filters, because the
+        // extractor only looked for `filter.`-prefixed translation keys. Dashboards and
+        // the extractor tabs are the only tabs without a filter list.
+        if !matches!(tab, "custom_extraction" | "custom_javascript") && tab != "dashboard" {
+            assert!(
+                !found.filters.is_empty(),
+                "tab {tab} has an empty filter list, so none of its filters can be exported"
+            );
+        }
     }
 }
 

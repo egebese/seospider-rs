@@ -70,7 +70,6 @@ Eight gates, deliberately separated:
 | Connector clients partially live-verified | The PSI client was exercised against the real endpoint: the quota-error path is pinned by a captured 429 body, and `parse_row` is pinned by a real success payload shape. GSC and GA4 still need OAuth. |
 
 | Link score | Documented depth-flow split of 10 per start URL; the original weighting is not public. |
-| Carbon rating | Sustainable Web Design model on the same A–F scale. |
 | Storage | SQLite + `crawl.json.gz`, not Derby. |
 
 ## Bugs the behavioural tests found

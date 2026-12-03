@@ -1,18 +1,17 @@
 {
  "crawloverview": {
-  "filename": "crawl_overview",
-  "headings": []
+  "headings": [],
+  "filename": "Crawl Overview Report by the Screaming Frog SEO Spider ({0})"
  },
  "custom_summary_report": {
-  "filename": "custom_summary_report",
-  "headings": []
+  "headings": [],
+  "filename": "custom_summary_report"
  },
  "crawldiffoverview": {
-  "filename": "Comparison Crawl Overview Report by the Screaming Frog SEO Spider ({0})",
-  "headings": []
+  "headings": [],
+  "filename": "Comparison Crawl Overview Report by the Screaming Frog SEO Spider ({0})"
  },
  "links": {
-  "filename": "links",
   "headings": [
    [
     "type",
@@ -94,10 +93,10 @@
     "link_position",
     "Link Position"
    ]
-  ]
+  ],
+  "filename": "links"
  },
  "queued_urls": {
-  "filename": "queued_urls",
   "headings": [
    [
     "crawl_depth",
@@ -107,43 +106,43 @@
     "url",
     "URL"
    ]
-  ]
+  ],
+  "filename": "Queued URLs Report"
  },
  "images_missing_alt_text": {
-  "filename": "Images Missing Alt Text Inlinks",
-  "headings": []
+  "headings": [],
+  "filename": "Images Missing Alt Text Inlinks"
  },
  "images_missing_alt_attribute": {
-  "filename": "Images Missing Alt Attribute Inlinks",
-  "headings": []
+  "headings": [],
+  "filename": "Images Missing Alt Attribute Inlinks"
  },
  "combined_images_missing_alt": {
-  "filename": "Images Missing Alt Attribute & Text Inlinks",
-  "headings": []
+  "headings": [],
+  "filename": "Images Missing Alt Attribute & Text Inlinks"
  },
  "images_missing_image_title": {
-  "filename": "Images Missing Title Inlinks",
-  "headings": []
+  "headings": [],
+  "filename": "Images Missing Title Inlinks"
  },
  "oversized_images": {
-  "filename": "Images Over X kB Inlinks",
-  "headings": []
+  "headings": [],
+  "filename": "Images Over X kB Inlinks"
  },
  "alt_text_too_long": {
-  "filename": "Images with Alt Text Over X Characters",
   "headings": [
    [
     "length",
     "Length"
    ]
-  ]
+  ],
+  "filename": "Images with Alt Text Over X Characters"
  },
  "incorrectly_sized_images": {
-  "filename": "Incorrectly Sized Images",
-  "headings": []
+  "headings": [],
+  "filename": "Incorrectly Sized Images"
  },
  "crawl_path": {
-  "filename": "crawl_path",
   "headings": [
    [
     "crawl_depth",
@@ -185,10 +184,10 @@
     "follow",
     "Follow"
    ]
-  ]
+  ],
+  "filename": "crawl_path"
  },
  "all_hreflang": {
-  "filename": "all_hreflang_urls",
   "headings": [
    [
     "source",
@@ -202,10 +201,10 @@
     "hreflang",
     "hreflang"
    ]
-  ]
+  ],
+  "filename": "all_hreflang_urls"
  },
  "hreflang_inconsistent_links": {
-  "filename": "hreflang_inconsistent_language_return_links",
   "headings": [
    [
     "url_with_inconsistent",
@@ -227,10 +226,10 @@
     "actual",
     "Actual Language"
    ]
-  ]
+  ],
+  "filename": "hreflang_inconsistent_language_return_links"
  },
  "hreflang_missing_links": {
-  "filename": "hreflang_missing_return_links",
   "headings": [
    [
     "url_missing_return",
@@ -252,10 +251,10 @@
     "hreflang",
     "hreflang"
    ]
-  ]
+  ],
+  "filename": "hreflang_missing_return_links"
  },
  "hreflang_no_index_return_links": {
-  "filename": "hreflang_no_index_return_links",
   "headings": [
    [
     "url",
@@ -269,10 +268,10 @@
     "language",
     "Language"
    ]
-  ]
+  ],
+  "filename": "hreflang_no_index_return_links"
  },
  "hreflang_non_canonical_links": {
-  "filename": "hreflang_non_canonical_return_links",
   "headings": [
    [
     "url",
@@ -286,19 +285,19 @@
     "canonical",
     "Canonical"
    ]
-  ]
+  ],
+  "filename": "hreflang_non_canonical_return_links"
  },
  "insecure_form_urls": {
-  "filename": "insecure_form_urls",
   "headings": [
    [
     "form_action_link",
     "Form Action Link"
    ]
-  ]
+  ],
+  "filename": "insecure_form_urls"
  },
  "coverage": {
-  "filename": "coverage",
   "headings": [
    [
     "resource",
@@ -324,10 +323,10 @@
     "unused_urls",
     "Unused URLs"
    ]
-  ]
+  ],
+  "filename": "coverage"
  },
  "language_error": {
-  "filename": "spelling_and_grammar_errors",
   "headings": [
    [
     "url",
@@ -373,10 +372,10 @@
     "page_section",
     "Page Section"
    ]
-  ]
+  ],
+  "filename": "spelling_and_grammar_errors"
  },
  "language_error_summary": {
-  "filename": "language_error_summary",
   "headings": [
    [
     "error",
@@ -406,10 +405,10 @@
     "sample_url",
     "Sample URL"
    ]
-  ]
+  ],
+  "filename": "language_error_summary"
  },
  "orphan_pages": {
-  "filename": "orphan_pages",
   "headings": [
    [
     "url",
@@ -419,10 +418,10 @@
     "source",
     "Source"
    ]
-  ]
+  ],
+  "filename": "orphan_pages"
  },
  "pagespeed_opportunities": {
-  "filename": "pagespeed_opportunities_summary",
   "headings": [
    [
     "opportunity",
@@ -452,10 +451,10 @@
     "average_savings_size_bytes",
     "Average Savings Size Bytes"
    ]
-  ]
+  ],
+  "filename": "pagespeed_opportunities_summary"
  },
  "pagespeed": {
-  "filename": "pagespeed",
   "headings": [
    [
     "source_page",
@@ -597,10 +596,10 @@
     "main_thread_time",
     "Main Thread Time (ms)"
    ]
-  ]
+  ],
+  "filename": "pagespeed"
  },
  "accessibility": {
-  "filename": "accessibility",
   "headings": [
    [
     "location",
@@ -618,10 +617,10 @@
     "help_url",
     "Help URL"
    ]
-  ]
+  ],
+  "filename": "accessibility"
  },
  "path_type": {
-  "filename": "path_type",
   "headings": [
    [
     "type",
@@ -643,10 +642,10 @@
     "alt_text",
     "Alt Text"
    ]
-  ]
+  ],
+  "filename": "path_type"
  },
  "serp_summary": {
-  "filename": "serp_summary",
   "headings": [
    [
     "description",
@@ -668,10 +667,10 @@
     "character_length",
     "Character Length"
    ]
-  ]
+  ],
+  "filename": "serp_summary"
  },
  "structured_data_detailed": {
-  "filename": "structured_data_detailed",
   "headings": [
    [
     "url",
@@ -709,19 +708,19 @@
     "issue",
     "Issue {0}"
    ]
-  ]
+  ],
+  "filename": "structured_data_detailed"
  },
  "structured_data_google_features": {
-  "filename": "google_rich_results_features_report",
   "headings": [
    [
     "address",
     "Address"
    ]
-  ]
+  ],
+  "filename": "google_rich_results_features_report"
  },
  "structured_data_google_features_summary": {
-  "filename": "google_rich_results_features_summary_report",
   "headings": [
    [
     "rich_results_feature",
@@ -771,10 +770,10 @@
     "sample_url",
     "Sample URL"
    ]
-  ]
+  ],
+  "filename": "google_rich_results_features_summary_report"
  },
  "structured_data_error_summary": {
-  "filename": "structured_data_error_summary_report",
   "headings": [
    [
     "name",
@@ -804,10 +803,10 @@
     "sample_affected",
     "Sample URL Affected"
    ]
-  ]
+  ],
+  "filename": "structured_data_error_summary_report"
  },
  "structured_data_error": {
-  "filename": "structured_data_error_report",
   "headings": [
    [
     "address",
@@ -833,10 +832,10 @@
     "issue_message",
     "Issue Message"
    ]
-  ]
+  ],
+  "filename": "structured_data_error_report"
  },
  "javascript_error_summary": {
-  "filename": "chrome_console_log_summary_report",
   "headings": [
    [
     "level",
@@ -854,30 +853,30 @@
     "sample_affected",
     "Sample URL Affected"
    ]
-  ]
+  ],
+  "filename": "chrome_console_log_summary_report"
  },
  "redirects": {
-  "filename": "redirects",
-  "headings": []
+  "headings": [],
+  "filename": "redirects"
  },
  "redirects_error": {
-  "filename": "redirects_to_error",
-  "headings": []
+  "headings": [],
+  "filename": "redirects_to_error"
  },
  "redirect_chains": {
-  "filename": "redirect_chains",
-  "headings": []
+  "headings": [],
+  "filename": "redirect_chains"
  },
  "redirect_and_canonical_chains": {
-  "filename": "redirect_and_canonical_chains",
-  "headings": []
+  "headings": [],
+  "filename": "redirect_and_canonical_chains"
  },
  "canonical_chains": {
-  "filename": "canonical_chains",
-  "headings": []
+  "headings": [],
+  "filename": "canonical_chains"
  },
  "chains_reports": {
-  "filename": "chains_reports",
   "headings": [
    [
     "chain_type",
@@ -959,6 +958,7 @@
     "source",
     "Source"
    ]
-  ]
+  ],
+  "filename": "chains_reports"
  }
 }

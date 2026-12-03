@@ -647,6 +647,8 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             "VALIDATION_BODY_ELEMENT_PRECEDING_HTML",
             page.head_not_first && page.missing_head,
         );
+        // `id957427696.id1274404172` compares the rating's ordinal against E, so F and
+        // anything above E fires; E itself does not.
         push(
             &mut out,
             "VALIDATION_HIGH_CARBON_RATING",

@@ -131,9 +131,13 @@ contract `app record` would have pinned for commands.
 |---|---|---|
 | Title/description pixel width | per-glyph width table (9.5px / 6.8px base) | the original uses Java font metrics for a specific font |
 | Link score | documented depth-flow split of 10 per start URL | the original's weighting is internal |
-| Carbon rating | Sustainable Web Design model (0.81 kWh/GB, 442 g/kWh) | matches the rating scale; exact gram values differ |
 | Crawl storage | SQLite + gzipped JSON | the original uses an embedded Derby database |
 | axe-core | static subset only | executing axe-core needs a browser automation loop |
+
+Carbon rating is no longer approximated either: `content.rs` uses the enum's own bands
+(`A+` ≤ 95 g, `A` ≤ 186, `B` ≤ 341, `C` ≤ 493, `D` ≤ 656, `E` ≤ 846, else `F`) and the
+distribution's per-byte constants (`HostGreenType`: 1.482E-7 g/byte, or 1.2103E-7 g/byte
+for green hosting) multiplied by transferred bytes × 1000, gated on `extractPageSize`.
 
 Near duplicates are no longer approximated: `crates/sfcore/src/minhash.rs` is a byte-exact
 port of `org.codelibs.minhash` 0.5.0 as `DuplicateConfig` drives it — whitespace-word

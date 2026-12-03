@@ -402,6 +402,10 @@ pub struct SpiderConfig {
     pub enable_near_duplicates: bool,
     pub near_duplicate_threshold: u32,
     pub only_check_indexable_for_duplicates: bool,
+    /// `crawlConfig.isGreenWebHost`: whether the host is served by green hosting, which
+    /// switches the carbon model's per-byte constant (`HostGreenType.GREEN_TRUE`).
+    #[serde(alias = "isGreenWebHost")]
+    pub green_web_host: bool,
     pub spelling_and_grammar_mode: SpellingGrammarMode,
     pub spelling_and_grammar_language: String,
 
@@ -615,6 +619,7 @@ impl Default for SpiderConfig {
             enable_near_duplicates: false,
             near_duplicate_threshold: 90,
             only_check_indexable_for_duplicates: true,
+            green_web_host: false,
             spelling_and_grammar_mode: SpellingGrammarMode::Disabled,
             spelling_and_grammar_language: "en".into(),
 
@@ -747,6 +752,8 @@ pub fn category_keys(category: &str) -> Vec<String> {
             "respect",
             "show",
             "assume",
+            // SpiderCrawlConfig.isGreenWebHost: green hosting lowers the carbon figure.
+            "greenWebHost",
         ],
         "limits" => &[
             "limit",

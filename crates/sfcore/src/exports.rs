@@ -105,11 +105,33 @@ pub fn find_filter_key(tab: &str, filter_label: &str) -> Option<String> {
         f.label.to_ascii_lowercase() == needle
             || f.key.eq_ignore_ascii_case(&needle.replace(' ', "_"))
     })?;
+    // Most tabs label a filter `tab.<tab>.filter.<key>`, but Validation and Mobile write
+    // the label as a bare `tab.<tab>.<key>`. Accept either, otherwise those two tabs can
+    // list a filter that then fails to resolve to its filter key.
+    let with_filter = format!("tab.{}.filter.{}", tab, f.key);
+    let with_rule = format!("tab.{}.rule.{}", tab, f.key);
+    let bare = format!("tab.{}.{}", tab, f.key);
+    // Several labels map to more than one filter key. The one that belongs to this tab wins:
+    // `tab.mobile.viewport_not_set` is the Mobile tab's own key (`..._DEPRECATED` in the enum,
+    // which is the live one here), while `menu.report.pagespeed.insight.viewport_not_set` is a
+    // PageSpeed report label that happens to share the text. A name-based DEPRECATED check
+    // gets this wrong, so the label namespace decides, then the lowest index for stability.
     spec::FILTERS
         .iter()
-        .find(|fs| {
-            fs.label_key
-                .eq_ignore_ascii_case(&format!("tab.{}.filter.{}", tab, f.key))
+        .filter(|fs| {
+            fs.label_key.eq_ignore_ascii_case(&with_filter)
+                || fs.label_key.eq_ignore_ascii_case(&with_rule)
+                || fs.label_key.eq_ignore_ascii_case(&bare)
+        })
+        .min_by_key(|fs| {
+            let own = fs.label_key.to_ascii_lowercase();
+            let own_tab = own.starts_with(&format!("tab.{tab}."));
+            // Order of preference: the tab's own label namespace, then a key that is not a
+            // deprecated alias, then the lowest enum index. Mobile's live key is itself
+            // `_DEPRECATED` in the enum, so the namespace has to come first; Validation has
+            // three keys on one label, where the plain name must beat the two aliases.
+            let deprecated = fs.filter_key.contains("DEPRECATED");
+            (!own_tab, deprecated, fs.idx)
         })
         .map(|fs| fs.filter_key.clone())
 }
@@ -212,7 +234,14 @@ pub fn columns_for_tab(tab: &str, cfg: &SpiderConfig) -> Vec<String> {
             "X-Content-Type-Options Header",
             "Referrer-Policy Header",
         ]),
-        "validation" => push(&["Invalid Elements in Head", "Head Count", "Body Count"]),
+        // `uk.co.screamingfrog.seospider.q.a.id70930359` is the Validation tab, and the last
+        // column it registers is the carbon rating (`n.b.id780357196`).
+        "validation" => push(&[
+            "Invalid Elements in Head",
+            "Head Count",
+            "Body Count",
+            "Carbon Rating",
+        ]),
         "content" => push(&[
             "Word Count",
             "Text Ratio",

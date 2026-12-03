@@ -754,8 +754,12 @@ fn page_from(task: &Task, res: &FetchResult, cfg: &SpiderConfig) -> Page {
             }
         }
     }
-    if let Some(body) = &res.body {
-        let (grams, rating) = crate::content::carbon(body.len() as u64, false);
+    // The Spider sets the carbon figure only when it is extracting page size
+    // (`crawlConfig.extractPageSize`), and it measures the transferred bytes of the HTML
+    // document, not the decoded body length.
+    if cfg.extract_page_size {
+        let transferred = page.transferred_bytes.unwrap_or(res.body_len);
+        let (grams, rating) = crate::content::carbon(transferred, cfg.green_web_host);
         page.carbon_grams = Some(grams);
         page.carbon_rating = Some(rating.to_string());
     }

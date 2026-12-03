@@ -93,6 +93,24 @@ def main():
             for kk, vv in d.items()
             if kk.startswith("rule.")
         ]
+        # Validation and Mobile write their filter labels as bare keys directly under the
+        # tab (e.g. `tab.validation.high_carbon_rating`), with no `filter.` prefix. Without
+        # this both tabs came out with an empty filter list, so no filter of either tab
+        # could be exported. `all` is the built-in "everything" pseudo-filter and is kept.
+        descriptions = {d.get("description", "")}
+        for kk, vv in d.items():
+            if kk.startswith("filter.") or kk.startswith("rule."):
+                continue
+            if kk in ("title", "description") or "." in kk:
+                continue
+            # Some tabs also carry prose keys here (`<tab>.refresh_description`). They are
+            # named for it, so the key decides; matching on the *value* would also drop the
+            # real `all` filter, whose label is just "All".
+            if vv in descriptions and kk != "all":
+                continue
+            if kk.endswith("_description") or kk == "name":
+                continue
+            filters.append({"key": kk, "label": vv})
         tabs_out.append(
             {
                 "name": name,
@@ -133,6 +151,21 @@ def main():
                 "label": kv.get(m.group(5), m.group(5).split(".")[-1]),
             }
         )
+
+    # A tab label only counts as a filter if SeoElementFilterKey defines it. A few tab keys
+    # are not filters at all: `tab.responsecode.error[.internal|.external]` ("All Error
+    # (4xx 5xx & No Response)") has no enum entry because the Spider enumerates each 4xx/5xx
+    # band separately, so listing it produced a filter that could never be exported.
+    known_labels = {k["labelKey"] for k in keys}
+    for t in tabs_out:
+        t["filters"] = [
+            f
+            for f in t["filters"]
+            if f"tab.{t['name']}.{f['key']}" in known_labels
+            or f"tab.{t['name']}.filter.{f['key']}" in known_labels
+            or f"tab.{t['name']}.rule.{f['key']}" in known_labels
+        ]
+    write("tabs.json", tabs_out)
 
     # ---------- issue registry (type + priority) ----------
     reg = open(
