@@ -266,7 +266,15 @@ def main():
         capture_output=True,
         text=True,
     ).stdout
-    cols = [c for c in out.split("\n") if c and "%" not in c and "+" not in c]
+    # Keep only plain string literals. Filtering on `%`/`+` used to drop Java source lines but
+    # also dropped the real column "Unique Inlinks % of Total"; filtering on "was this a single
+    # literal, not code" keeps that column and rejects the constructor lines that build a label
+    # with `.formatted(...)` or concatenation.
+    cols = [
+        c
+        for c in (line.strip() for line in out.split("\n"))
+        if c and ".formatted(" not in c and not c.startswith("super(") and '" +' not in c
+    ]
     write("columns.json", cols)
 
     # ---------- configuration keys + descriptions ----------

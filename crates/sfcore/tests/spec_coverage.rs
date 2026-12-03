@@ -228,7 +228,7 @@ fn every_export_column_has_a_value_resolver() {
         missing.is_empty(),
         "columns with no resolver arm: {missing:?}"
     );
-    assert_eq!(sfcore::spec::COLUMNS.len(), 108);
+    assert_eq!(sfcore::spec::COLUMNS.len(), 112);
 }
 
 #[test]
@@ -733,5 +733,33 @@ fn every_test_file_is_tracked_by_git() {
     assert!(
         missing.is_empty(),
         "these test files exist on disk but are not committed, so CI never runs them: {missing:?}"
+    );
+}
+
+/// The shipped skill reference must list exactly the columns the spec has.
+///
+/// `skill/references/columns.md` is what an agent reads to know which columns exist. It was
+/// hand-written, so it drifted: it was missing "Unique Inlinks % of Total" after that column
+/// was added to the spec. Regenerating it is a one-liner, so the gate just has to notice.
+#[test]
+fn the_columns_reference_lists_every_column() {
+    let reference = include_str!("../../../skill/references/columns.md");
+    let mut missing: Vec<&str> = Vec::new();
+    for column in sfcore::spec::COLUMNS.iter() {
+        if !reference.contains(&format!("- {column}\n")) {
+            missing.push(column);
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "skill/references/columns.md is missing {} columns: {missing:?}",
+        missing.len()
+    );
+    let listed = reference.lines().filter(|l| l.starts_with("- ")).count();
+    assert!(
+        listed >= sfcore::spec::COLUMNS.len() + sfcore::spec::LINK_TYPES.len(),
+        "the reference lists {listed} entries; the spec has {} columns and {} link types",
+        sfcore::spec::COLUMNS.len(),
+        sfcore::spec::LINK_TYPES.len()
     );
 }

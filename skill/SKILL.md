@@ -6,7 +6,7 @@ description: Crawl a website and analyse every SEO element like Screaming Frog S
 # SEO Spider (Screaming Frog-compatible crawl analysis)
 
 A Rust crawl engine with the Screaming Frog SEO Spider 25.2.0 vocabulary: 35 tabs, 1205
-filter keys, all 351 issue filters (type + priority), 95 axe-core rules, 108 export
+filter keys, all 351 issue filters (type + priority), 95 axe-core rules, 112 export
 columns, 62 report names and 44 MCP tools with the original's names. Works headless, in CI,
 and over MCP.
 
@@ -180,7 +180,7 @@ CLI shortcuts for the common ones: `--threads`, `--limit`, `--depth`, `--include
 ```sh
 cargo test --workspace   # unit + behaviour + gates: unit + behavioural fixtures + spec gates
 cargo clippy --workspace --all-targets
-sf spec summary          # 35 tabs, 1205 filters, 351 issues, 62 reports, 108 columns, 95 axe rules
+sf spec summary          # 35 tabs, 1205 filters, 351 issues, 62 reports, 112 columns, 95 axe rules
 sf spec mcp              # 44 original tools + 6 extras
 sf spec reports          # per-report coverage: table / dashboard / n-a
 ```
@@ -212,5 +212,5 @@ that there is no GUI and that the 89 axe rules are exercised rather than asserte
 - `references/issues.md` — 351 issue filters with tab/severity/priority.
 - `references/tabs.md` — 34 tabs and their filters.
 - `references/reports.md` — 360 report names.
-- `references/columns.md` — 108 export columns + 31 link types.
+- `references/columns.md` — 112 export columns + 31 link types.
 - `references/config.md` — crawl configuration keys with descriptions.

@@ -2,7 +2,7 @@
 
 Crawl a site, analyse every SEO element, export what an AI agent needs, and hand over a
 single-file visual report. Headless CLI, MCP server, and the original's vocabulary
-throughout: **35 tabs, 1205 filters, 351 issue filters, 95 axe-core rules, 108 export
+throughout: **35 tabs, 1205 filters, 351 issue filters, 95 axe-core rules, 112 export
 columns, 62 report names, 57 CLI flags, 44 MCP tools**.
 
 > **This is not 1:1 parity and the project does not claim it.** The registry is fully ported
@@ -177,7 +177,7 @@ gated by tests. See [docs/PARITY.md](docs/PARITY.md) for the per-tab numbers.
 - **Accessibility**: axe-core runs in headless Chrome over every internal HTML page
   (`--extract-accessibility`), all 95 rules mapped to their filters. Verified against a page
   with deliberate violations (7 found) and clean pages (only real landmark issues).
-- **Behavioural proof**: 236 tests (202 integration, 34 unit). 23 serve fixture sites over
+- **Behavioural proof**: 239 tests (205 integration, 34 unit). 23 serve fixture sites over
   HTTP; 9 populate
   the `page.psi` / `page.extraction` fields the PageSpeed, GA4 and GSC connectors write. A
   filter pinned to a literal fails the build (`no_issue_predicate_is_hardcoded_dead`), and

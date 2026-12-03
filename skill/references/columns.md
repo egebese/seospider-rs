@@ -73,6 +73,7 @@ Export column labels, as the Spider names them.
 - Page Transfer Size
 - PageSpeed Request Status
 - Parity Change
+- Parity Change %
 - Pretty URL
 - Readability
 - Readability Score
@@ -84,6 +85,8 @@ Export column labels, as the Spider names them.
 - Semantic Relevance Score
 - Semantic Similarity Score
 - Sentence Count
+- Similarity Match %
+- Similarity Match Change %
 - Spelling Errors
 - Status
 - Status Code
@@ -103,6 +106,7 @@ Export column labels, as the Spider names them.
 - Unique External JS Outlinks
 - Unique External Outlinks
 - Unique Inlinks
+- Unique Inlinks % of Total
 - Unique JS Inlinks
 - Unique JS Outlinks
 - Unique Outlinks
@@ -113,34 +117,34 @@ Export column labels, as the Spider names them.
 
 ## Link types
 
-- `undef` — Undefined
-- `hyperlink` — Hyperlink
-- `javascript` — JavaScript
-- `css` — CSS
-- `image` — Image
-- `video` — Video
-- `audio` — Audio
-- `font` — Font
-- `swf` — SWF
-- `htmlcanonical` — HTML Canonical
-- `httpcanonical` — HTTP Canonical
-- `htmlrelprev` — HTML Rel Prev
-- `httprelprev` — HTTP Rel Prev
-- `htmlrelnext` — HTML Rel Next
-- `httprelnext` — HTTP Rel Next
-- `httphreflang` — HTTP Hreflang
-- `htmlhreflang` — HTML Hreflang
-- `sitemaphreflang` — Sitemap Hreflang
-- `httpredirect` — HTTP Redirect
-- `hstsredirect` — HSTS Redirect
-- `javascriptredirect` — JavaScript Redirect
-- `metarefreshredirect` — Meta Refresh Redirect
-- `httprefreshredirect` — HTTP Refresh Redirect
-- `xmlsitemap` — XML Sitemap
-- `amphtml` — AMPHTML
-- `iframe` — Iframe
-- `misc` — Misc
-- `pdf` — PDF
-- `mobile_alt` — Mobile Alternate
-- `open_graph_image` — Open Graph Image
-- `x_card_image` — X Card Image
+- Undefined
+- Hyperlink
+- JavaScript
+- CSS
+- Image
+- Video
+- Audio
+- Font
+- SWF
+- HTML Canonical
+- HTTP Canonical
+- HTML Rel Prev
+- HTTP Rel Prev
+- HTML Rel Next
+- HTTP Rel Next
+- HTTP Hreflang
+- HTML Hreflang
+- Sitemap Hreflang
+- HTTP Redirect
+- HSTS Redirect
+- JavaScript Redirect
+- Meta Refresh Redirect
+- HTTP Refresh Redirect
+- XML Sitemap
+- AMPHTML
+- Iframe
+- Misc
+- PDF
+- Mobile Alternate
+- Open Graph Image
+- X Card Image

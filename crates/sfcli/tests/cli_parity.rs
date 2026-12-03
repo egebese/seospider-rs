@@ -67,7 +67,7 @@ fn spec_counts_match_the_extraction() {
     assert_eq!(value["reports"], 62);
     assert_eq!(value["axeRules"], 95);
     assert_eq!(value["reportLayouts"], 40);
-    assert_eq!(value["columns"], 108);
+    assert_eq!(value["columns"], 112);
     assert_eq!(value["linkTypes"], 31);
 }
 

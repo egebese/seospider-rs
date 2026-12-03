@@ -80,6 +80,37 @@
     "key": "pages_with_chrome_issues",
     "label": "Pages with Chrome Issues"
    }
+  ],
+  "columns": [
+   "Status Code",
+   "Status",
+   "HTML Word Count",
+   "JS Word Count",
+   "Word Count Change",
+   "Word Count Change Percentage",
+   "HTML Title",
+   "JS Title",
+   "HTML H1",
+   "JS H1",
+   "HTML Meta Description",
+   "JS Meta Description",
+   "HTML Canonical",
+   "JS Canonical",
+   "Unique Inlinks",
+   "Unique JS Inlinks",
+   "Unique Outlinks",
+   "Unique JS Outlinks",
+   "Unique External Outlinks",
+   "Unique External JS Outlinks",
+   "Pretty URL",
+   "Ugly URL",
+   "JS Error",
+   "JS Warning",
+   "JS Info",
+   "JS Debug",
+   "JS Issue",
+   "Indexability",
+   "Address"
   ]
  },
  {
@@ -410,6 +441,18 @@
     "key": "other_validation_errors",
     "label": "Other Validation Errors"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Indexability",
+   "Page Size",
+   "Word Count",
+   "Text Ratio",
+   "Crawl Depth",
+   "Link Score",
+   "Response Time"
   ]
  },
  {
@@ -529,6 +572,26 @@
     "key": "soft_404_pages",
     "label": "Soft 404 Pages"
    }
+  ],
+  "columns": [
+   "Word Count",
+   "Sentence Count",
+   "Average Words Per Sentence",
+   "Readability Score",
+   "Readability",
+   "Closest Near Duplicate Match",
+   "No. Near Duplicates",
+   "Closest Semantically Similar Address",
+   "Semantic Similarity Score",
+   "No. Semantically Similar",
+   "Semantic Relevance Score",
+   "Total Language Errors",
+   "Spelling Errors",
+   "Grammar Errors",
+   "Language",
+   "Hash",
+   "Indexability",
+   "Lorem Ipsum Occurrences"
   ]
  },
  {
@@ -540,6 +603,10 @@
     "key": "extractor",
     "label": "Extractor {0}"
    }
+  ],
+  "columns": [
+   "Status Code",
+   "Status"
   ]
  },
  {
@@ -555,6 +622,11 @@
     "key": "filter",
     "label": "Filter {0}"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status"
   ]
  },
  {
@@ -566,6 +638,11 @@
     "key": "extractor",
     "label": "Extractor {0}"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status"
   ]
  },
  {
@@ -740,6 +817,10 @@
     "key": "rich_result_invalid",
     "label": "Rich Result Invalid"
    }
+  ],
+  "columns": [
+   "Status Code",
+   "Indexability"
   ]
  },
  {
@@ -928,11 +1009,6 @@
     "key": "outside_head",
     "label": "Outside <head>"
    }
-  ],
-  "columns": [
-   "Meta Description Occurrences",
-   "Indexability",
-   "Meta Keyword Occurrences"
   ]
  },
  {
@@ -956,6 +1032,11 @@
     "key": "multiple",
     "label": "Multiple"
    }
+  ],
+  "columns": [
+   "Meta Description Occurrences",
+   "Indexability",
+   "Meta Keyword Occurrences"
   ]
  },
  {
@@ -1544,6 +1625,10 @@
     "key": "content_change",
     "label": "Content"
    }
+  ],
+  "columns": [
+   "Crawl Timestamp",
+   "Status Code"
   ]
  },
  {
@@ -1726,6 +1811,14 @@
     "key": "mobile_alt",
     "label": "Mobile Alternate Link"
    }
+  ],
+  "columns": [
+   "PageSpeed Request Status",
+   "Mobile Alternate Link",
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Indexability"
   ]
  },
  {
@@ -1737,6 +1830,13 @@
     "key": "all",
     "label": "All"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Indexability",
+   "Crawl Timestamp"
   ]
  },
  {

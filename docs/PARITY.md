@@ -2,7 +2,7 @@
 
 **This port is not 1:1 complete, and this document does not claim it is.**
 
-The registry (351 issue filters, 35 tabs, 62 reports, 108 columns) is fully ported as
+The registry (351 issue filters, 35 tabs, 62 reports, 112 columns) is fully ported as
 *data*. What varies is how much of it is *behaviourally verified*, and one surface — the
 Swing GUI — is not ported at all.
 
@@ -99,7 +99,7 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
    `filter.` form, and three Response Code labels (`...error`) are not filters at all.
    455 tab filters now resolve, up from 357.
 
-8. **Tab columns were partly unreachable.** `spec/columns.json` lists 108 columns with a
+8. **Tab columns were partly unreachable.** `spec/columns.json` lists 112 columns with a
    resolver each, but the per-tab lists in `columns_for_tab` were hand-written and covered
    only some of them: 44 columns the original exports (Page Size and CO2 Usage on Validation,
    Page Transfer Size and Image Dimensions on Images, Language on Hreflang, Readability and

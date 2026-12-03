@@ -44,7 +44,7 @@ extraction reliable.
 | `spec/issue_registry.json` | `uk/co/screamingfrog/seospider/au/a/id` (filter → type, priority, description, tip) | 351 issue filters |
 | `spec/issues.json` | `issue.*.description` / `.tip` in the same properties file | 351 issue texts |
 | `spec/reports.json` | `report.*` | 360 names |
-| `spec/columns.json` | field classes in `uk/co/screamingfrog/seospider/n/b/` (`new id780357196("…")`) | 108 column labels |
+| `spec/columns.json` | field classes in `uk/co/screamingfrog/seospider/n/b/` (`new id780357196("…")`) | 112 column labels |
 | `spec/link_types.json` | `linktype.*` | 31 types |
 | `spec/cli.json` | `cli.*` | 165 help texts |
 | `spec/config.json` | `seo/spider/config/*`: `@JsonProperty` + `@JsonPropertyDescription` (41 classes, `SpiderCrawlConfig` has 98) | crawl schema with descriptions |

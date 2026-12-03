@@ -147,3 +147,51 @@ fn the_columns_that_were_missing_are_now_exported() {
         );
     }
 }
+
+#[test]
+fn declared_tab_columns_are_real_columns() {
+    // The extractor once wrote JSON field names (`name`, `title`, `description`, `filters`)
+    // into the column lists because a local variable shadowed the tab->column mapping. Every
+    // declared column must be a column the Spider actually has.
+    let known: std::collections::BTreeSet<&str> =
+        spec::COLUMNS.iter().map(|c| c.as_str()).collect();
+    let mut bogus: Vec<String> = Vec::new();
+    for tab in spec::tabs() {
+        for column in &tab.columns {
+            if !known.contains(column.as_str()) {
+                bogus.push(format!("{}/{}", tab.name, column));
+            }
+        }
+    }
+    assert!(
+        bogus.is_empty(),
+        "{} tab columns are not in spec/columns.json: {bogus:?}",
+        bogus.len()
+    );
+}
+
+#[test]
+fn subtab_columns_are_merged_into_their_parent_tab() {
+    // The distribution splits these tabs; the port keeps one tab each, so its column list has
+    // to be the union of the sub-tabs' lists.
+    let cfg = SpiderConfig::default();
+    let cases = [
+        // JavaScript All + the per-element JavaScript tabs.
+        ("javascript", "JS Title"),
+        ("javascript", "JS Word Count"),
+        ("javascript", "Unique JS Outlinks"),
+        // Content All + readability, low content, duplicates and language tabs.
+        ("content", "Readability Score"),
+        ("content", "No. Near Duplicates"),
+        ("content", "Spelling Errors"),
+        // AMP HTML.
+        ("amp", "Page Size"),
+    ];
+    for (tab, column) in cases {
+        let columns = sfcore::exports::columns_for_tab(tab, &cfg);
+        assert!(
+            columns.iter().any(|c| c == column),
+            "{tab} does not export {column}"
+        );
+    }
+}
