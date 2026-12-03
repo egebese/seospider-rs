@@ -889,3 +889,136 @@ async fn a_linked_pdf_is_crawled_and_lands_in_the_pdf_filter() {
     assert_eq!(rows.len(), 1, "the PDF filter must list exactly the PDF");
     assert_eq!(rows[0].address, pdf);
 }
+
+#[tokio::test]
+async fn respect_rel_next_prev_drops_paginated_pages() {
+    // `respectRelNextPrev` is documented as "as respectNoindex, for URLs with a rel=\"prev\",
+    // that is every paginated page but the first". It was parsed and never read.
+    let page = |n: u32, prev: bool| {
+        let rel = if prev {
+            "<link rel=\"prev\" href=\"BASE/page1\">".to_string()
+        } else {
+            String::new()
+        };
+        format!(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">
+<title>Paginated page {n} with a title long enough to be analysed</title>
+<meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\">
+<link rel=\"canonical\" href=\"BASE/page{n}\">{rel}</head><body><h1>Page {n}</h1>
+<a href=\"BASE/page1\">first</a> <a href=\"BASE/page2\">second</a> <a href=\"BASE/page3\">third</a></body></html>"
+        )
+    };
+    let site = || {
+        vec![
+            (
+                "/",
+                "text/html",
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>A root page that links to the three paginated pages below</title>\
+<meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\">\
+<link rel=\"canonical\" href=\"BASE/\"></head><body><h1>Root</h1>\
+<a href=\"BASE/page1\">one</a> <a href=\"BASE/page2\">two</a> <a href=\"BASE/page3\">three</a>\
+</body></html>"
+                    .to_string(),
+            ),
+            ("/page1", "text/html", page(1, false)),
+            ("/page2", "text/html", page(2, true)),
+            ("/page3", "text/html", page(3, true)),
+        ]
+    };
+
+    // Without the option every page survives.
+    // `crawl_site` starts at "/" and follows the links to the three pages.
+    let (crawl, base) = crawl_site(site(), |_cfg| {}).await;
+    // The root plus the three paginated pages.
+    assert_eq!(
+        crawl.pages.len(),
+        4,
+        "the root and all three pages should be kept"
+    );
+    assert!(crawl.by_url(&format!("{base}/page2")).is_some());
+
+    // With it, the two pages carrying rel="prev" are dropped.
+    let (crawl, base) = crawl_site(site(), |cfg| {
+        cfg.store_rel_next_prev = true;
+        cfg.respect_rel_next_prev = true;
+    })
+    .await;
+    let kept: Vec<String> = crawl.pages.iter().map(|p| p.address.clone()).collect();
+    assert!(
+        crawl.by_url(&format!("{base}/page1")).is_some(),
+        "the first page has no rel=prev and must stay; kept {kept:?}"
+    );
+    assert!(
+        crawl.by_url(&format!("{base}/page2")).is_none(),
+        "a page with rel=prev must be dropped; kept {kept:?}"
+    );
+    assert!(
+        crawl.by_url(&format!("{base}/page3")).is_none(),
+        "a page with rel=prev must be dropped; kept {kept:?}"
+    );
+    assert!(
+        crawl.by_url(&format!("{base}/")).is_some(),
+        "the root has no rel=prev and must stay"
+    );
+}
+
+#[tokio::test]
+async fn ignore_paginated_urls_excludes_them_from_duplicate_filters() {
+    // `ignorePaginatedUrlsForDuplicateFilters` was parsed and never read, so a paginated series
+    // whose pages share a title reported every one of them as a duplicate.
+    let page = |n: u32, prev: bool| {
+        let rel = if prev {
+            "<link rel=\"prev\" href=\"BASE/p1\">".to_string()
+        } else {
+            "<link rel=\"next\" href=\"BASE/p2\">".to_string()
+        };
+        format!(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">
+<title>Shared title across the paginated series</title>
+<meta name=\"description\" content=\"A shared description that sits inside the length limits the crawler uses.\">
+<link rel=\"canonical\" href=\"BASE/p{n}\">{rel}</head><body><h1>Part {n}</h1>
+<a href=\"BASE/p1\">one</a> <a href=\"BASE/p2\">two</a></body></html>"
+        )
+    };
+    let site = || {
+        vec![
+            (
+                "/",
+                "text/html",
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>A root page that links to the paginated series</title>\
+<meta name=\"description\" content=\"A distinct description for the root page of this fixture.\">\
+<link rel=\"canonical\" href=\"BASE/\"></head><body><h1>Root</h1>\
+<a href=\"BASE/p1\">one</a> <a href=\"BASE/p2\">two</a></body></html>"
+                    .to_string(),
+            ),
+            ("/p1", "text/html", page(1, false)),
+            ("/p2", "text/html", page(2, true)),
+        ]
+    };
+
+    // Default: both paginated pages share a title, so both are flagged.
+    let (crawl, base) = crawl_site(site(), |cfg| {
+        cfg.store_rel_next_prev = true;
+    })
+    .await;
+    let flagged = |c: &Crawl, n: &str| has(c, &format!("{base}/{n}"), "TITLE_DUPLICATE");
+    assert!(flagged(&crawl, "p1"), "p1 should be flagged by default");
+    assert!(flagged(&crawl, "p2"), "p2 should be flagged by default");
+
+    // With the option, paginated pages are left out of the duplicate counts, so neither is.
+    let (crawl, base) = crawl_site(site(), |cfg| {
+        cfg.store_rel_next_prev = true;
+        cfg.ignore_paginated_urls_for_duplicate_filters = true;
+    })
+    .await;
+    assert!(
+        !has(&crawl, &format!("{base}/p1"), "TITLE_DUPLICATE"),
+        "p1 is paginated and must not be a duplicate"
+    );
+    assert!(
+        !has(&crawl, &format!("{base}/p2"), "TITLE_DUPLICATE"),
+        "p2 is paginated and must not be a duplicate"
+    );
+}

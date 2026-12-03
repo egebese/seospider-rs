@@ -132,7 +132,14 @@ fn build_ctx(crawl: &Crawl, cfg: SpiderConfig) -> Ctx {
             canonical: p.canonical().map(|c| c.to_string()),
         });
         pages.insert(p.address.clone(), i);
-        let eligible = p.kind == ContentKind::Html && (200..300).contains(&p.status_code);
+        // `ignorePaginatedUrlsForDuplicateFilters`: a paginated page is left out of the
+        // duplicate counts entirely, so a series whose pages share a title or description does
+        // not report every one of them as a duplicate. Needs `storeRelNextPrev`, which is what
+        // fills `rel_prev`/`rel_next`.
+        let paginated = !p.rel_prev.is_empty() || !p.rel_next.is_empty();
+        let eligible = p.kind == ContentKind::Html
+            && (200..300).contains(&p.status_code)
+            && !(cfg.ignore_paginated_urls_for_duplicate_filters && paginated);
         if eligible {
             if let Some(t) = p.titles.first() {
                 if !t.trim().is_empty() {

@@ -1464,14 +1464,21 @@ fn finalize(crawl: &mut Crawl, cfg: &SpiderConfig) {
 
     issues::analyze(crawl, cfg);
 
-    // respect noindex / canonicals like the Spider's advanced options
-    if cfg.respect_noindex || cfg.respect_canonicals {
+    // respect noindex / canonicals / rel=prev like the Spider's advanced options.
+    //
+    // `respectRelNextPrev` is documented as "as respectNoindex, for URLs with a rel=\"prev\",
+    // that is every paginated page but the first. Needs storeRelNextPrev." It was declared in
+    // the config and never read, so the option did nothing.
+    if cfg.respect_noindex || cfg.respect_canonicals || cfg.respect_rel_next_prev {
         crawl.pages.retain(|p| {
             let reason = p.indexability_status.as_deref();
             if cfg.respect_noindex && reason == Some(indexability::REASON_NOINDEX) {
                 return false;
             }
             if cfg.respect_canonicals && reason == Some(indexability::REASON_CANONICALISED) {
+                return false;
+            }
+            if cfg.respect_rel_next_prev && !p.rel_prev.is_empty() {
                 return false;
             }
             true

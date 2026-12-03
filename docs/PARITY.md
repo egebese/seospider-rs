@@ -144,6 +144,17 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     link fell into the catch-all and was never requested - the filter could never list
     anything.
 
+17. **Two advanced options were parsed and ignored.** `respectRelNextPrev` and
+    `ignorePaginatedUrlsForDuplicateFilters` were in the config, documented in the
+    distribution, and never read: the first should drop pages carrying `rel="prev"` the way
+    `respectNoindex` drops noindexed ones, the second should leave paginated pages out of the
+    duplicate counts. Both now do that, each with a fixture that fails if the wiring is removed.
+18. **The four `*PDF*` config keys were nearly deleted as invented.** A snake_case search for
+    "pdf" found `extract_pdf_info` etc. unreferenced and the spec lookup said they were absent -
+    because the distribution spells them `extractPDFInfo`, `extractPDFLinks`,
+    `extractPDFLinkText` and `storePDF`, with the acronym capitalised. They are real, and now
+    carry the distribution's exact JSON names as serde renames so a config file round-trips.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

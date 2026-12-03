@@ -380,11 +380,21 @@ pub struct SpiderConfig {
     pub extract_microdata: bool,
     pub extract_rdfa: bool,
     pub extract_accessibility: bool,
+    /// `extractPDFInfo` - a PDF's page count, subject, author and created/modified dates.
+    /// The distribution spells the acronym in capitals, which is why a snake_case search for
+    /// "pdf" missed these four and they looked invented.
+    #[serde(rename = "extractPDFInfo")]
     pub extract_pdf_info: bool,
+    /// `extractPDFLinks` - the outbound links inside a PDF.
+    #[serde(rename = "extractPDFLinks")]
     pub extract_pdf_links: bool,
+    /// `extractPDFLinkText` - the text of each PDF link; needs `extractPDFLinks`.
+    #[serde(rename = "extractPDFLinkText")]
     pub extract_pdf_link_text: bool,
     pub store_html: bool,
     pub store_rendered_html: bool,
+    /// `storePDF` - keep the PDF body.
+    #[serde(rename = "storePDF")]
     pub store_pdf: bool,
     pub confirm_directives: bool,
 
