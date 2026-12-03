@@ -94,6 +94,9 @@ pub fn links(bytes: &[u8], with_text: bool) -> Vec<PdfLink> {
         return Vec::new();
     }
     let mut out: Vec<PdfLink> = Vec::new();
+    // One budget for the whole document, as the content-stream reader uses: several page content
+    // streams must not each get their own `MAX_STREAM_BYTES`.
+    let mut budget = MAX_DOCUMENT_BYTES;
     let mut search = 0usize;
     while let Some(i) = find(&bytes[search..], b"/URI") {
         let at = search + i + b"/URI".len();
@@ -144,7 +147,13 @@ pub fn links(bytes: &[u8], with_text: bool) -> Vec<PdfLink> {
         // `/Contents`: that entry is an optional description and is absent on most links.
         let text = if with_text {
             match (object_number_at(bytes, span_start), rect_of(span)) {
-                (Some(n), Some(r)) => link_text_from_page(bytes, n, r),
+                (Some(n), Some(r)) => {
+                    let (text, spent) = link_text_from_page(bytes, n, r, budget);
+                    // Charge the shared document budget for what this page's stream produced,
+                    // so several pages cannot each take the whole allowance.
+                    budget = budget.saturating_sub(spent);
+                    text
+                }
                 _ => None,
             }
         } else {
@@ -476,8 +485,16 @@ fn rect_of(dict: &[u8]) -> Option<(f64, f64, f64, f64)> {
 }
 
 /// The text drawn inside `rect` on the page that owns the annotation `annot_num`.
-fn link_text_from_page(bytes: &[u8], annot_num: u32, rect: (f64, f64, f64, f64)) -> Option<String> {
-    let content = page_content_for_annotation(bytes, annot_num)?;
+fn link_text_from_page(
+    bytes: &[u8],
+    annot_num: u32,
+    rect: (f64, f64, f64, f64),
+    budget: usize,
+) -> (Option<String>, usize) {
+    let Some(content) = page_content_for_annotation(bytes, annot_num, budget) else {
+        return (None, 0);
+    };
+    let spent = content.len();
     let runs = text_runs(&content);
     let mut words: Vec<String> = runs
         .into_iter()
@@ -486,15 +503,16 @@ fn link_text_from_page(bytes: &[u8], annot_num: u32, rect: (f64, f64, f64, f64))
         .filter(|t| !t.is_empty())
         .collect();
     words.dedup();
-    if words.is_empty() {
+    let text = if words.is_empty() {
         None
     } else {
         Some(words.join(" "))
-    }
+    };
+    (text, spent)
 }
 
 /// Decoded content of the page object whose `/Annots` array references `annot_num`.
-fn page_content_for_annotation(bytes: &[u8], annot_num: u32) -> Option<Vec<u8>> {
+fn page_content_for_annotation(bytes: &[u8], annot_num: u32, budget: usize) -> Option<Vec<u8>> {
     let needle = format!("{annot_num} 0 R");
     let mut search = 0usize;
     while let Some(i) = find(&bytes[search..], b"/Annots") {
@@ -523,13 +541,13 @@ fn page_content_for_annotation(bytes: &[u8], annot_num: u32) -> Option<Vec<u8>> 
         let num = first
             .split(|b| b.is_ascii_whitespace())
             .find_map(|t| std::str::from_utf8(t).ok()?.parse::<u32>().ok())?;
-        return stream_body(bytes, num);
+        return stream_body(bytes, num, budget);
     }
     None
 }
 
 /// The decoded bytes of the `stream` in object `num`.
-fn stream_body(bytes: &[u8], num: u32) -> Option<Vec<u8>> {
+pub fn stream_body(bytes: &[u8], num: u32, budget: usize) -> Option<Vec<u8>> {
     let body = object_body(bytes, num)?;
     let at = find(body, b"stream")? + b"stream".len();
     let mut start = at;
@@ -542,11 +560,15 @@ fn stream_body(bytes: &[u8], num: u32) -> Option<Vec<u8>> {
     let end = find(&body[start..], b"endstream")? + start;
     let data = &body[start..end];
     let header = &body[..at];
-    if header_has_flate(header) {
-        inflate(data, MAX_STREAM_BYTES).or_else(|| Some(data.to_vec()))
+    // Both raw paths are capped, exactly like `content_streams`: this is the second reader of
+    // the same untrusted streams, and it originally reopened the hole by copying `data` whole.
+    // `maxPageSizeKb` can be raised, so the file's own size is not a bound.
+    let cap = budget.min(MAX_STREAM_BYTES);
+    Some(if header_has_flate(header) {
+        inflate(data, cap).unwrap_or_else(|| copy_capped(data, cap))
     } else {
-        Some(data.to_vec())
-    }
+        copy_capped(data, cap)
+    })
 }
 
 /// The object number of the `N 0 obj` that contains `offset`.

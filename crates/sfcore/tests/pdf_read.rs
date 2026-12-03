@@ -706,3 +706,111 @@ fn a_link_annotation_is_still_read() {
     assert_eq!(links.len(), 1, "a real link was rejected: {links:?}");
     assert_eq!(links[0].target, "http://example.com/a");
 }
+
+/// The link-text reader is a second consumer of the same untrusted streams.
+///
+/// It first copied the page's content stream whole on both raw paths, reopening the allocation
+/// hole the content-stream reader had already closed: a 33 MB uncompressed stream produced a
+/// 33 MB link text with `MAX_STREAM_BYTES` at 8 MiB.
+#[test]
+fn link_text_never_decodes_more_than_the_stream_cap() {
+    let payload = "A".repeat(sfcore::pdf::MAX_STREAM_BYTES * 4);
+    let content = format!("BT /F1 12 Tf 72 700 Td ({payload}) Tj ET");
+    let annot = b"<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://x/y) >> /Rect [72 695 4000 715] >>";
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [5 0 R] >>".to_vec(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        )
+        .into_bytes(),
+        annot.to_vec(),
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let text = pdf::links(&body, true)
+        .first()
+        .and_then(|l| l.text.clone())
+        .unwrap_or_default();
+    assert!(
+        text.len() <= sfcore::pdf::MAX_STREAM_BYTES,
+        "the link-text reader produced {} bytes from an uncompressed stream, past the {} cap",
+        text.len(),
+        sfcore::pdf::MAX_STREAM_BYTES
+    );
+}
+
+/// The link-text reader's stream decoder is bounded on both raw paths.
+///
+/// Asserted on `stream_body` directly, because going through `links` cannot distinguish "capped"
+/// from "truncated mid-operator, so no text": both yield None for an oversized stream. The decoded
+/// length is the quantity that actually shows the bound.
+#[test]
+fn stream_body_caps_the_uncompressed_path() {
+    let payload = vec![b'C'; sfcore::pdf::MAX_STREAM_BYTES * 3];
+    let body = pdf_with_stream(&payload, false);
+    let decoded = sfcore::pdf::stream_body(&body, 4, sfcore::pdf::MAX_DOCUMENT_BYTES)
+        .expect("the stream was not found");
+    assert_eq!(
+        decoded.len(),
+        sfcore::pdf::MAX_STREAM_BYTES,
+        "an uncompressed stream was copied past the per-stream cap"
+    );
+}
+
+/// And on the failed-inflate fallback.
+#[test]
+fn stream_body_caps_the_failed_inflate_fallback() {
+    // Not valid zlib: `inflate` fails and the raw bytes would be copied whole.
+    let payload: Vec<u8> = (0..sfcore::pdf::MAX_STREAM_BYTES * 3)
+        .map(|i| (i * 37 % 251) as u8)
+        .collect();
+    let body = pdf_with_stream(&payload, true);
+    let decoded = sfcore::pdf::stream_body(&body, 4, sfcore::pdf::MAX_DOCUMENT_BYTES)
+        .expect("the stream was not found");
+    assert_eq!(
+        decoded.len(),
+        sfcore::pdf::MAX_STREAM_BYTES,
+        "the failed-inflate fallback was copied past the per-stream cap"
+    );
+}
+
+/// The document budget, when smaller than the per-stream cap, is what bounds the copy.
+#[test]
+fn stream_body_honours_a_smaller_document_budget() {
+    let payload = vec![b'D'; 4096];
+    let body = pdf_with_stream(&payload, false);
+    let decoded = sfcore::pdf::stream_body(&body, 4, 100).expect("the stream was not found");
+    assert_eq!(decoded.len(), 100, "the document budget was not applied");
+}
+
+/// A PDF whose object 4 is a content stream with `payload`, optionally declaring FlateDecode.
+fn pdf_with_stream(payload: &[u8], flate: bool) -> Vec<u8> {
+    let header = if flate {
+        format!("<< /Length {} /Filter /FlateDecode >>", payload.len())
+    } else {
+        format!("<< /Length {} >>", payload.len())
+    };
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>".to_vec(),
+        [header.as_bytes(), b"\nstream\n", payload, b"\nendstream"].concat(),
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+    body
+}

@@ -462,6 +462,16 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     link type a mixed crawl emits is one the distribution declares - so a future invented type
     fails rather than quietly joining the set.
 
+69. **The link-text reader reopened the PDF allocation hole.** `stream_body`, added for
+    `extractPDFLinkText`, copied the page content stream whole on both raw paths - uncompressed
+    and failed-inflate - exactly the bypass closed in #53, and `maxPageSizeKb` can be raised so the
+    file's own size is not a bound. Measured: a 33 MB uncompressed stream produced a 33,554,432
+    byte link text with the cap at 8 MiB. Both paths go through `copy_capped` now, against a
+    budget shared across the whole document (the same `MAX_DOCUMENT_BYTES` the content-stream
+    reader uses), and the decoded length is asserted directly on `stream_body`: going through
+    `links` cannot distinguish "capped" from "truncated mid-operator, so no text", and both yield
+    `None` for an oversized stream.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
