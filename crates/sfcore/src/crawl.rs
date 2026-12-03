@@ -194,7 +194,7 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                     && (200..300).contains(&result.status_code)
                 {
                     if let Some(body) = &result.body {
-                        let kind = classify(&result.content_type, &task.url);
+                        let kind = classify(&result.content_type, &task.url, cfg.assume_html);
                         if kind == ContentKind::Html {
                             let base = Url::parse(&task.url).ok();
                             if let Some(base) = base {
@@ -626,7 +626,13 @@ fn handle_sitemap(
     let _ = in_flight;
 }
 
-fn classify(content_type: &Option<String>, url: &str) -> ContentKind {
+/// The content kind of a response.
+///
+/// `assumeHtml` is the Spider's escape hatch for servers that declare nothing: "Treats a
+/// response as HTML when neither its Content-Type header nor a meta tag in it gives a type. A
+/// declared type is never overridden." A declared type always wins, so this only widens the
+/// last resort, where we currently guess from the URL extension.
+fn classify(content_type: &Option<String>, url: &str, assume_html: bool) -> ContentKind {
     if let Some(ct) = content_type {
         let ct = ct.to_ascii_lowercase();
         if ct.contains("text/html") || ct.contains("application/xhtml") {
@@ -676,6 +682,8 @@ fn classify(content_type: &Option<String>, url: &str) -> ContentKind {
         "woff" | "woff2" | "ttf" | "otf" | "eot" => ContentKind::Font,
         "swf" => ContentKind::Plugin,
         "" => ContentKind::Html,
+        // An extension we do not recognise is "no type given".
+        _ if assume_html => ContentKind::Html,
         _ => ContentKind::Other,
     }
 }
@@ -690,7 +698,7 @@ fn page_from(task: &Task, res: &FetchResult, cfg: &SpiderConfig) -> Page {
         res.status_text.clone()
     };
     page.content_type = res.content_type.clone();
-    page.kind = classify(&res.content_type, &res.url);
+    page.kind = classify(&res.content_type, &res.url, cfg.assume_html);
     if page.kind == ContentKind::Unknown {
         page.kind = match task.kind {
             TaskKind::Resource(k) => k,
@@ -703,7 +711,12 @@ fn page_from(task: &Task, res: &FetchResult, cfg: &SpiderConfig) -> Page {
     page.http_version = Some(res.http_version.clone());
     page.size_bytes = Some(res.body_len);
     page.transferred_bytes = Some(res.content_length_header.unwrap_or(res.body_len));
-    page.response_time_ms = Some(res.response_time_ms);
+    // `extractResponseTime`: the Response Time column and the crawl-speed panel read this.
+    page.response_time_ms = if cfg.extract_response_time {
+        Some(res.response_time_ms)
+    } else {
+        None
+    };
     page.is_https = res.url.starts_with("https://");
     let host = urls::host_of(&res.url);
     page.is_internal = cfg
@@ -1248,7 +1261,14 @@ fn apply_extraction(
     page.has_meta_charset = ex.has_meta_charset;
     page.amp_disallowed = ex.amp_disallowed.clone();
     page.forms = ex.forms.clone();
-    page.forms_count = ex.forms.len() as u32;
+    // `extractForms`: the Security filters on forms (`SECURITY_FORM_URL_INSECURE`,
+    // `SECURITY_FORM_ON_HTTP_PAGE`) need the form count. It defaulted to true and was never
+    // read, so turning it off did nothing.
+    page.forms_count = if cfg.extract_forms {
+        ex.forms.len() as u32
+    } else {
+        0
+    };
     page.empty_anchor_tags = ex.empty_anchor_tags;
     page.has_js_links = ex.has_js_links;
     page.js_count = ex.js_count;

@@ -155,6 +155,12 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `extractPDFLinkText` and `storePDF`, with the acronym capitalised. They are real, and now
     carry the distribution's exact JSON names as serde renames so a config file round-trips.
 
+19. **Three more crawl options were parsed and ignored.** `extractForms` (the Security
+    filters on forms need the count), `extractResponseTime` (the Response Time column and the
+    speed panel) and `assumeHtml` ("treats a response as HTML when neither its Content-Type
+    header nor a meta tag gives a type; a declared type is never overridden"). All three now
+    behave, each proven by a fixture that fails when the wiring is removed.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

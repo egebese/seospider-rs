@@ -1022,3 +1022,103 @@ async fn ignore_paginated_urls_excludes_them_from_duplicate_filters() {
         "p2 is paginated and must not be a duplicate"
     );
 }
+
+// ------------------------------------------------- three advanced crawl options
+
+#[tokio::test]
+async fn extract_forms_and_response_time_follow_their_switches() {
+    // Both defaulted to true and were never read, so turning either off did nothing.
+    let site = || {
+        vec![(
+            "/",
+            "text/html",
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>A page with a form so the form counter has something to count</title>\
+<meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\">\
+<link rel=\"canonical\" href=\"BASE/\"></head><body><h1>Form</h1>\
+<form action=\"BASE/post\" method=\"post\"><input name=\"q\"></form></body></html>"
+                .to_string(),
+        )]
+    };
+    let page = |crawl: &Crawl| crawl.pages.first().cloned().expect("one page");
+
+    let (crawl, _) = crawl_site(site(), |_cfg| {}).await;
+    let p = page(&crawl);
+    assert_eq!(p.forms_count, 1, "the form should be counted by default");
+    assert!(
+        p.response_time_ms.is_some(),
+        "response time should be recorded by default"
+    );
+
+    let (crawl, _) = crawl_site(site(), |cfg| {
+        cfg.extract_forms = false;
+        cfg.extract_response_time = false;
+    })
+    .await;
+    let p = page(&crawl);
+    assert_eq!(p.forms_count, 0, "extractForms=false must not count forms");
+    assert!(
+        p.response_time_ms.is_none(),
+        "extractResponseTime=false must not record a time"
+    );
+}
+
+#[tokio::test]
+async fn assume_html_only_affects_undeclared_types() {
+    // "Treats a response as HTML when neither its Content-Type header nor a meta tag in it
+    // gives a type. A declared type is never overridden."
+    let site = || {
+        vec![
+            (
+                "/",
+                "text/html",
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>A root page linking to two files with and without a declared type</title>\
+<meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\">\
+<link rel=\"canonical\" href=\"BASE/\"></head><body><h1>Root</h1>\
+<a href=\"BASE/undeclared.weird\">odd</a> <a href=\"BASE/declared.weird\">odd but typed</a></body></html>"
+                    .to_string(),
+            ),
+            // No Content-Type header and an extension we do not recognise.
+            ("/undeclared.weird", "application/octet-stream", "<html><body>hi</body></html>".to_string()),
+            // A declared type must win even with the same extension.
+            ("/declared.weird", "text/plain", "just text".to_string()),
+        ]
+    };
+
+    let kind_of = |crawl: &Crawl, base: &str, n: &str| {
+        crawl
+            .by_url(&format!("{base}/{n}"))
+            .map(|p| p.kind)
+            .unwrap_or(sfcore::model::ContentKind::Unknown)
+    };
+
+    // Without the option an undeclared response is classed from its extension; `.weird` is
+    // not recognised, so it is Other.
+    let (crawl, base) = crawl_site(site(), |_cfg| {}).await;
+    assert_eq!(
+        kind_of(&crawl, &base, "undeclared.weird"),
+        sfcore::model::ContentKind::Other,
+        "without assumeHtml an unknown extension is Other"
+    );
+    assert_eq!(
+        kind_of(&crawl, &base, "declared.weird"),
+        sfcore::model::ContentKind::Other,
+        "a declared text/plain must stay Other"
+    );
+
+    let (crawl, base) = crawl_site(site(), |cfg| {
+        cfg.assume_html = true;
+    })
+    .await;
+    assert_eq!(
+        kind_of(&crawl, &base, "undeclared.weird"),
+        sfcore::model::ContentKind::Html,
+        "assumeHtml must treat an undeclared response as HTML"
+    );
+    assert_eq!(
+        kind_of(&crawl, &base, "declared.weird"),
+        sfcore::model::ContentKind::Other,
+        "assumeHtml must never override a declared type"
+    );
+}
