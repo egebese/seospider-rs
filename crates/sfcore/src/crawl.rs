@@ -219,8 +219,14 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                     } else {
                                         None
                                     };
-                                    let rendered =
+                                    let mut rendered =
                                         render::render(&cfg, &task.url, shot.as_deref()).await;
+                                    // `flattenIframes` inlines the child documents' markup; with
+                                    // it off the iframe stays an element and its content is not
+                                    // extracted here. The function existed and was never called.
+                                    if cfg.flatten_iframes && !rendered.html.is_empty() {
+                                        rendered.html = render::flatten_iframes(&rendered.html, 1);
+                                    }
                                     if !rendered.html.is_empty() {
                                         let rendered_base =
                                             Url::parse(&task.url).ok().unwrap_or(base.clone());
@@ -1356,7 +1362,15 @@ fn apply_extraction(
         page.rel_next = ex.rel_next.clone();
         page.rel_prev = ex.rel_prev.clone();
     }
-    page.meta_refresh = ex.meta_refresh.clone();
+    // `storeMetaRefresh` decides whether the refresh is kept on the page. The redirect it
+    // describes is still reported: that comes from the same element, and losing it would hide
+    // a redirection the Response Codes tab has to show.
+    let refresh = ex.meta_refresh.clone();
+    page.meta_refresh = if cfg.store_meta_refresh {
+        refresh.clone()
+    } else {
+        None
+    };
     // A meta refresh or a script-based redirect is a redirection the response-code tab
     // reports, distinct from a 3xx. HTTP redirects already set their own type above.
     if !res.is_redirect() {
@@ -1364,7 +1378,7 @@ fn apply_extraction(
         // The refresh is always recorded as the redirect it is, which is what the Redirect Type
         // and Redirect URL columns report. Whether the target is *followed* is
         // `crawlMetaRefresh`, applied where the target is queued.
-        if let Some(refresh) = page.meta_refresh.clone() {
+        if let Some(refresh) = refresh.clone() {
             page.redirect_type = Some("Meta Refresh".into());
             page.redirect_url = crate::indexability::meta_refresh_target(&refresh)
                 .and_then(|t| {

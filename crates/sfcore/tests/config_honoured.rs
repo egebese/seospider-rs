@@ -577,3 +577,169 @@ async fn a_diamond_leaf_counts_once_towards_the_depth_budget() {
         );
     }
 }
+
+/// `storeMetaRefresh` decides whether the refresh directive is kept and reported.
+#[tokio::test]
+async fn the_stored_meta_refresh_follows_its_key() {
+    let site =
+        || {
+            vec![
+            (
+                "/",
+                "text/html",
+                format!(
+                    r#"{HEAD}<meta http-equiv="refresh" content="0; url=/next.html"></body></html>"#
+                )
+                .into_bytes(),
+            ),
+            ("/next.html", "text/html", format!("{HEAD}<p>next</p></body></html>").into_bytes()),
+        ]
+        };
+
+    let (on, _) = crawl_with(site(), |c| {
+        c.store_meta_refresh = true;
+        c.crawl_meta_refresh = false;
+    })
+    .await;
+    let page = page_text(&on, "/").expect("the page was crawled");
+    assert!(
+        page.meta_refresh.is_some(),
+        "storeMetaRefresh on did not keep the refresh"
+    );
+    assert!(
+        page.issues.iter().any(|i| i == "DIRECTIVES_REFRESH"),
+        "the Refresh directive did not fire: {:?}",
+        page.issues
+    );
+
+    let (off, _) = crawl_with(site(), |c| {
+        c.store_meta_refresh = false;
+        c.crawl_meta_refresh = false;
+    })
+    .await;
+    let page = page_text(&off, "/").expect("the page was crawled");
+    assert!(
+        page.meta_refresh.is_none(),
+        "storeMetaRefresh off still kept the refresh"
+    );
+    assert!(
+        !page.issues.iter().any(|i| i == "DIRECTIVES_REFRESH"),
+        "the Refresh directive fired with the refresh not stored: {:?}",
+        page.issues
+    );
+}
+
+/// `flattenIframes` inlines an `srcdoc` frame so its links are extracted from the parent.
+///
+/// A frame loaded by `src` contributes no markup to the parent document, so the element stays
+/// either way; an `srcdoc` frame carries its child document as an attribute and is the case the
+/// flattening exists for. The previous implementation deleted the element outright, which is the
+/// opposite of inlining.
+#[test]
+fn flatten_iframes_inlines_an_srcdoc_frame() {
+    let html = r#"<html><body><p>before</p><iframe srcdoc="<a href=&quot;/inside.html&quot;>in frame</a>"></iframe><p>after</p></body></html>"#;
+
+    let flattened = sfcore::render::flatten_iframes(html, 1);
+    assert!(
+        flattened.contains("/inside.html"),
+        "the srcdoc frame's content was not inlined: {flattened}"
+    );
+    assert!(
+        !flattened.contains("<iframe"),
+        "the frame element survived flattening: {flattened}"
+    );
+    assert!(
+        flattened.contains("before") && flattened.contains("after"),
+        "the surrounding markup was lost: {flattened}"
+    );
+
+    assert_eq!(
+        sfcore::render::flatten_iframes(html, 0),
+        html,
+        "depth 0 must leave the markup alone"
+    );
+}
+
+/// A frame loaded by `src` is left in place: its markup is not part of this document.
+#[test]
+fn flatten_iframes_leaves_a_src_frame_alone() {
+    let html = r#"<html><body><iframe src="/child.html"></iframe></body></html>"#;
+    let out = sfcore::render::flatten_iframes(html, 1);
+    assert!(
+        out.contains("/child.html"),
+        "the src frame was removed rather than left in place: {out}"
+    );
+}
+
+/// `autoThrottleEnabled` decides whether a 429 is retried.
+///
+/// The fixture answers 429 once per path and then 200. With the key on, the page is crawled and
+/// ends at 200; with it off, the 429 is reported as it came back.
+#[tokio::test]
+async fn auto_throttle_controls_whether_a_429_is_retried() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static HITS: AtomicU32 = AtomicU32::new(0);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| async move {
+        let path = req.uri().path().to_string();
+        if path == "/robots.txt" {
+            return axum::response::Response::builder()
+                .header("content-type", "text/plain")
+                .body(axum::body::Body::from("User-agent: *\\n"))
+                .unwrap();
+        }
+        if HITS.fetch_add(1, Ordering::SeqCst) == 0 {
+            return axum::response::Response::builder()
+                .status(429)
+                .header("retry-after", "0")
+                .body(axum::body::Body::from("slow down"))
+                .unwrap();
+        }
+        axum::response::Response::builder()
+            .header("content-type", "text/html")
+            .body(axum::body::Body::from(format!(
+                "{HEAD}<p>throttled then served</p></body></html>"
+            )))
+            .unwrap()
+    });
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let base = format!("http://{addr}");
+
+    let mut on = SpiderConfig {
+        start_urls: vec![format!("{base}/")],
+        threads: 1,
+        auto_throttle_enabled: true,
+        rate_limit_retries: 2,
+        ..SpiderConfig::default()
+    };
+    on.crawl_analysis = true;
+    HITS.store(0, Ordering::SeqCst);
+    let crawl = crawl::run(on, CrawlMode::Spider, None).await;
+    let page = page_text(&crawl, "/").expect("the page was not crawled");
+    assert_eq!(
+        page.status_code, 200,
+        "the 429 was not retried with autoThrottleEnabled on"
+    );
+
+    let mut off = SpiderConfig {
+        start_urls: vec![format!("{base}/")],
+        threads: 1,
+        auto_throttle_enabled: false,
+        rate_limit_retries: 2,
+        ..SpiderConfig::default()
+    };
+    off.crawl_analysis = true;
+    HITS.store(0, Ordering::SeqCst);
+    let crawl = crawl::run(off, CrawlMode::Spider, None).await;
+    let page = page_text(&crawl, "/").expect("the page was not recorded");
+    assert_eq!(
+        page.status_code, 429,
+        "the 429 was retried with autoThrottleEnabled off"
+    );
+
+    server.abort();
+}

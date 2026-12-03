@@ -447,14 +447,32 @@ impl Fetcher {
                     let content_length = resp.content_length();
                     let elapsed_first = send_started.elapsed().as_millis() as u64;
 
+                    // `autoThrottleEnabled` decides whether a host that pushes back is
+                    // retried at all, and `Retry-After` is honoured when the host supplied it.
+                    // With the key off, a 429 is never retried and a 503 is left to
+                    // `max5xxRetries` - which is exactly what the configuration documents.
+                    let retry_after = self.cfg.auto_throttle_enabled.then(|| {
+                        resp.headers()
+                            .get("retry-after")
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|v| v.trim().parse::<u64>().ok())
+                            .map(Duration::from_secs)
+                    });
+                    let retry_after = retry_after.flatten();
                     if status.is_server_error() && retries < self.cfg.five_xx_response_retries {
                         retries += 1;
-                        tokio::time::sleep(Duration::from_millis(250 * retries as u64)).await;
+                        let delay =
+                            retry_after.unwrap_or(Duration::from_millis(250 * retries as u64));
+                        tokio::time::sleep(delay).await;
                         continue;
                     }
-                    if status.as_u16() == 429 && retries < self.cfg.rate_limit_retries {
+                    if status.as_u16() == 429
+                        && self.cfg.auto_throttle_enabled
+                        && retries < self.cfg.rate_limit_retries
+                    {
                         retries += 1;
-                        tokio::time::sleep(Duration::from_secs(retries as u64)).await;
+                        let delay = retry_after.unwrap_or(Duration::from_secs(retries as u64));
+                        tokio::time::sleep(delay).await;
                         continue;
                     }
 

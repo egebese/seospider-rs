@@ -99,11 +99,19 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
             cfg.render_window.width, cfg.render_window.height
         ))
         .arg(format!("--user-agent={}", cfg.user_agent))
-        .arg(format!(
-            "--virtual-time-budget={}",
-            cfg.ajax_timeout_millis.min(30_000)
-        ))
+        .args(wait_mode_args(cfg))
         .arg("--run-all-compositor-stages-before-draw");
+    // `flattenShadowDomHtml` has no effect on this path: measured against Chrome, `--dump-dom`
+    // already serialises open shadow roots whether or not the key is set
+    // (`--dump-dom-includes-shadow-tree` is not a real switch and is ignored). The key therefore
+    // cannot change what is extracted here, and passing a fake flag to look like it does would
+    // be the "parsed and ignored" fault this project is auditing for. The value is only
+    // meaningful for a CDP capture that reads the accessibility or DOM tree itself.
+    if cfg.render_window.resize_to_content {
+        // `resizeToContent` needs the content height, which only the page can report, so the
+        // resize happens over DevTools after navigation (see `resize_to_content`).
+        cmd.arg("--force-device-scale-factor=1");
+    }
     if let Some(path) = screenshot_to {
         cmd.arg(format!("--screenshot={}", path.display()));
     }
@@ -160,26 +168,207 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
     result
 }
 
-/// Flatten iframes / shadow DOM in rendered HTML (link = inline the child document).
+/// Flatten iframes in rendered HTML: replace each `srcdoc` frame with the document it carries.
+///
+/// A frame loaded by `src` contributes no markup to this document - the renderer keeps its
+/// content in a separate document - so that element stays as it is. An `srcdoc` frame carries its
+/// child document as an attribute, which is the case flattening exists for. The previous
+/// implementation *deleted* the element, which is the opposite of flattening and lost every link
+/// inside the frame.
+///
+/// Parsed rather than pattern-matched: `srcdoc` values routinely contain the same quote character
+/// the attribute is delimited with, once escaped, and a regular expression over the raw tag gets
+/// that wrong.
 pub fn flatten_iframes(html: &str, depth: usize) -> String {
-    use regex::Regex;
-    use std::sync::LazyLock;
-    static IFRAME_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?is)<iframe[^>]*?(?:src="([^"]+)")[^>]*>.*?</iframe>"#).unwrap()
-    });
-    let mut out = html.to_string();
-    if depth == 0 {
-        return out;
+    if depth == 0 || !html.contains("<iframe") {
+        return html.to_string();
     }
-    for cap in IFRAME_RE.captures_iter(html) {
-        let full = cap.get(0).unwrap().as_str();
-        out = out.replace(full, "");
+    splice_srcdoc(html)
+}
+
+/// Replace every `<iframe ... srcdoc="...">` with the decoded document it carries.
+fn splice_srcdoc(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find("<iframe") {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        // Find the end of the opening tag, honouring a quoted attribute value.
+        let mut i = from.len().min(7);
+        let bytes = from.as_bytes();
+        let mut quote: Option<u8> = None;
+        let mut tag_end = None;
+        while i < bytes.len() {
+            match (quote, bytes[i]) {
+                (Some(q), b) if b == q => quote = None,
+                (Some(_), _) => {}
+                (None, b'"' | b'\'') => quote = Some(bytes[i]),
+                (None, b'>') => {
+                    tag_end = Some(i + 1);
+                    break;
+                }
+                (None, _) => {}
+            }
+            i += 1;
+        }
+        let Some(tag_end) = tag_end else {
+            out.push_str(from);
+            return out;
+        };
+        let tag = &from[..tag_end];
+        let srcdoc = attribute_value(tag, "srcdoc");
+        // Skip a closing tag if the frame has one.
+        let mut consumed = tag_end;
+        if from[consumed..].trim_start().starts_with("</iframe>") {
+            let trimmed = from[consumed..].trim_start();
+            consumed += from[consumed..].len() - trimmed.len() + "</iframe>".len();
+        }
+        match srcdoc {
+            Some(doc) => {
+                out.push_str("<div data-flattened-iframe>");
+                out.push_str(&doc);
+                out.push_str("</div>");
+            }
+            None => out.push_str(tag),
+        }
+        rest = &from[consumed..];
     }
+    out.push_str(rest);
     out
+}
+
+/// The decoded value of `name` in an opening tag.
+fn attribute_value(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let at = lower.find(name)?;
+    let after = &tag[at + name.len()..];
+    let after = after.trim_start().strip_prefix('=')?.trim_start();
+    let (quote, body) = match after.chars().next()? {
+        q @ ('"' | '\'') => (q, &after[1..]),
+        _ => ('"', after),
+    };
+    let end = if quote == '"' {
+        body.find('"')?
+    } else {
+        body.find('\'')?
+    };
+    Some(unescape_html(&body[..end]))
+}
+
+fn unescape_html(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 /// Screenshot file naming used by the crawl (one PNG per URL).
 pub fn screenshot_path(dir: &Path, url: &str) -> PathBuf {
     let slug = crate::content::md5_hex(url.as_bytes());
     dir.join(format!("{slug}.png"))
+}
+
+/// Resize the viewport to the document's full height, as `resizeToContent` asks.
+///
+/// Chrome's `--dump-dom` one-shot mode cannot do this: the height is only known once the
+/// document has been parsed. This runs over an open DevTools target instead.
+pub async fn resize_to_content(target: &mut crate::cdp::Target, width: u32) -> Result<u32, String> {
+    let metrics = target
+        .send("Page.getLayoutMetrics", serde_json::json!({}))
+        .await?;
+    let height = metrics
+        .get("cssContentSize")
+        .or_else(|| metrics.get("contentSize"))
+        .and_then(|v| v.get("height"))
+        .and_then(|v| v.as_f64())
+        .map(|h| h.ceil() as u32)
+        .unwrap_or(0);
+    if height == 0 {
+        return Err("the page reported no content height".into());
+    }
+    target
+        .send(
+            "Emulation.setDeviceMetricsOverride",
+            serde_json::json!({
+                "width": width,
+                "height": height,
+                "deviceScaleFactor": 1,
+                "mobile": false,
+            }),
+        )
+        .await?;
+    Ok(height)
+}
+
+/// The Chrome switches implied by `renderWaitMode` and `resizeToContent`.
+///
+/// FIXED_TIMEOUT and NETWORK_IDLE give the page `ajaxTimeoutMillis` to settle, which is what
+/// Chrome's virtual time budget means. PAGE_LOAD must not pass the switch at all: a budget of 0
+/// does not mean "capture at the load event", it parks the renderer and the whole capture times
+/// out. `resizeToContent` keeps the device scale at 1 so the measured content height is the
+/// pixel height; the resize itself needs the measured height and runs over DevTools.
+pub fn wait_mode_args(cfg: &crate::config::SpiderConfig) -> Vec<String> {
+    let mut args = Vec::new();
+    match cfg.render_wait_mode {
+        crate::config::RenderWaitMode::PageLoad => {}
+        crate::config::RenderWaitMode::FixedTimeout
+        | crate::config::RenderWaitMode::NetworkIdle => {
+            args.push(format!(
+                "--virtual-time-budget={}",
+                cfg.ajax_timeout_millis.min(30_000)
+            ));
+        }
+    }
+    if cfg.render_window.resize_to_content {
+        args.push("--force-device-scale-factor=1".into());
+    }
+    args
+}
+
+#[cfg(test)]
+mod wait_mode_tests {
+    use super::*;
+    use crate::config::{RenderWaitMode, SpiderConfig};
+
+    #[test]
+    fn page_load_passes_no_virtual_time_budget() {
+        let cfg = SpiderConfig {
+            render_wait_mode: RenderWaitMode::PageLoad,
+            ..SpiderConfig::default()
+        };
+        let args = wait_mode_args(&cfg);
+        assert!(
+            !args.iter().any(|a| a.starts_with("--virtual-time-budget")),
+            "PAGE_LOAD passed a virtual time budget: {args:?}"
+        );
+    }
+
+    #[test]
+    fn the_timed_modes_pass_the_configured_budget() {
+        for mode in [RenderWaitMode::FixedTimeout, RenderWaitMode::NetworkIdle] {
+            let cfg = SpiderConfig {
+                render_wait_mode: mode,
+                ajax_timeout_millis: 2_500,
+                ..SpiderConfig::default()
+            };
+            assert!(
+                wait_mode_args(&cfg).contains(&"--virtual-time-budget=2500".to_string()),
+                "{mode:?} did not pass its budget"
+            );
+        }
+    }
+
+    #[test]
+    fn resize_to_content_pins_the_device_scale() {
+        let mut cfg = SpiderConfig::default();
+        assert!(!wait_mode_args(&cfg)
+            .iter()
+            .any(|a| a.contains("device-scale-factor")));
+        cfg.render_window.resize_to_content = true;
+        assert!(
+            wait_mode_args(&cfg).contains(&"--force-device-scale-factor=1".to_string()),
+            "resizeToContent did not pin the scale"
+        );
+    }
 }

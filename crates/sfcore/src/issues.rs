@@ -1053,6 +1053,9 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         push(&mut out, "DIRECTIVES_NOYDIR", has("noydir"));
         push(&mut out, "DIRECTIVES_NOIMAGEINDEX", has("noimageindex"));
         push(&mut out, "DIRECTIVES_NOTRANSLATE", has("notranslate"));
+        // `DIRECTIVES_REFRESH` is a stat filter with no registry entry: it reports the stored
+        // meta refresh, which `storeMetaRefresh` decides whether to keep.
+        push(&mut out, "DIRECTIVES_REFRESH", page.meta_refresh.is_some());
         push(
             &mut out,
             "DIRECTIVES_UNAVAILABLE_AFTER",

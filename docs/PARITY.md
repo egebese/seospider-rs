@@ -302,6 +302,26 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     first: a 33-byte payload compresses to a deflate *stored* block that keeps the plain bytes in
     the file, so the original test asserted nothing.
 
+45. **`autoThrottleEnabled` was parsed and ignored.** A 429 was retried unconditionally, so the
+    key could not turn throttling off, and `Retry-After` was never read. Both are honoured now:
+    on, a 429 is retried (honouring `Retry-After`) and ends at 200; off, the 429 is reported.
+46. **`renderWaitMode` was parsed and ignored, and PAGE_LOAD hung.** The renderer always passed
+    `--virtual-time-budget=<ajaxTimeout>`. A budget of `0` does not mean "capture at the load
+    event": it parks the renderer, so PAGE_LOAD timed out on every page. PAGE_LOAD now omits the
+    switch entirely, and the timed modes pass the configured budget.
+47. **`flattenIframes` was never called, and flattened the wrong way.** The function existed with
+    no caller, and it *deleted* the iframe element rather than inlining it. It now replaces an
+    `srcdoc` frame with the document it carries and leaves a `src` frame alone, and the crawl
+    calls it before extraction.
+48. **`storeMetaRefresh` was parsed and ignored.** The refresh was always kept, and
+    `DIRECTIVES_REFRESH` - a stat filter with no registry entry - never fired at all. Both follow
+    the key now.
+49. **`flattenShadowDomHtml` cannot be honoured on this path, and is documented as such.**
+    Measured against Chrome, `--dump-dom` already serialises open shadow roots with or without
+    the key (`--dump-dom-includes-shadow-tree` is not a real switch, it is ignored). Passing a
+    flag to look like the key works would be the exact fault this section is made of, so no flag
+    is passed.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
