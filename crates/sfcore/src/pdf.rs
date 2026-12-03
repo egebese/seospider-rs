@@ -208,19 +208,21 @@ fn text_runs(stream: &[u8]) -> Vec<TextRun> {
                         }
                     }
                     "Tm" => {
-                        // a b c d e f Tm: the translation is the fifth and sixth operand.
+                        // `a b c d e f Tm`: the translation is `e f`, the fifth and sixth
+                        // operands. Collected in document order - reverse-collecting turns
+                        // `[a, b, c, d, e, f]` into `[f, e, d, c, b, a]`, and indexes 4 and 5
+                        // then read `b` and `a`, so `Tm`-positioned text never matched.
                         let nums = operands
                             .iter()
-                            .rev()
                             .filter_map(|o| match o {
                                 Operand::Num(n) => Some(*n),
                                 _ => None,
                             })
-                            .take(6)
                             .collect::<Vec<_>>();
-                        if nums.len() == 6 {
-                            x = nums[4];
-                            y = nums[5];
+                        if nums.len() >= 6 {
+                            let n = nums.len();
+                            x = nums[n - 2];
+                            y = nums[n - 1];
                         }
                     }
                     "Td" | "TD" => {
@@ -512,6 +514,10 @@ fn link_text_from_page(
 }
 
 /// Decoded content of the page object whose `/Annots` array references `annot_num`.
+///
+/// A page's `/Contents` is an array when the writer split it across streams, which is common.
+/// Only the first reference used to be read, so a link whose glyphs were in the second stream
+/// got no text.
 fn page_content_for_annotation(bytes: &[u8], annot_num: u32, budget: usize) -> Option<Vec<u8>> {
     let needle = format!("{annot_num} 0 R");
     let mut search = 0usize;
@@ -530,20 +536,70 @@ fn page_content_for_annotation(bytes: &[u8], annot_num: u32, budget: usize) -> O
             search = at + b"/Annots".len();
             continue;
         }
-        // `/Contents` is a reference or an array of them.
+        // `/Contents` is a reference or an array of them. Every reference is decoded and the
+        // results concatenated, under the document budget, so a split page is read whole.
         let c_at = find(body, b"/Contents")? + b"/Contents".len();
         let rest = skip_ws(&body[c_at..]);
-        let first = if rest.first() == Some(&b'[') {
-            skip_ws(&rest[1..])
+        let refs = if rest.first() == Some(&b'[') {
+            let inner = skip_ws(&rest[1..]);
+            let close = inner.iter().position(|b| *b == b']')?;
+            object_refs(&inner[..close])
         } else {
-            rest
+            object_refs(rest)
         };
-        let num = first
-            .split(|b| b.is_ascii_whitespace())
-            .find_map(|t| std::str::from_utf8(t).ok()?.parse::<u32>().ok())?;
-        return stream_body(bytes, num, budget);
+        if refs.is_empty() {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut left = budget;
+        for num in refs {
+            let Some(part) = stream_body(bytes, num, left) else {
+                continue;
+            };
+            left = left.saturating_sub(part.len());
+            out.extend_from_slice(&part);
+            if left == 0 {
+                break;
+            }
+        }
+        return if out.is_empty() { None } else { Some(out) };
     }
     None
+}
+
+/// Every `N G R` object reference in `b`, in order.
+fn object_refs(b: &[u8]) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut rest = b;
+    loop {
+        rest = skip_ws(rest);
+        if rest.is_empty() {
+            break;
+        }
+        match parse_u32(rest) {
+            Some((num, after)) => {
+                let after_gen = skip_ws(after);
+                if let Some((0, after_r)) = parse_u32(after_gen) {
+                    let after_r = skip_ws(after_r);
+                    if after_r.first() == Some(&b'R') {
+                        out.push(num);
+                        rest = &after_r[1..];
+                        continue;
+                    }
+                }
+                rest = after;
+            }
+            None => {
+                // Not a number: step over one token and keep looking.
+                let mut i = 0;
+                while i < rest.len() && !rest[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                rest = &rest[(i + 1).min(rest.len())..];
+            }
+        }
+    }
+    out
 }
 
 /// The decoded bytes of the `stream` in object `num`.

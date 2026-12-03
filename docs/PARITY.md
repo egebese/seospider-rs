@@ -472,6 +472,17 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `links` cannot distinguish "capped" from "truncated mid-operator, so no text", and both yield
     `None` for an oversized stream.
 
+70. **`Tm` read the wrong operands.** `a b c d e f Tm` puts the text origin at `e f`, but the
+    operands were collected in reverse and indexes 4/5 read `b` and `a`. Text positioned with
+    `Tm` - how most pages place it - never matched its link rect, so a link reported no text. The
+    operands are collected in document order now and the origin is the last two. A fixture using
+    `1 0 0 1 72 700 Tm` gets its text; the same operator at (2000, 2000) gets none.
+71. **Only the first `/Contents` stream was read.** A page's `/Contents` is an array when the
+    writer splits it, which is common, and the reader parsed the first reference only. Every
+    reference is decoded and concatenated under the shared budget now, so a link whose glyphs are
+    in the second stream gets its text. Fixture: `[/Contents [4 0 R 5 0 R]]` with the run only in
+    object 5.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

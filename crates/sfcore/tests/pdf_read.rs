@@ -814,3 +814,85 @@ fn pdf_with_stream(payload: &[u8], flate: bool) -> Vec<u8> {
     body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
     body
 }
+
+/// Text positioned with `Tm` must be found.
+///
+/// `a b c d e f Tm` puts the origin at `e f`. The operands were collected in reverse, so indexes
+/// 4 and 5 read `b` and `a` - the origin was always wrong and `Tm`-positioned text never matched,
+/// which is how most pages place their text.
+#[test]
+fn link_text_positioned_by_tm_is_read() {
+    let build = |content: &str| {
+        let annot = b"<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://x/y) >> /Rect [60 690 400 720] >>";
+        let objs: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [5 0 R] >>".to_vec(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            )
+            .into_bytes(),
+            annot.to_vec(),
+        ];
+        let mut body = b"%PDF-1.7\n".to_vec();
+        for (n, o) in objs.iter().enumerate() {
+            body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+            body.extend_from_slice(o);
+            body.extend_from_slice(b"\nendobj\n");
+        }
+        body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+        body
+    };
+
+    let inside = build("BT /F1 12 Tf 1 0 0 1 72 700 Tm (set by Tm) Tj ET");
+    assert_eq!(
+        pdf::links(&inside, true)[0].text.as_deref(),
+        Some("set by Tm"),
+        "text positioned with Tm was not matched"
+    );
+
+    // The same operator far from the rect must not match.
+    let outside = build("BT /F1 12 Tf 1 0 0 1 2000 2000 Tm (far away) Tj ET");
+    assert_eq!(
+        pdf::links(&outside, true)[0].text,
+        None,
+        "a Tm far outside the rect was matched"
+    );
+}
+
+/// A page's `/Contents` is often an array of streams; every one has to be read.
+///
+/// Only the first reference used to be decoded, so a link whose glyphs were in the second stream
+/// got no text.
+#[test]
+fn link_text_spans_all_page_content_streams() {
+    let first = "BT /F1 12 Tf 0 0 Td ET";
+    let second = "BT /F1 12 Tf 72 700 Td (only in the second stream) Tj ET";
+    let annot = b"<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://x/y) >> /Rect [60 690 400 720] >>";
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents [4 0 R 5 0 R] /Annots [6 0 R] >>".to_vec(),
+        format!("<< /Length {} >>\nstream\n{first}\nendstream", first.len()).into_bytes(),
+        format!(
+            "<< /Length {} >>\nstream\n{second}\nendstream",
+            second.len()
+        )
+        .into_bytes(),
+        annot.to_vec(),
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    assert_eq!(
+        pdf::links(&body, true)[0].text.as_deref(),
+        Some("only in the second stream"),
+        "a text run in the second /Contents stream was not read"
+    );
+}
