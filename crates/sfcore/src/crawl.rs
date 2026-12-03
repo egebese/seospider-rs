@@ -1024,7 +1024,7 @@ fn handle_result(
 fn discovery_for(link: &ExtractedLink) -> Discovery {
     match link.link_type.as_str() {
         "Image" => Discovery::Image,
-        "CSS" | "JavaScript" | "Font" | "Media" | "SWF" => Discovery::Resource,
+        "CSS" | "JavaScript" | "Font" | "Media" | "Video" | "Audio" | "SWF" => Discovery::Resource,
         "Iframe" => Discovery::Iframe,
         "HTML Canonical" => Discovery::Canonical,
         "HTML Hreflang" => Discovery::Hreflang,
@@ -1047,7 +1047,7 @@ fn should_store_link(cfg: &SpiderConfig, link: &ExtractedLink, page: &Page) -> b
         "Image" => cfg.store_images,
         "CSS" => cfg.store_css,
         "JavaScript" => cfg.store_javascript,
-        "Media" => cfg.store_media,
+        "Media" | "Video" | "Audio" => cfg.store_media,
         "Iframe" => cfg.store_iframes,
         "SWF" => cfg.store_swf,
         "HTML Canonical" => cfg.store_canonicals,
@@ -1100,7 +1100,7 @@ fn should_crawl_link(
         "JavaScript" => cfg
             .crawl_javascript
             .then_some(TaskKind::Resource(ContentKind::JavaScript)),
-        "Media" => cfg
+        "Media" | "Video" | "Audio" => cfg
             .crawl_media
             .then_some(TaskKind::Resource(ContentKind::Media)),
         "Iframe" => cfg

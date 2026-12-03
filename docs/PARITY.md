@@ -454,6 +454,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     advance width is estimated, so two links sharing one line may be attributed imperfectly, and
     rotated text is not handled.
 
+68. **The crawl emitted a link type the distribution does not declare.** `<video>` and `<audio>`
+    both became `Media`, which is not one of the 31 types in `spec/link_types.json`; the declared
+    types are `Video` and `Audio` separately, so a filter or export asking for either matched
+    nothing. Measured on a fixture with both elements: the outlink export now carries
+    `Video,clip.mp4` and `Audio,sound.mp3`. A second test asserts the stronger property - every
+    link type a mixed crawl emits is one the distribution declares - so a future invented type
+    fails rather than quietly joining the set.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

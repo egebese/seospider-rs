@@ -700,9 +700,16 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
     }
     for el in doc.select(&S_VIDEO_AUDIO) {
         if let Some(src) = attr(&el, "src") {
+            // The Spider records `Video` and `Audio` as separate link types; `Media` is not one
+            // of the 31 the distribution declares, so an export filtered by type never matched.
+            let kind = if el.value().name() == "video" {
+                "Video"
+            } else {
+                "Audio"
+            };
             ex.links.push(ExtractedLink {
                 to: src,
-                link_type: "Media".into(),
+                link_type: kind.into(),
                 follow: true,
                 position: "body".into(),
                 ..Default::default()
