@@ -294,22 +294,26 @@ fn proven_by_suites(sources: &[&str]) -> std::collections::BTreeSet<String> {
                 }
             }
             let call = &source[open + 1..end];
-            // Split top-level arguments.
+            // Split top-level arguments. A literal brace inside a format string must not
+            // count as nesting, and an escape must skip the next character.
             let mut args: Vec<&str> = Vec::new();
             let mut d = 0usize;
             let mut from = 0usize;
             let mut quote: Option<char> = None;
-            for (i, c) in call.char_indices() {
+            let mut chars = call.char_indices().peekable();
+            while let Some((i, c)) = chars.next() {
                 if let Some(q) = quote {
-                    if c == q {
+                    if c == '\\' {
+                        chars.next();
+                    } else if c == q {
                         quote = None;
                     }
                     continue;
                 }
                 match c {
-                    '"' => quote = Some('"'),
-                    '(' | '[' | '{' => d += 1,
-                    ')' | ']' | '}' => d = d.saturating_sub(1),
+                    '"' | '\'' => quote = Some(c),
+                    '(' | '[' => d += 1,
+                    ')' | ']' => d = d.saturating_sub(1),
                     ',' if d == 0 => {
                         args.push(call[from..i].trim());
                         from = i + 1;
@@ -318,6 +322,9 @@ fn proven_by_suites(sources: &[&str]) -> std::collections::BTreeSet<String> {
                 }
             }
             args.push(call[from..].trim());
+            // A trailing comma (the rustfmt default) leaves one empty element; it is not an
+            // argument. Dropping empties is what makes multi-line calls count at all.
+            args.retain(|a| !a.is_empty());
             if args.len() != 3 {
                 continue;
             }
@@ -512,6 +519,15 @@ fn proven_filter_count_is_measured_from_assertions() {
         registry.len(),
         pct
     );
+    if std::env::var("SF_DEBUG_HTTP2").is_ok() {
+        let one = proven_by_suites(&[include_str!("issue_behaviour_http2.rs")]);
+        let mut v: Vec<&String> = one.iter().collect();
+        v.sort();
+        println!(
+            "HTTP2_KEYS {}",
+            v.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(",")
+        );
+    }
     if std::env::var("SF_DUMP_PROVEN").is_ok() {
         let mut all: Vec<&String> = proven.iter().collect();
         all.sort();
@@ -526,7 +542,7 @@ fn proven_filter_count_is_measured_from_assertions() {
     eprintln!("axe mapping asserted (separate kind of proof): {axe_mapped} rules");
     // Floor only: raise it when new dedicated assertions land. Never lower it to pass.
     assert!(
-        proven.len() >= 201,
+        proven.len() >= 225,
         "proven coverage dropped to {}/{}: add dedicated assertions instead of lowering this floor",
         proven.len(),
         registry.len()
@@ -540,6 +556,11 @@ fn the_proven_counter_ignores_comments_negatives_and_ors() {
         support::silent(&crawl, &url, "NEGATIVE_ONLY_KEY");
         assert!(has(&crawl, &a, "OR_KEY_A") || has(&crawl, &b, "OR_KEY_B"));
         support::fires(&crawl, &url, "REAL_KEY");
+        support::fires(
+            &crawl,
+            &format!("{base}/loop1"),
+            "MULTILINE_FORMAT_KEY",
+        );
         assert!(flagged(&crawl, "http://h/x", "FLAGGED_KEY"), "ok");
         assert!(!flagged(&crawl, "http://h/x", "NEGATED_FLAG_KEY"), "no");
         assert!(got.iter().any(|i| i == "ANY_KEY"), "ok");
