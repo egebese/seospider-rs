@@ -278,6 +278,15 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     extraction stores the raw href before resolving it. Adding a branch for the key produced no
     observable difference, so it was removed rather than left as a dead special case.
 
+42. **The PDF reader applied lossy-decode offsets to the raw buffer.** `info_object` and
+    `object_body` searched `String::from_utf8_lossy(bytes)` and then sliced `bytes` with the
+    offsets it returned. Every invalid byte becomes a three-byte replacement character, so all
+    offsets after the first one shift: a PDF whose only sin was a binary comment lost its
+    `/Subject` (`None` instead of `"Report"` on the fixture), and a slice could cross a
+    character boundary. All searches now run over raw bytes; `pdf_read.rs` builds fixtures with
+    invalid UTF-8, a zlib-compressed content stream and a 4 KB binary blob before the Info
+    dictionary, and asserts the offset shift itself before asserting the metadata.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

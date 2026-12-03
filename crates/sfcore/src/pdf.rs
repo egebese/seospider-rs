@@ -5,6 +5,13 @@
 //! information dictionary and the page tree count - so the file is scanned rather than parsed
 //! into an object model.
 //!
+//! Every search runs over the **raw bytes**. A PDF is binary: a compressed stream, an embedded
+//! font or a binary comment holds bytes that are not valid UTF-8. Decoding the file first and
+//! then applying the resulting offsets to the raw buffer is wrong, because each invalid byte
+//! becomes a three-byte replacement character and every later offset shifts. That silently
+//! skipped the `/Info` dictionary on a file whose only sin was a binary comment, and could
+//! slice across a character boundary.
+//!
 //! Nothing here is lossy about the *absence* of a value: a PDF without an Info dictionary
 //! reports no author rather than an empty string, and a file that is not a PDF at all yields
 //! `None` so the caller can leave the columns blank.
@@ -36,23 +43,22 @@ pub fn text(bytes: &[u8]) -> Option<String> {
         return None;
     }
     let mut out = String::new();
-    // Text lives in content streams between BT and ET, drawn with Tj and TJ. Walking the raw
-    // bytes gets the literal strings without unfiltering every stream, which is what the
-    // word count needs.
-    for chunk in bytes.split(|b| *b == 0x0a) {
-        let line = String::from_utf8_lossy(chunk);
-        if let Some(i) = line.find("Tj") {
+    // Text lives in content streams, drawn with Tj and TJ. Walking the raw bytes gets the
+    // literal strings without unfiltering every stream, which is what the word count needs.
+    // A content stream is line-oriented, so splitting on LF keeps a `Tj` near its operator.
+    for line in bytes.split(|b| *b == b'\n') {
+        if let Some(i) = find(line, b"Tj") {
             if let Some(s) = pdf_literal(&line[..i]) {
                 out.push_str(&s);
                 out.push(' ');
             }
         }
-        if let Some(i) = line.find("TJ") {
+        if let Some(i) = find(line, b"TJ") {
             let head = &line[..i];
-            if let Some(open) = head.rfind('[') {
-                for part in head[open + 1..].split(')') {
-                    if let Some(paren) = part.find('(') {
-                        out.push_str(&unescape(&part.as_bytes()[paren + 1..]));
+            if let Some(open) = rfind(head, b"[") {
+                for part in head[open + 1..].split(|b| *b == b')') {
+                    if let Some(paren) = find(part, b"(") {
+                        out.push_str(&unescape(&part[paren + 1..]));
                         out.push(' ');
                     }
                 }
@@ -67,22 +73,30 @@ pub fn text(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// The bytes of the object `/Info` points at, or the inline Info dictionary.
+/// The bytes of the object `/Info` points at, or an inline Info dictionary.
 fn info_object(bytes: &[u8]) -> Option<&[u8]> {
-    let text = String::from_utf8_lossy(bytes);
-    // An object reference: /Info 12 0 R
     let mut search = 0usize;
-    while let Some(i) = text[search..].find("/Info") {
-        let start = search + i + "/Info".len();
-        let rest: String = text[start..].chars().take(40).collect();
-        let rest = rest.trim_start();
-        if rest.starts_with("<<") {
-            return Some(&bytes[start + (text[start..].len() - rest.len())..]);
+    while let Some(i) = find(&bytes[search..], b"/Info") {
+        let start = search + i + b"/Info".len();
+        // `/Information` is a different key.
+        if bytes
+            .get(start)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+        {
+            search = start;
+            continue;
         }
-        let mut parts = rest.split_whitespace();
-        if let (Some(num), Some(gen), Some(kind)) = (parts.next(), parts.next(), parts.next()) {
-            if kind.starts_with('R') && num.chars().all(|c| c.is_ascii_digit()) && gen == "0" {
-                return object_body(bytes, num.parse::<u32>().ok()?);
+        let rest = skip_ws(&bytes[start..]);
+        if rest.starts_with(b"<<") {
+            return Some(rest);
+        }
+        // An indirect reference: `<num> <gen> R`.
+        if let Some((num, after_num)) = parse_u32(rest) {
+            let after_gen = skip_ws(after_num);
+            if let Some((0, after_r)) = parse_u32(after_gen) {
+                if skip_ws(after_r).starts_with(b"R") {
+                    return object_body(bytes, num);
+                }
             }
         }
         search = start;
@@ -93,33 +107,55 @@ fn info_object(bytes: &[u8]) -> Option<&[u8]> {
 /// The body between `N 0 obj` and `endobj` for object `n`.
 fn object_body(bytes: &[u8], n: u32) -> Option<&[u8]> {
     let needle = format!("{n} 0 obj");
-    let hay = String::from_utf8_lossy(bytes);
-    let at = hay.find(&needle)?;
-    let start = at + needle.len();
-    let end = hay[start..].find("endobj")? + start;
-    Some(&bytes[start..end])
+    let needle = needle.as_bytes();
+    let mut search = 0usize;
+    while let Some(i) = find(&bytes[search..], needle) {
+        let at = search + i;
+        // `11 0 obj` contains `1 0 obj`: the match has to start an object, so the byte before
+        // it must not be part of the object number.
+        let starts_object = at == 0 || !bytes[at - 1].is_ascii_digit();
+        if starts_object {
+            let start = at + needle.len();
+            let end = find(&bytes[start..], b"endobj")? + start;
+            return Some(&bytes[start..end]);
+        }
+        search = at + 1;
+    }
+    None
 }
 
 /// A `/Key (value)` or `/Key <hex>` string in a dictionary body.
 fn dict_string(body: &[u8], key: &[u8]) -> Option<String> {
     let needle = [b"/".as_slice(), key].concat();
-    let at = find(body, &needle)? + needle.len();
-    let rest = &body[at..];
-    let rest = skip_ws(rest);
-    match rest.first()? {
-        b'(' => {
-            let end = closing_paren(rest)?;
-            let value = unescape(&rest[1..end]);
-            (!value.is_empty()).then_some(value)
+    let mut search = 0usize;
+    while let Some(i) = find(&body[search..], &needle) {
+        let at = search + i + needle.len();
+        // `/Subject` must not match the prefix of `/SubjectX`.
+        if body
+            .get(at)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+        {
+            search = at;
+            continue;
         }
-        b'<' if rest.get(1) == Some(&b'<') => None,
-        b'<' => {
-            let end = rest.iter().position(|b| *b == b'>')?;
-            let value = decode_hex(&rest[1..end]);
-            (!value.is_empty()).then_some(value)
-        }
-        _ => None,
+        let rest = skip_ws(&body[at..]);
+        return match rest.first()? {
+            b'(' => {
+                let end = closing_paren(rest)?;
+                let value = unescape(&rest[1..end]);
+                (!value.is_empty()).then_some(value)
+            }
+            // `<<` is the start of a nested dictionary, not a hex string.
+            b'<' if rest.get(1) == Some(&b'<') => None,
+            b'<' => {
+                let end = rest.iter().position(|b| *b == b'>')?;
+                let value = decode_hex(&rest[1..end]);
+                (!value.is_empty()).then_some(value)
+            }
+            _ => None,
+        };
     }
+    None
 }
 
 /// A `/Key (D:YYYYMMDD...)` date, normalised to `YYYY-MM-DD HH:MM:SS`.
@@ -144,24 +180,13 @@ fn dict_date(body: &[u8], key: &[u8]) -> Option<String> {
 
 /// The page count: the `/Count` of the root page tree, or the number of `/Type /Page` objects.
 fn page_count(bytes: &[u8]) -> Option<u32> {
-    let text = String::from_utf8_lossy(bytes);
     // The last `/Count` in the file belongs to the root Pages node in the usual layout, and is
     // authoritative; a linearised file repeats it, still with the same value.
     let mut count = None;
     let mut search = 0usize;
-    while let Some(i) = text[search..].find("/Count") {
-        let at = search + i + "/Count".len();
-        let mut n = 0u32;
-        let mut seen = false;
-        for c in text[at..].chars().skip_while(|c| c.is_whitespace()) {
-            if let Some(d) = c.to_digit(10) {
-                n = n.saturating_mul(10).saturating_add(d);
-                seen = true;
-            } else {
-                break;
-            }
-        }
-        if seen {
+    while let Some(i) = find(&bytes[search..], b"/Count") {
+        let at = search + i + b"/Count".len();
+        if let Some((n, _)) = parse_u32(skip_ws(&bytes[at..])) {
             count = Some(n);
         }
         search = at;
@@ -169,13 +194,33 @@ fn page_count(bytes: &[u8]) -> Option<u32> {
     if count.is_some_and(|n| n > 0) {
         return count;
     }
-    // No usable page tree: count the page objects themselves.
-    let pages = text.matches("/Type /Page").count() as u32;
+    // No usable page tree: count the page objects themselves. `/Type /Pages` is the tree node,
+    // not a page, so the match has to end there.
+    let needle = b"/Type /Page";
+    let mut pages = 0u32;
+    let mut search = 0usize;
+    while let Some(i) = find(&bytes[search..], needle) {
+        let at = search + i + needle.len();
+        if !bytes.get(at).is_some_and(|c| c.is_ascii_alphabetic()) {
+            pages += 1;
+        }
+        search = at;
+    }
     (pages > 0).then_some(pages)
 }
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
     hay.windows(needle.len()).position(|w| w == needle)
+}
+
+fn rfind(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
+    hay.windows(needle.len()).rposition(|w| w == needle)
 }
 
 fn skip_ws(mut b: &[u8]) -> &[u8] {
@@ -189,6 +234,20 @@ fn skip_ws(mut b: &[u8]) -> &[u8] {
     b
 }
 
+/// Read an unsigned integer at the start of `b`, returning it and the rest.
+fn parse_u32(b: &[u8]) -> Option<(u32, &[u8])> {
+    let mut n: u32 = 0;
+    let mut taken = 0usize;
+    while let Some(d) = b.get(taken).and_then(|c| c.checked_sub(b'0')) {
+        if d > 9 {
+            break;
+        }
+        n = n.saturating_mul(10).saturating_add(d as u32);
+        taken += 1;
+    }
+    (taken > 0).then_some((n, &b[taken..]))
+}
+
 /// Index of the `)` closing the literal string that starts at `b[0] == b'('`.
 fn closing_paren(b: &[u8]) -> Option<usize> {
     let mut depth = 0usize;
@@ -198,7 +257,7 @@ fn closing_paren(b: &[u8]) -> Option<usize> {
             b'\\' => i += 1,
             b'(' => depth += 1,
             b')' => {
-                depth -= 1;
+                depth = depth.checked_sub(1)?;
                 if depth == 0 {
                     return Some(i);
                 }
@@ -210,11 +269,10 @@ fn closing_paren(b: &[u8]) -> Option<usize> {
     None
 }
 
-fn pdf_literal(head: &str) -> Option<String> {
-    let open = head.rfind('(')?;
-    let bytes = head.as_bytes();
-    let end = closing_paren(&bytes[open..])? + open;
-    Some(unescape(&bytes[open + 1..end]))
+fn pdf_literal(head: &[u8]) -> Option<String> {
+    let open = rfind(head, b"(")?;
+    let end = closing_paren(&head[open..])? + open;
+    Some(unescape(&head[open + 1..end]))
 }
 
 fn unescape(b: &[u8]) -> String {

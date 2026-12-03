@@ -1,0 +1,163 @@
+//! The PDF reader has to survive real files.
+//!
+//! A PDF is binary: compressed streams, embedded fonts and binary comments hold bytes that are
+//! not valid UTF-8. An earlier version decoded the whole file with `from_utf8_lossy` and then
+//! applied the resulting offsets to the raw buffer. Each invalid byte becomes a three-byte
+//! replacement character, so every offset after the first invalid byte shifts: the `/Info`
+//! dictionary was silently missed on a file whose only sin was a binary comment, and a slice
+//! could cross a character boundary.
+//!
+//! These fixtures are built here rather than checked in, so the invalid bytes are visible in the
+//! test itself.
+
+use sfcore::pdf;
+
+/// Build a PDF with an optional binary preamble, an optional compressed content stream and an
+/// optional binary blob object (like an embedded font) before the Info dictionary.
+fn build(junk_before: &[u8], compress_stream: bool, binary_blob: Option<&[u8]>) -> Vec<u8> {
+    let stream = b"BT /F1 12 Tf 72 720 Td (compressed body text) Tj ET";
+    let mut objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>".to_vec(),
+    ];
+    if compress_stream {
+        let data = deflate(stream);
+        let mut obj = format!(
+            "<< /Length {} /Filter /FlateDecode >>\nstream\n",
+            data.len()
+        )
+        .into_bytes();
+        obj.extend_from_slice(&data);
+        obj.extend_from_slice(b"\nendstream");
+        objs.push(obj);
+    } else {
+        let mut obj = format!("<< /Length {} >>\nstream\n", stream.len()).into_bytes();
+        obj.extend_from_slice(stream);
+        obj.extend_from_slice(b"\nendstream");
+        objs.push(obj);
+    }
+    if let Some(blob) = binary_blob {
+        let mut obj = format!("<< /Length {} >>\nstream\n", blob.len()).into_bytes();
+        obj.extend_from_slice(blob);
+        obj.extend_from_slice(b"\nendstream");
+        objs.push(obj);
+    }
+    objs.push(
+        b"<< /Subject (Binary report) /Author (Grace Hopper) \
+          /CreationDate (D:20230101120000) /ModDate (D:20230301120000) >>"
+            .to_vec(),
+    );
+    let info = objs.len();
+
+    let mut out = b"%PDF-1.7\n".to_vec();
+    out.extend_from_slice(junk_before);
+    let mut offsets = Vec::new();
+    for (n, body) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for off in offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R /Info {info} 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objs.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+/// A zlib stream, produced inline so the test does not depend on a fixture binary.
+fn deflate(data: &[u8]) -> Vec<u8> {
+    use flate2::write::ZlibEncoder;
+    use std::io::Write;
+    let mut e = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    e.write_all(data).unwrap();
+    e.finish().unwrap()
+}
+
+/// Bytes that are not valid UTF-8, and that a lossy decode would turn into three bytes each.
+fn invalid_utf8() -> Vec<u8> {
+    b"%\xe2\x28\xa1\xff\xfe binary comment \xe2\x28\n".to_vec()
+}
+
+#[test]
+fn metadata_is_read_past_a_binary_preamble() {
+    let body = build(&invalid_utf8(), false, None);
+    // The fixture is only meaningful if the lossy decode really does shift the offsets.
+    let lossy = String::from_utf8_lossy(&body);
+    let raw_at = body.windows(5).position(|w| w == b"/Info").unwrap();
+    let lossy_at = lossy.find("/Info").unwrap();
+    assert!(
+        lossy_at > raw_at,
+        "the fixture does not shift offsets: raw {raw_at} vs lossy {lossy_at}"
+    );
+
+    let info = pdf::info(&body).expect("a PDF was not recognised");
+    assert_eq!(
+        info.subject.as_deref(),
+        Some("Binary report"),
+        "the Info dictionary was missed after binary bytes"
+    );
+    assert_eq!(info.author.as_deref(), Some("Grace Hopper"));
+    assert_eq!(info.created.as_deref(), Some("2023-01-01 12:00:00"));
+    assert_eq!(info.modified.as_deref(), Some("2023-03-01 12:00:00"));
+    assert_eq!(info.page_count, Some(1));
+}
+
+#[test]
+fn metadata_is_read_past_a_compressed_stream_and_a_binary_blob() {
+    // A real embedded font: every byte value, including lone continuation bytes, saturating the
+    // file with invalid UTF-8 before the Info object.
+    let blob: Vec<u8> = (0x80u8..=0xFF).cycle().take(4096).collect();
+    let body = build(&invalid_utf8(), true, Some(&blob));
+    let info = pdf::info(&body).expect("a PDF was not recognised");
+    assert_eq!(info.subject.as_deref(), Some("Binary report"));
+    assert_eq!(info.author.as_deref(), Some("Grace Hopper"));
+    assert_eq!(info.page_count, Some(1));
+}
+
+#[test]
+fn a_truncated_file_reports_nothing_rather_than_panicking() {
+    let mut body = build(&invalid_utf8(), false, None);
+    let cut = body.windows(5).position(|w| w == b"/Info").unwrap() + 8;
+    body.truncate(cut);
+    let info = pdf::info(&body).expect("a truncated PDF is still a PDF");
+    assert_eq!(info.subject, None);
+    assert_eq!(info.author, None);
+    assert_eq!(info.page_count, Some(1));
+}
+
+#[test]
+fn binary_noise_without_an_info_dictionary_yields_no_metadata() {
+    let body = b"%PDF-1.4\n1 0 obj\n<< /Information (decoy) /Author (Real) >>\nendobj\n".to_vec();
+    let info = pdf::info(&body).expect("a PDF was not recognised");
+    // `/Information` is a different key, and there is no page tree in this stub.
+    assert_eq!(info.subject, None);
+    assert_eq!(info.author, None);
+    assert_eq!(info.page_count, None);
+}
+
+#[test]
+fn a_body_that_is_not_a_pdf_is_not_treated_as_one() {
+    assert!(pdf::info(b"<html><body>not a pdf</body></html>").is_none());
+    assert!(pdf::info(b"").is_none());
+    assert!(pdf::text(b"not a pdf").is_none());
+}
+
+#[test]
+fn text_is_read_from_a_content_stream() {
+    let body = build(&[], false, None);
+    let text = pdf::text(&body).expect("no text was read");
+    assert!(
+        text.contains("compressed body text"),
+        "the drawn string was not read: {text:?}"
+    );
+}
