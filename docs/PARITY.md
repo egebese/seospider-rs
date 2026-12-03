@@ -57,7 +57,7 @@ Seven gates, deliberately separated:
 |---|---|
 | GUI is a local web window, not Swing | `sf gui` serves the same crawl engine, tabs, filters, grid and detail panel on `127.0.0.1` and opens a browser. It is not a native Swing window: no dock icon, no native menus, no right-click tree. |
 | axe rules execute only in a browser | All 95 filter → rule pairs are pinned by `axe_manifest.rs`, and `accessibility.rs` runs them in real Chrome, but there is no per-rule fixture in CI because that needs a browser. |
-| Connector clients untested live | PSI/GSC/GA4 predicates are tested against populated fields; the HTTP clients need credentials. |
+| Connector clients partially live-verified | The PSI client was exercised against the real endpoint: the quota-error path is pinned by a captured 429 body, and `parse_row` is pinned by a real success payload shape. GSC and GA4 still need OAuth. |
 | Pixel-width thresholds | Glyph-width model (9.5px title / 6.8px description base), not Java font metrics. |
 | Link score | Documented depth-flow split of 10 per start URL; the original weighting is not public. |
 | Near duplicates | Char-4-gram SimHash, not MinHash. |
@@ -110,7 +110,10 @@ a fixture exposed:
     first H2.
 22. `VALIDATION_RESOURCE_OVER_X_MB` required a non-HTML page but lived inside the HTML-only
     block, so it was unreachable. It now runs for every internal non-HTML resource.
-23. The coverage gate itself under-counted: its argument splitter treated the trailing comma
+23. The PSI parser stored only `numericValue`, but the mobile audits (`target-size`,
+    `viewport`, `font-size`) carry only a `score`, so every mobile filter was unreachable on
+    real PageSpeed data. It now falls back to the score.
+24. The coverage gate itself under-counted: its argument splitter treated the trailing comma
     that rustfmt writes as a fourth empty argument, so every multi-line `support::fires(…)`
     call was skipped. Correcting it moved the measured figure from 201 to 225 without adding
     a single test — the tests already existed.

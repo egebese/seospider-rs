@@ -101,10 +101,15 @@ pub fn parse_row(body: &serde_json::Value, strategy: &str) -> PsiRow {
         lh.and_then(|l| l.pointer(&format!("/audits/{id}/numericValue")))
             .and_then(|s| s.as_f64())
     };
+    // Mobile audits such as `target-size`, `viewport` and `font-size` carry only a score, so
+    // storing `numericValue` alone left every mobile filter unreachable on real PSI data.
+    // Keep the score too, and fall back to it when there is no numeric value.
     let mut audits = std::collections::BTreeMap::new();
     if let Some(a) = lh.and_then(|l| l.get("audits")).and_then(|a| a.as_object()) {
         for (k, v) in a {
-            if let Some(n) = v.get("numericValue").and_then(|x| x.as_f64()) {
+            let numeric = v.get("numericValue").and_then(|x| x.as_f64());
+            let score = v.get("score").and_then(|x| x.as_f64());
+            if let Some(n) = numeric.or(score) {
                 audits.insert(k.clone(), n);
             }
         }
