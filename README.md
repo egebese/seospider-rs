@@ -7,12 +7,15 @@ columns, 62 report names, 57 CLI flags, 44 MCP tools**.
 
 > **This is not 1:1 parity and the project does not claim it.** The registry is fully ported
 > as data; **225 of 351 issue filters (64%) have a gate-enforced behavioural assertion**. The connectors
-> are tested against populated fields but not the live APIs, 89 axe rules are exercised in
-> Chrome rather than asserted per rule, and **there is no GUI**. The measured state and every
-> remaining gap are in [`docs/PARITY.md`](docs/PARITY.md).
+> are tested against populated fields but not the live APIs, and 89 axe rules are exercised in
+> Chrome rather than asserted per rule. The desktop interface (`sf gui`) is a local web window
+> over the same engine, not a native Swing shell. The measured state and every remaining gap
+> are in [`docs/PARITY.md`](docs/PARITY.md).
 
 [![ci](https://github.com/<your-org>/seospider-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/<your-org>/seospider-rs/actions/workflows/ci.yml)
 [![licence](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence)
+
+![Desktop interface](docs/assets/gui.png)
 
 ![Report overview](docs/assets/report-overview.png)
 
@@ -22,6 +25,7 @@ sf --crawl https://example.com/ --output-folder ./audit \
   --export-format csv --save-crawl --create-sitemap --bulk-export all_issues,orphan_pages
 open audit/report.html     # visual report
 cat audit/brief.md         # AI brief with plan
+sf gui                     # desktop interface (local window in your browser)
 sf-mcp --transport stdio   # 44 MCP tools for agents
 ```
 

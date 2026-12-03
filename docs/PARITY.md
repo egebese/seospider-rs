@@ -55,7 +55,7 @@ Seven gates, deliberately separated:
 
 | Gap | Detail |
 |---|---|
-| **No GUI** | The original is a Swing desktop app. This is a CLI + MCP server. `--headless` is the only mode. |
+| GUI is a local web window, not Swing | `sf gui` serves the same crawl engine, tabs, filters, grid and detail panel on `127.0.0.1` and opens a browser. It is not a native Swing window: no dock icon, no native menus, no right-click tree. |
 | axe rules execute only in a browser | All 95 filter → rule pairs are pinned by `axe_manifest.rs`, and `accessibility.rs` runs them in real Chrome, but there is no per-rule fixture in CI because that needs a browser. |
 | Connector clients untested live | PSI/GSC/GA4 predicates are tested against populated fields; the HTTP clients need credentials. |
 | Pixel-width thresholds | Glyph-width model (9.5px title / 6.8px description base), not Java font metrics. |
@@ -117,6 +117,7 @@ a fixture exposed:
 
 ## Deliberate differences
 
-- No Swing GUI; `--headless` is always the mode.
+- The GUI is served rather than native: `sf gui` opens a local window in your browser. The
+  information, tabs, filters and detail panel mirror the original; the window chrome does not.
 - CLI flags, filter keys, report names, column names and MCP tool names match the
   original, so scripts and agent integrations port unchanged.

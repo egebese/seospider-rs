@@ -1,5 +1,7 @@
 //! `sf` — the command line interface. Flags mirror the SEO Spider CLI; subcommands add
-//! the agent-facing flows (report, brief, query, spec, mcp).
+//! the agent-facing flows (report, brief, query, spec, mcp) and the desktop interface.
+
+mod gui;
 
 use clap::{ArgAction, Parser, Subcommand};
 use sfcore::{
@@ -320,6 +322,18 @@ enum Cmd {
     },
     /// Print every bulk export name
     BulkExports,
+    /// Open the desktop interface (a local window over the crawl engine)
+    Gui {
+        #[arg(long, default_value = "8053")]
+        port: u16,
+    },
+    /// Serve the desktop interface without opening a browser
+    Ui {
+        #[arg(long, default_value = "0.0.0.0")]
+        host: String,
+        #[arg(long, default_value = "8053")]
+        port: u16,
+    },
 }
 
 fn expand_arg_file(argv: Vec<String>) -> Vec<String> {
@@ -350,6 +364,22 @@ fn expand_arg_file(argv: Vec<String>) -> Vec<String> {
         i += 1;
     }
     out
+}
+
+/// Open a URL in the user's default browser. Best effort: a failure is not fatal, the
+/// printed URL still works.
+fn open_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let cmd = ("open", vec![url]);
+    #[cfg(target_os = "windows")]
+    let cmd = ("cmd", vec!["/C", "start", "", url]);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let cmd = ("xdg-open", vec![url]);
+    let _ = std::process::Command::new(cmd.0)
+        .args(cmd.1)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 #[tokio::main]
@@ -1326,6 +1356,22 @@ async fn run_cmd(cmd: &Cmd, args: &Args) -> Result<(), String> {
                 return Err(e.clone());
             }
             write_or_print(out.clone(), result.html)
+        }
+        Cmd::Gui { port } => {
+            let port = *port;
+            let state = gui::new_state();
+            let url = format!("http://127.0.0.1:{port}/");
+            println!("Desktop interface on {url}");
+            open_browser(&url);
+            gui::serve(state, port).await
+        }
+        Cmd::Ui { host, port } => {
+            let host = host.clone();
+            let port = *port;
+            let state = gui::new_state();
+            println!("Desktop interface on http://{host}:{port}/");
+            let _ = host;
+            gui::serve(state, port).await
         }
         Cmd::BulkExports => {
             for name in exports::bulk_export_names() {

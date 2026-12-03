@@ -1909,6 +1909,7 @@ dependencies = [
 name = "sfcli"
 version = "25.2.0"
 dependencies = [
+ "axum",
  "chrono",
  "clap",
  "serde",
