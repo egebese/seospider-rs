@@ -127,11 +127,11 @@ contract `app record` would have pinned for commands.
 
 ## 7. Deliberate approximations
 
-| Area | Approximation | Why |
+| Area | Difference | Why |
 |---|---|---|
-| Title/description pixel width | per-glyph width table (9.5px / 6.8px base) | the original uses Java font metrics for a specific font |
-| Crawl storage | SQLite + gzipped JSON | the original uses an embedded Derby database |
-| axe-core | static subset only | executing axe-core needs a browser automation loop |
+| Crawl storage | SQLite + gzipped JSON | Derby has no Rust equivalent; the on-disk format is internal so nothing observable depends on it |
+| axe-core delivery | vendored axe 4.14.1 injected over CDP into headless Chrome | the version can drift from the Spider's bundle; it is pinned in `vendor/axe.min.js` with its licence |
+| axe rules | 78 of 95 proven to fire | 11 are incomplete-only by axe's own design, 6 produced no violation for any fixture (see PARITY.md) |
 
 Link score is no longer approximated either: `issues.rs` ports the Spider's own state
 machine — `1/n` for every URL, then 20 passes of

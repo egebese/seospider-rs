@@ -226,3 +226,108 @@ async fn server_gone(client: &reqwest::Client, base: &str) {
     }
     panic!("sf-mcp was still answering on {base} after the test dropped it");
 }
+
+/// The agent round trip: a crawl saved to the store must be loadable through the MCP server
+/// and answer URL questions with the values the crawl computed.
+///
+/// This is the chain the product exists for (crawl -> store -> agent), and it spans the SQLite
+/// store, the MCP server process and its JSON-RPC surface, so a unit test on any one of them
+/// would not cover it.
+#[tokio::test]
+async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
+    let home = std::env::temp_dir().join(format!("sf-mcp-store-{}", std::process::id()));
+    std::fs::create_dir_all(&home).expect("mkdir");
+    let home_str = home.to_string_lossy().to_string();
+    // The store path is read from this variable, and the server we spawn inherits it.
+    std::env::set_var("SEO_SPIDER_HOME", &home_str);
+
+    let page = |address: &str, title: &str| sfcore::model::Page {
+        address: address.to_string(),
+        content_type: Some("text/html".into()),
+        status_code: 200,
+        status: "OK".into(),
+        kind: sfcore::model::ContentKind::Html,
+        discovery: sfcore::model::Discovery::Start,
+        is_internal: true,
+        indexability: sfcore::model::Indexability::Indexable,
+        word_count: Some(300),
+        titles: vec![title.to_string()],
+        carbon_grams: Some(12.5),
+        carbon_rating: Some("A+".into()),
+        link_score: 0.25,
+        ..sfcore::model::Page::default()
+    };
+    let mut crawl = sfcore::model::Crawl {
+        pages: vec![
+            page("https://example.com/a", "A"),
+            page("https://example.com/b", "B"),
+        ],
+        ..sfcore::model::Crawl::default()
+    };
+    crawl.meta.name = "fixture".into();
+    crawl.meta.start_urls = vec!["https://example.com/a".into()];
+
+    let mut store = sfcore::store::Store::open_default().expect("open store");
+    let id = store.save_crawl(&crawl, None).expect("save crawl");
+    assert!(id > 0, "the crawl must be stored");
+
+    let port = free_port();
+    let mut server = Server::start(port).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    server.wait_ready(&client, &base).await;
+
+    let call = |name: String, args: serde_json::Value| {
+        let client = client.clone();
+        let base = base.clone();
+        async move {
+            rpc(
+                &client,
+                &base,
+                serde_json::json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": name, "arguments": args}
+                }),
+            )
+            .await
+        }
+    };
+
+    let listed = call("sf_list_crawls".into(), serde_json::json!({"limit": 5})).await;
+    let text = listed["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        text.contains("example.com") && !text.contains("No crawls are available"),
+        "the saved crawl was not visible through sf_list_crawls: {text}"
+    );
+
+    let loaded = call("sf_load_crawl".into(), serde_json::json!({"crawl_id": id})).await;
+    let body = loaded["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert_eq!(loaded["result"]["isError"], false, "load failed: {body}");
+    assert!(
+        body.contains("\"loaded\": true"),
+        "sf_load_crawl did not report the crawl as loaded: {body}"
+    );
+
+    let info = call(
+        "sf_url_info".into(),
+        serde_json::json!({"url": "https://example.com/a"}),
+    )
+    .await;
+    let body = info["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert_eq!(info["result"]["isError"], false, "url_info failed: {body}");
+    // The values the crawl computed must survive the store round trip.
+    assert!(
+        body.contains("12.5") && body.contains("A+"),
+        "the carbon values did not survive the store round trip: {body}"
+    );
+
+    drop(store);
+    let _ = std::fs::remove_dir_all(&home);
+}
