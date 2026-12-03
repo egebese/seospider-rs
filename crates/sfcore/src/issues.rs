@@ -1103,7 +1103,10 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
                     if canonical_target.as_deref() != Some(target.as_str()) {
                         push(&mut out, "HREFLANG_NON_CANONICAL_RETURN_LINKS", true);
                     }
-                } else if let Some(entries) = back {
+                }
+                // A canonical on the target does not exempt it from naming the right language
+                // on the way back, so these are independent checks rather than else-if.
+                if let Some(entries) = back {
                     if let Some((lang_back, _)) = entries.iter().find(|(_, u)| {
                         resolve_against(&target, u).as_deref() == Some(page.address.as_str())
                     }) {

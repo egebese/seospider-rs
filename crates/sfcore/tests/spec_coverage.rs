@@ -544,7 +544,7 @@ fn proven_filter_count_is_measured_from_assertions() {
     eprintln!("axe mapping asserted (separate kind of proof): {axe_mapped} rules");
     // Floor only: raise it when new dedicated assertions land. Never lower it to pass.
     assert!(
-        proven.len() >= 242,
+        proven.len() >= 252,
         "proven coverage dropped to {}/{}: add dedicated assertions instead of lowering this floor",
         proven.len(),
         registry.len()

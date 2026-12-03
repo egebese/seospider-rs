@@ -285,3 +285,111 @@ fn external_no_response_and_server_error_fire() {
         );
     }
 }
+
+#[test]
+fn hreflang_return_link_families_fire_individually() {
+    use sfcore::model::HreflangEntry;
+    let h = |lang: &str, url: &str| HreflangEntry {
+        lang: lang.into(),
+        url: url.into(),
+        source: "HTML".into(),
+    };
+
+    // /en annotates /de; /de is non-indexable and canonicalises away, and its return
+    // annotation uses a different language code.
+    let mut en = page_at("http://h/en");
+    en.hreflang = vec![h("en", "http://h/en"), h("de", "http://h/de")];
+    en.canonical_html = vec!["http://h/en".into()];
+
+    let mut de = page_at("http://h/de");
+    // Self-referencing annotation plus a canonical that points elsewhere is the defect.
+    de.hreflang = vec![h("de", "http://h/de"), h("fr", "http://h/en")];
+    de.canonical_html = vec!["http://h/other".into()];
+    de.indexability = Indexability::NonIndexable;
+    de.indexability_status = Some("noindex".into());
+
+    let mut crawl = Crawl {
+        pages: vec![en, de],
+        ..Default::default()
+    };
+    sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
+
+    support::fires(&crawl, "http://h/en", "HREFLANG_NO_INDEX_RETURN_LINKS");
+    support::fires(&crawl, "http://h/en", "HREFLANG_NON_CANONICAL_RETURN_LINKS");
+    support::fires(
+        &crawl,
+        "http://h/en",
+        "HREFLANG_INCONSISTENT_LANGUAGE_RETURN_LINKS",
+    );
+    support::fires(&crawl, "http://h/de", "HREFLANG_NOT_USING_CANONICAL");
+}
+
+#[test]
+fn js_updated_families_fire_individually() {
+    let mut crawl = Crawl::default();
+    let mut p = page_at("http://h/js");
+    p.titles = vec!["Served title".into()];
+    p.h1 = vec!["Served heading".into()];
+    p.meta_descriptions = vec!["Served description".into()];
+    p.has_js_content = true;
+    p.js = Some(JsInfo {
+        title: Some("Rendered title".into()),
+        h1: vec!["Rendered heading".into()],
+        meta_description: Some("Rendered description".into()),
+        ..JsInfo::default()
+    });
+    crawl.pages.push(p);
+    sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
+
+    support::fires(&crawl, "http://h/js", "JAVASCRIPT_TITLE_JS_UPDATED");
+    support::fires(&crawl, "http://h/js", "JAVASCRIPT_H1_JS_UPDATED");
+    support::fires(
+        &crawl,
+        "http://h/js",
+        "JAVASCRIPT_METADESCRIPTION_JS_UPDATED",
+    );
+    support::fires(&crawl, "http://h/js", "JAVASCRIPT_CONTAINS_JS_CONTENT");
+}
+
+#[test]
+fn external_no_response_and_server_error_fire_individually() {
+    let mut dead = Crawl::default();
+    let mut p = page_at("http://external.example/dead");
+    p.is_internal = false;
+    p.is_https = true;
+    p.status_code = 0;
+    p.status = "No response".into();
+    dead.pages.push(p);
+    sfcore::issues::analyze(&mut dead, &SpiderConfig::default());
+    support::fires(
+        &dead,
+        "http://external.example/dead",
+        "RESPONSE_CODE_EXTERNAL_NO_RESPONSE",
+    );
+
+    let mut boom = Crawl::default();
+    let mut p = page_at("http://external.example/boom");
+    p.is_internal = false;
+    p.is_https = true;
+    p.status_code = 503;
+    boom.pages.push(p);
+    sfcore::issues::analyze(&mut boom, &SpiderConfig::default());
+    support::fires(
+        &boom,
+        "http://external.example/boom",
+        "RESPONSE_CODE_EXTERNAL_SERVER_ERROR",
+    );
+}
+
+#[test]
+fn sitemap_limit_flags_are_counted_per_sitemap() {
+    let mut crawl = Crawl::default();
+    crawl.pages.push(page_at("http://h/p"));
+    crawl.sitemaps = vec![SitemapRow {
+        url: "http://h/too-big.xml".into(),
+        over_size_limit: true,
+        ..SitemapRow::default()
+    }];
+    sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
+    assert!(crawl.issue_counts().contains_key("SITEMAPS_OVER_50_MB"));
+}

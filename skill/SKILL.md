@@ -190,8 +190,8 @@ HTTP; `connector_behaviour.rs` populates the `page.psi` / `page.extraction` fiel
 PageSpeed, GA4 and GSC connectors write. A filter pinned to a literal fails
 `no_issue_predicate_is_hardcoded_dead`.
 
-**Coverage is partial: 242 of 351 issue filters have a gate-enforced behavioural assertion
-(69%).** Do not tell a user this
+**Coverage is partial: 252 of 351 issue filters have a gate-enforced behavioural assertion
+(72%).** Do not tell a user this
 tool matches Screaming Frog feature-for-feature. `docs/PARITY.md` lists the gaps, including
 that there is no GUI and that the 89 axe rules are exercised rather than asserted.
 

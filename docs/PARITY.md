@@ -9,7 +9,7 @@ Swing GUI — is not ported at all.
 ## The number that matters
 
 ```
-gate-enforced behavioural proof: 242/351 (69%)
+gate-enforced behavioural proof: 252/351 (72%)
 ```
 
 Produced by `proven_filter_count_is_measured_from_assertions`, which counts a filter only when
@@ -30,7 +30,7 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 | Measure | Value | Meaning |
 |---|---:|---|
 | Issue filters in registry | 351 | extracted from the 25.2.0 jar |
-| Gate-enforced behavioural proof | 242 (69%) | dedicated assertion per key; cannot be gamed by comments or ORs |
+| Gate-enforced behavioural proof | 252 (72%) | dedicated assertion per key; cannot be gamed by comments or ORs |
 | axe mapping asserted | 95 rules | two-way filter ↔ rule manifest; the rules need a browser to execute |
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
 | Predicate implemented, unasserted | ~110 | the remaining crawling filters |
@@ -115,7 +115,10 @@ a fixture exposed:
     real PageSpeed data. It now falls back to the score.
 24. `JAVASCRIPT_CONTAINS_JS_LINKS` and `_JS_CONTENT` were pushed twice, once inside the
     render block and once outside it. Now pushed once.
-25. The coverage gate itself under-counted: its argument splitter treated the trailing comma
+25. `HREFLANG_INCONSISTENT_LANGUAGE_RETURN_LINKS` sat in an `else if` after the canonical
+    check, so any alternate whose target carried a canonical was never checked for a
+    mismatched return language. The two checks are now independent.
+26. The coverage gate itself under-counted: its argument splitter treated the trailing comma
     that rustfmt writes as a fourth empty argument, so every multi-line `support::fires(…)`
     call was skipped. Correcting it moved the measured figure from 201 to 225 without adding
     a single test — the tests already existed.
