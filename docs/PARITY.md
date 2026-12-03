@@ -411,6 +411,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     addresses survive the round trip, the file starts with the OLE2 magic, and an export past 256
     columns is refused with a message naming the limit instead of being silently truncated.
 
+63. **The AI gating tests were environment-dependent.** `AiClient::from_config` reads
+    `OPENAI_API_KEY`, `GEMINI_API_KEY` and `ANTHROPIC_API_KEY`, so on a developer machine with a
+    real key exported the three "missing credential" tests failed - the guard was absent and the
+    green run in CI was an accident of CI having no keys. Measured both ways: without the guard,
+    3 of 5 fail with keys exported and 5 of 5 pass without. A serialised guard now clears the
+    three keys and restores them on drop (so a panicking assertion does not strip the process for
+    later tests), and the whole workspace passes 326/326 with the keys exported or not.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

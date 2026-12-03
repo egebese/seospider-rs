@@ -8,8 +8,49 @@
 use sfcore::ai::{semantic_search, AiClient};
 use sfcore::config::SpiderConfig;
 
+/// The provider keys the client reads from the environment.
+const KEYS: [&str; 3] = ["OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"];
+
+/// These tests assert that a *missing* credential is refused, so a developer machine with a real
+/// key exported would make them pass the wrong check - or reach a later path and hit the network.
+/// The guard clears the three keys and restores them on drop, and serialises the tests because
+/// the environment is process-global.
+///
+/// Restoring in `Drop` matters: an assertion that panics would otherwise leave the process
+/// without keys for every later test in this binary.
+static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+struct NoCredentials {
+    saved: [(&'static str, Option<String>); 3],
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl NoCredentials {
+    fn new() -> Self {
+        // `unwrap_or_else` on a poisoned lock: a failing test must not cascade into the rest.
+        let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = KEYS.map(|k| (k, std::env::var(k).ok()));
+        for k in KEYS {
+            std::env::remove_var(k);
+        }
+        NoCredentials { saved, _lock: lock }
+    }
+}
+
+impl Drop for NoCredentials {
+    fn drop(&mut self) {
+        for (key, value) in &self.saved {
+            match value {
+                Some(v) => std::env::set_var(key, v),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+}
+
 #[test]
 fn a_cloud_provider_without_a_credential_is_refused() {
+    let _no_creds = NoCredentials::new();
     let cfg = SpiderConfig::default();
     // `.err()` rather than `expect_err`: `AiClient` deliberately has no `Debug`, because it holds
     // the key.
@@ -28,6 +69,7 @@ fn a_cloud_provider_without_a_credential_is_refused() {
 
 #[test]
 fn each_named_provider_reports_its_own_missing_credential() {
+    let _no_creds = NoCredentials::new();
     for provider in ["openai", "gemini", "anthropic"] {
         let mut cfg = SpiderConfig::default();
         cfg.ai.provider = provider.into();
@@ -60,6 +102,7 @@ fn a_configured_key_is_accepted() {
 /// The tool path refuses too, before it can reach the network.
 #[tokio::test]
 async fn semantic_search_refuses_without_a_credential() {
+    let _no_creds = NoCredentials::new();
     let cfg = SpiderConfig::default();
     let crawl = sfcore::model::Crawl::default();
     let err = semantic_search(&crawl, &cfg, "anything", 10)
