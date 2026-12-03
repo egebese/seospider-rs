@@ -287,6 +287,21 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     invalid UTF-8, a zlib-compressed content stream and a 4 KB binary blob before the Info
     dictionary, and asserts the offset shift itself before asserting the metadata.
 
+43. **The limit counters counted queue attempts, not admitted URLs.** `queue_link` bailed only
+    on `seen`, and the worker inserts a URL into `seen` when it *dequeues* it. A page linking a
+    target twice, or two parents linking it before either was dequeued, therefore passed every
+    gate twice and incremented `depth_counts` / `subdomain_counts` twice. With a per-subdomain
+    limit of 3 on a page linking `x`, `x`, `c`, `d`, `c.html` was dropped. Admission is now
+    guarded by `queued_urls` and the counters move only for a URL admitted once. The tests use a
+    single worker: with several, the target is `seen` before the second parent is fetched and the
+    duplicate never forms, so a multi-threaded test passes either way.
+44. **PDF text was never read from a compressed content stream.** `pdf::text` scanned raw bytes
+    for `Tj`/`TJ`, but page content is almost always Flate-compressed, so `storePDF` produced no
+    word count on any real PDF. Content streams are now inflated (zlib, with a raw-deflate
+    fallback) before the operators are read. The fixture had to be made genuinely compressible
+    first: a 33-byte payload compresses to a deflate *stored* block that keeps the plain bytes in
+    the file, so the original test asserted nothing.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

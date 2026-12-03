@@ -45,10 +45,22 @@ async fn serve(site: Site) -> String {
 }
 
 async fn crawl_with(site: Site, tweak: impl FnOnce(&mut SpiderConfig)) -> (Crawl, String) {
+    crawl_with_threads(site, 4, tweak).await
+}
+
+/// As `crawl_with`, with an explicit worker count. A single worker makes the order in which
+/// sibling pages offer the same target deterministic, which is what a duplicate-admission test
+/// needs: with several workers the target is `seen` before the second parent is fetched, and the
+/// duplicate never forms.
+async fn crawl_with_threads(
+    site: Site,
+    threads: u32,
+    tweak: impl FnOnce(&mut SpiderConfig),
+) -> (Crawl, String) {
     let base = serve(site).await;
     let mut cfg = SpiderConfig {
         start_urls: vec![format!("{base}/")],
-        threads: 4,
+        threads,
         crawl_analysis: true,
         ..SpiderConfig::default()
     };
@@ -447,4 +459,121 @@ async fn the_per_subdomain_limit_caps_one_host() {
         "the start URL plus two more should be crawled, got {}",
         limited.pages.len()
     );
+}
+
+/// `limitPerSubdomain` counts *admitted* URLs, not queue attempts.
+///
+/// The page below links `/x.html` twice and then two more leaves. With a limit of three, the
+/// three distinct targets must all be crawled; counting the duplicate would spend the budget on
+/// `/x.html` twice and drop `/c.html`.
+#[tokio::test]
+async fn a_duplicate_link_does_not_spend_the_subdomain_budget_twice() {
+    let site = || {
+        vec![
+            (
+                "/",
+                "text/html",
+                format!(
+                    r#"{HEAD}<a href="/x.html">x one</a><a href="/x.html">x again</a>\
+<a href="/c.html">c</a><a href="/d.html">d</a></body></html>"#
+                )
+                .into_bytes(),
+            ),
+            (
+                "/x.html",
+                "text/html",
+                format!("{HEAD}<p>x</p></body></html>").into_bytes(),
+            ),
+            (
+                "/c.html",
+                "text/html",
+                format!("{HEAD}<p>c</p></body></html>").into_bytes(),
+            ),
+            (
+                "/d.html",
+                "text/html",
+                format!("{HEAD}<p>d</p></body></html>").into_bytes(),
+            ),
+        ]
+    };
+
+    let (crawl, _) = crawl_with_threads(site(), 1, |c| {
+        c.limit_per_subdomain = true;
+        c.per_subdomain_limit = 3;
+    })
+    .await;
+    let crawled: Vec<&str> = crawl
+        .pages
+        .iter()
+        .map(|p| p.address.rsplit('/').next().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        crawl.pages.len(),
+        4,
+        "the start URL plus three distinct targets should be crawled, got {crawled:?}"
+    );
+    assert!(
+        crawled.contains(&"c.html"),
+        "the duplicate link spent the budget and dropped c.html: {crawled:?}"
+    );
+}
+
+/// A diamond graph must not exhaust the per-depth budget either.
+///
+/// `root -> a,b,c,d`, then `a` and `b` both link `shared`, and each also links one leaf. Depth 2
+/// therefore has three distinct URLs (`shared`, `e`, `f`) offered as four queue attempts, because
+/// `shared` arrives from two parents at the same level. A budget of three has to admit all
+/// three; counting `shared` twice would drop `f`.
+#[tokio::test]
+async fn a_diamond_leaf_counts_once_towards_the_depth_budget() {
+    let page = |links: &str| format!("{HEAD}{links}</body></html>").into_bytes();
+    let site = || {
+        vec![
+            (
+                "/",
+                "text/html",
+                page(
+                    r#"<a href="/a.html">a</a><a href="/b.html">b</a>
+<a href="/c.html">c</a><a href="/d.html">d</a>"#,
+                ),
+            ),
+            (
+                "/a.html",
+                "text/html",
+                page(r#"<a href="/shared.html">s</a><a href="/e.html">e</a>"#),
+            ),
+            (
+                "/b.html",
+                "text/html",
+                page(r#"<a href="/shared.html">s</a><a href="/f.html">f</a>"#),
+            ),
+            ("/c.html", "text/html", page("<p>c</p>")),
+            ("/d.html", "text/html", page("<p>d</p>")),
+            ("/shared.html", "text/html", page("<p>shared</p>")),
+            ("/e.html", "text/html", page("<p>e</p>")),
+            ("/f.html", "text/html", page("<p>f</p>")),
+        ]
+    };
+
+    let (crawl, _) = crawl_with_threads(site(), 1, |c| {
+        c.limit_crawl_per_depth = true;
+        c.crawl_per_depth_limit = 3;
+    })
+    .await;
+    let crawled: Vec<&str> = crawl
+        .pages
+        .iter()
+        .map(|p| p.address.rsplit('/').next().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        crawl.pages.len(),
+        7,
+        "the start URL, three branches and the three distinct depth-2 URLs should be crawled, got {crawled:?}"
+    );
+    for leaf in ["shared.html", "e.html", "f.html"] {
+        assert!(
+            crawled.contains(&leaf),
+            "{leaf} was dropped: the shared leaf spent the budget twice: {crawled:?}"
+        );
+    }
 }

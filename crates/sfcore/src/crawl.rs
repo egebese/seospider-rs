@@ -82,6 +82,10 @@ struct State {
     sitemap_urls: HashMap<String, u32>,
     robots: HashMap<String, Arc<RobotsTxt>>,
     seen: HashSet<String>,
+    /// URLs already in the queue or being fetched. `seen` alone is not enough: the worker
+    /// inserts a URL only when it dequeues it, so a page linking the same target twice, or two
+    /// parents linking it before either is dequeued, would admit it more than once.
+    queued_urls: HashSet<String>,
     queued: VecDeque<Task>,
     pending_sitemaps: VecDeque<String>,
     redirect_parent: HashMap<String, String>,
@@ -115,6 +119,7 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
         sitemap_urls: HashMap::new(),
         robots: HashMap::new(),
         seen: HashSet::new(),
+        queued_urls: HashSet::new(),
         queued: VecDeque::new(),
         pending_sitemaps: VecDeque::new(),
         redirect_parent: HashMap::new(),
@@ -1068,7 +1073,7 @@ fn queue_meta_refresh_target(
     if target.is_empty() || !cfg.crawl_meta_refresh {
         return;
     }
-    if state.seen.contains(target) {
+    if state.seen.contains(target) || state.queued_urls.contains(target) {
         return;
     }
     let internal = cfg
@@ -1104,6 +1109,7 @@ fn queue_meta_refresh_target(
     }
     // `seen` is *not* touched here: the worker loop inserts the URL when it dequeues the task,
     // and inserting it twice made the loop skip the task as already handled.
+    state.queued_urls.insert(target.to_string());
     state.queued.push_back(Task::new(
         target,
         depth,
@@ -1122,7 +1128,7 @@ fn queue_link(
     depth: i32,
 ) {
     let url = link.to.clone();
-    if url.is_empty() || state.seen.contains(&url) {
+    if url.is_empty() || state.seen.contains(&url) || state.queued_urls.contains(&url) {
         return;
     }
     if url.chars().count() > cfg.max_url_length as usize {
@@ -1141,6 +1147,9 @@ fn queue_link(
     if cfg.limit_crawl_total && (state.seen.len() as u32) >= cfg.crawl_total_limit {
         return;
     }
+    // The two limits count *admitted* URLs. Checking them against a set that still contains
+    // duplicates (a page linking a target twice, or two parents linking it before either is
+    // dequeued) exhausted the budget early and dropped a URL that should have been crawled.
     if cfg.limit_crawl_per_depth
         && state.depth_counts.get(&depth).copied().unwrap_or(0) >= cfg.crawl_per_depth_limit
     {
@@ -1218,11 +1227,15 @@ fn queue_link(
             }
         }
     }
-    *state.depth_counts.entry(depth).or_insert(0) += 1;
-    *state
-        .subdomain_counts
-        .entry(urls::host_of(&url))
-        .or_insert(0) += 1;
+    // One admission, counted once. Every gate above has passed and `queued_urls` guarantees
+    // this URL was not already admitted, so the counters describe distinct URLs.
+    if state.queued_urls.insert(url.clone()) {
+        *state.depth_counts.entry(depth).or_insert(0) += 1;
+        *state
+            .subdomain_counts
+            .entry(urls::host_of(&url))
+            .or_insert(0) += 1;
+    }
     state.queued.push_back(task);
 }
 

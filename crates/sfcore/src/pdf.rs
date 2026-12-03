@@ -38,15 +38,95 @@ pub fn info(bytes: &[u8]) -> Option<PdfInfo> {
 }
 
 /// Extract the text of a PDF, for `storePDF` and the PDF word count.
+///
+/// Page content is almost always Flate-compressed, so the raw bytes never contain a `Tj` to
+/// find. Every content stream is inflated first; a stream that cannot be inflated is scanned as
+/// it stands, which is what catches the uncompressed ones.
 pub fn text(bytes: &[u8]) -> Option<String> {
     if !bytes.starts_with(b"%PDF") {
         return None;
     }
     let mut out = String::new();
-    // Text lives in content streams, drawn with Tj and TJ. Walking the raw bytes gets the
-    // literal strings without unfiltering every stream, which is what the word count needs.
-    // A content stream is line-oriented, so splitting on LF keeps a `Tj` near its operator.
-    for line in bytes.split(|b| *b == b'\n') {
+    for body in content_streams(bytes) {
+        draw_strings(&body, &mut out);
+    }
+    let trimmed = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+/// The decoded bytes of every `stream ... endstream` pair in the file.
+///
+/// The dictionary before `stream` names the filters; `/FlateDecode` is the one PDF writers use
+/// for page content. `/Length` is not trusted to bound the data, because it is itself wrong in
+/// plenty of real files; `endstream` is the terminator.
+fn content_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut search = 0usize;
+    while let Some(i) = find(&bytes[search..], b"stream") {
+        let keyword = search + i;
+        // `endstream` contains `stream`; the byte before must not be alphabetic, and the
+        // keyword must not be that one.
+        if keyword >= 3 && bytes[keyword - 3..keyword].eq_ignore_ascii_case(b"end") {
+            search = keyword + 6;
+            continue;
+        }
+        let mut data_start = keyword + b"stream".len();
+        // The keyword is followed by CRLF or LF, not by payload.
+        if bytes.get(data_start) == Some(&b'\r') {
+            data_start += 1;
+        }
+        if bytes.get(data_start) == Some(&b'\n') {
+            data_start += 1;
+        }
+        let Some(end_at) = find(&bytes[data_start..], b"endstream") else {
+            break;
+        };
+        let data = &bytes[data_start..data_start + end_at];
+        // The header for this stream is everything between the previous `obj` and `stream`.
+        let header_start = rfind(&bytes[..keyword], b"obj").map(|p| p + 3).unwrap_or(0);
+        let header = &bytes[header_start..keyword];
+        out.push(if header_has_flate(header) {
+            inflate(data).unwrap_or_else(|| data.to_vec())
+        } else {
+            data.to_vec()
+        });
+        search = data_start + end_at + b"endstream".len();
+    }
+    out
+}
+
+fn header_has_flate(header: &[u8]) -> bool {
+    find(header, b"/FlateDecode").is_some() || find(header, b"/Fl").is_some()
+}
+
+fn inflate(data: &[u8]) -> Option<Vec<u8>> {
+    use flate2::read::ZlibDecoder;
+    use std::io::Read;
+    let mut out = Vec::new();
+    let mut decoder = ZlibDecoder::new(data);
+    match decoder.read_to_end(&mut out) {
+        Ok(0) => None,
+        Ok(_) => Some(out),
+        // Some writers omit the zlib wrapper; try the raw deflate stream as a fallback.
+        Err(_) => {
+            let mut raw = Vec::new();
+            let mut decoder = flate2::read::DeflateDecoder::new(data);
+            match decoder.read_to_end(&mut raw) {
+                Ok(0) | Err(_) => None,
+                Ok(_) => Some(raw),
+            }
+        }
+    }
+}
+
+/// Collect the strings drawn by `Tj` and `TJ` operators in a content stream.
+fn draw_strings(stream: &[u8], out: &mut String) {
+    // A content stream is line-oriented, so splitting on LF keeps an operator near its operands.
+    for line in stream.split(|b| *b == b'\n') {
         if let Some(i) = find(line, b"Tj") {
             if let Some(s) = pdf_literal(&line[..i]) {
                 out.push_str(&s);
@@ -64,12 +144,6 @@ pub fn text(bytes: &[u8]) -> Option<String> {
                 }
             }
         }
-    }
-    let trimmed = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
     }
 }
 

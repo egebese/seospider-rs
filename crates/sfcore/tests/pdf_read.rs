@@ -15,14 +15,18 @@ use sfcore::pdf;
 /// Build a PDF with an optional binary preamble, an optional compressed content stream and an
 /// optional binary blob object (like an embedded font) before the Info dictionary.
 fn build(junk_before: &[u8], compress_stream: bool, binary_blob: Option<&[u8]>) -> Vec<u8> {
-    let stream = b"BT /F1 12 Tf 72 720 Td (compressed body text) Tj ET";
+    // Long enough that deflate compresses it rather than emitting a stored block: a tiny
+    // payload is "compressed" but its plain bytes stay visible in the file, which would make
+    // the compressed-text test meaningless.
+    let drawn = "compressed body text ".repeat(40);
+    let stream = format!("BT /F1 12 Tf 72 720 Td ({drawn}) Tj ET");
     let mut objs: Vec<Vec<u8>> = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>".to_vec(),
     ];
     if compress_stream {
-        let data = deflate(stream);
+        let data = deflate(stream.as_bytes());
         let mut obj = format!(
             "<< /Length {} /Filter /FlateDecode >>\nstream\n",
             data.len()
@@ -33,7 +37,7 @@ fn build(junk_before: &[u8], compress_stream: bool, binary_blob: Option<&[u8]>) 
         objs.push(obj);
     } else {
         let mut obj = format!("<< /Length {} >>\nstream\n", stream.len()).into_bytes();
-        obj.extend_from_slice(stream);
+        obj.extend_from_slice(stream.as_bytes());
         obj.extend_from_slice(b"\nendstream");
         objs.push(obj);
     }
@@ -159,5 +163,37 @@ fn text_is_read_from_a_content_stream() {
     assert!(
         text.contains("compressed body text"),
         "the drawn string was not read: {text:?}"
+    );
+}
+
+/// A content stream is almost always Flate-compressed, so the text has to be read after
+/// inflating. Scanning the raw bytes finds nothing, which left the word count empty for
+/// `storePDF` on any real PDF.
+#[test]
+fn text_is_read_from_a_flate_compressed_content_stream() {
+    let body = build(&[], true, None);
+    // The fixture is only meaningful if the text is not visible to a raw scan.
+    assert!(
+        body.windows(20)
+            .position(|w| w == b"compressed body text")
+            .is_none(),
+        "the fixture does not compress its content stream"
+    );
+    let text = pdf::text(&body).expect("no text was read from a compressed stream");
+    assert!(
+        text.contains("compressed body text"),
+        "the compressed drawn string was not read: {text:?}"
+    );
+}
+
+/// A compressed stream also has to survive the binary bytes that usually surround it.
+#[test]
+fn text_is_read_from_a_compressed_stream_despite_binary_noise() {
+    let blob: Vec<u8> = (0x80u8..=0xFF).cycle().take(4096).collect();
+    let body = build(&invalid_utf8(), true, Some(&blob));
+    let text = pdf::text(&body).expect("no text was read");
+    assert!(
+        text.contains("compressed body text"),
+        "the compressed drawn string was not read: {text:?}"
     );
 }
