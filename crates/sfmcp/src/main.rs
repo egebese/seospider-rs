@@ -55,6 +55,35 @@ struct TaskState {
     started: String,
 }
 
+/// Resolve symlinks through the nearest ancestor that exists, then re-append the rest.
+///
+/// `Path::canonicalize` fails on a path that is not there yet, which is the normal case for an
+/// output file the caller is about to create. Falling back to the raw path compares a resolved
+/// directory against an unresolved one and rejects a legitimate path.
+fn canonicalise_existing_prefix(path: &std::path::Path) -> std::path::PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(resolved) = existing.canonicalize() {
+            let mut out = resolved;
+            for part in tail.iter().rev() {
+                out.push(part);
+            }
+            return out;
+        }
+        match (
+            existing.file_name().map(|n| n.to_os_string()),
+            existing.parent(),
+        ) {
+            (Some(name), Some(parent)) => {
+                tail.push(name);
+                existing = parent.to_path_buf();
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
 struct Server {
     state: Arc<Mutex<State>>,
     allowed_dir: PathBuf,
@@ -82,11 +111,12 @@ impl Server {
         } else {
             self.allowed_dir.join(p)
         };
-        let canonical_dir = self
-            .allowed_dir
-            .canonicalize()
-            .unwrap_or_else(|_| self.allowed_dir.clone());
-        let canonical = absolute.canonicalize().unwrap_or_else(|_| absolute.clone());
+        // Canonicalise both sides through their nearest existing ancestor. A write target does
+        // not exist yet, so `canonicalize` on it fails and the comparison would be made between
+        // an unresolved path and a resolved one: on macOS `/tmp` is a symlink to `/private/tmp`,
+        // so `/tmp/x/out.csv` was rejected as "outside" a permitted `/tmp/x`.
+        let canonical_dir = canonicalise_existing_prefix(&self.allowed_dir);
+        let canonical = canonicalise_existing_prefix(&absolute);
         if !canonical.starts_with(&canonical_dir) && canonical != canonical_dir {
             return Err(format!(
                 "path '{}' is outside the allowed directory {}",

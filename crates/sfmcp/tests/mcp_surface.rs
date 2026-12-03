@@ -19,6 +19,11 @@ use serde_json::{json, Value};
 ///
 /// The server process inherits this variable, so the test has to set it in-process; restoring
 /// it in `Drop` means a failing assertion cannot leave the path behind for whatever runs next.
+/// Both tests that need a store point `SEO_SPIDER_HOME` at their own directory, so they must
+/// not run at the same time. Without this, one test's store is opened while the other test's
+/// override is in effect, and the SQLite file is either the wrong one or locked.
+static HOME_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct HomeOverride {
     saved: Option<String>,
 }
@@ -260,6 +265,7 @@ async fn server_gone(client: &reqwest::Client, base: &str) {
 /// would not cover it.
 #[tokio::test]
 async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
+    let _serial = HOME_LOCK.lock().await;
     let home = std::env::temp_dir().join(format!("sf-mcp-store-{}", std::process::id()));
     std::fs::create_dir_all(&home).expect("mkdir");
     let home_str = home.to_string_lossy().to_string();
@@ -355,4 +361,146 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
 
     drop(store);
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// `--allowed-directory` must accept a target inside it even when the path is not there yet,
+/// and must still refuse one outside.
+///
+/// The check compared a canonicalised directory against a raw path, because
+/// `Path::canonicalize` fails on a file that does not exist. On macOS `/tmp` is a symlink to
+/// `/private/tmp`, so a perfectly valid `/tmp/x/out.csv` inside a permitted `/tmp/x` was
+/// rejected as "outside the allowed directory".
+#[tokio::test]
+async fn the_allowed_directory_accepts_a_new_file_inside_it_and_refuses_one_outside() {
+    let _serial = HOME_LOCK.lock().await;
+    let base = std::env::temp_dir().join(format!("sf-mcp-allow-{}", std::process::id()));
+    let inside = base.join("inside");
+    let outside = base.join("outside");
+    for d in [&inside, &outside] {
+        let _ = std::fs::remove_dir_all(d);
+        std::fs::create_dir_all(d).expect("mkdir");
+    }
+
+    // A crawl to load, so the tools have something to export.
+    let home = base.join("home");
+    std::fs::create_dir_all(&home).expect("mkdir");
+    let _home_guard = HomeOverride::to(&home.to_string_lossy());
+    let page = sfcore::model::Page {
+        address: "https://example.com/a".into(),
+        content_type: Some("text/html".into()),
+        status_code: 200,
+        status: "OK".into(),
+        kind: sfcore::model::ContentKind::Html,
+        is_internal: true,
+        indexability: sfcore::model::Indexability::Indexable,
+        word_count: Some(10),
+        titles: vec!["A".into()],
+        ..sfcore::model::Page::default()
+    };
+    let mut crawl = sfcore::model::Crawl {
+        pages: vec![page],
+        ..sfcore::model::Crawl::default()
+    };
+    crawl.meta.name = "allow".into();
+    crawl.meta.start_urls = vec!["https://example.com/a".into()];
+    let mut store = sfcore::store::Store::open_default().expect("open store");
+    let id = store.save_crawl(&crawl, None).expect("save");
+
+    let port = free_port();
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sf-mcp"))
+        .args([
+            "--transport",
+            "http",
+            "--port",
+            &port.to_string(),
+            "--allowed-directory",
+            &inside.to_string_lossy(),
+        ])
+        .env("SEO_SPIDER_HOME", home.to_string_lossy().to_string())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("spawn sf-mcp");
+
+    let base_url = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    let mut ready = false;
+    for _ in 0..200 {
+        if let Ok(r) = client.get(format!("{base_url}/health")).send().await {
+            if r.status().is_success() {
+                ready = true;
+                break;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(ready, "sf-mcp never answered /health");
+
+    let call = |name: String, args: serde_json::Value| {
+        let client = client.clone();
+        let base_url = base_url.clone();
+        async move {
+            rpc(
+                &client,
+                &base_url,
+                serde_json::json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": name, "arguments": args}
+                }),
+            )
+            .await
+        }
+    };
+
+    let _ = call("sf_load_crawl".into(), serde_json::json!({"crawl_id": id})).await;
+
+    // Inside the permitted directory, on a file that does not exist yet.
+    let target = inside.join("export.csv");
+    let ok = call(
+        "sf_export_seo_element_urls".into(),
+        serde_json::json!({
+            "seo_element": "internal",
+            "filter": "All",
+            "output_path": target.to_string_lossy().to_string()
+        }),
+    )
+    .await;
+    let body = ok["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert_eq!(
+        ok["result"]["isError"], false,
+        "a path inside the allowed directory was refused: {body}"
+    );
+    assert!(
+        target.exists(),
+        "no file was written at {}",
+        target.display()
+    );
+
+    // Outside it, refused.
+    let escape = outside.join("escape.csv");
+    let denied = call(
+        "sf_export_seo_element_urls".into(),
+        serde_json::json!({
+            "seo_element": "internal",
+            "filter": "All",
+            "output_path": escape.to_string_lossy().to_string()
+        }),
+    )
+    .await;
+    let body = denied["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        body.contains("outside the allowed directory"),
+        "an escape was not refused: {body}"
+    );
+    assert!(!escape.exists(), "the escape wrote a file anyway");
+
+    child.kill().await.ok();
+    let _ = child.wait().await;
+    drop(store);
+    let _ = std::fs::remove_dir_all(&base);
 }

@@ -205,6 +205,16 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `ReferenceError`s. The projection is now published inside `draw()`, the dead call is gone,
     and the caption no longer promises drag-to-pan and scroll-to-zoom that nothing implements.
 
+27. **The MCP path confinement rejected valid writes.** A target file does not exist yet, so
+    `Path::canonicalize` failed on it and the check compared a resolved directory against an
+    unresolved path. On macOS `/tmp` is a symlink to `/private/tmp`, so `/tmp/x/out.csv` inside
+    a permitted `/tmp/x` was refused as "outside the allowed directory". Both sides are now
+    resolved through their nearest existing ancestor, and an escape attempt is still refused.
+28. **Two MCP tests shared one store.** `a_saved_crawl_can_be_loaded_and_queried_through_mcp`
+    and the new confinement test both pointed `SEO_SPIDER_HOME` at their own directory on the
+    same thread pool, so one saw "No crawls are available" and the other "database is locked".
+    They now hold a mutex, which took 12 consecutive runs to confirm stable.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
