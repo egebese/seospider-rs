@@ -161,6 +161,13 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     header nor a meta tag gives a type; a declared type is never overridden"). All three now
     behave, each proven by a fixture that fails when the wiring is removed.
 
+20. **`storeRelNextPrev` gated only the link rows.** The extracted description says "The
+    Pagination tab, respectRelNextPrev and ignorePaginatedUrlsForDuplicateFilters need it", but
+    the page fields were copied unconditionally, so turning storage off left the Pagination tab
+    populated and both dependent options still working. The fields are now gated, and the
+    false-case test asserts that nothing is carried and that `respectRelNextPrev` consequently
+    drops nothing.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

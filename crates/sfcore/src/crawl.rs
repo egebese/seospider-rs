@@ -1208,8 +1208,15 @@ fn apply_extraction(
     }
     page.amphtml = ex.amphtml.clone();
     page.mobile_alternate = ex.mobile_alternate.clone();
-    page.rel_next = ex.rel_next.clone();
-    page.rel_prev = ex.rel_prev.clone();
+    // `storeRelNextPrev` has to gate the page fields, not just the link rows: the extracted
+    // description says "The Pagination tab, respectRelNextPrev and
+    // ignorePaginatedUrlsForDuplicateFilters need it." Copying them unconditionally meant
+    // turning the option off left the Pagination tab populated and both dependent options
+    // still working.
+    if cfg.store_rel_next_prev {
+        page.rel_next = ex.rel_next.clone();
+        page.rel_prev = ex.rel_prev.clone();
+    }
     page.meta_refresh = ex.meta_refresh.clone();
     // A meta refresh or a script-based redirect is a redirection the response-code tab
     // reports, distinct from a 3xx. HTTP redirects already set their own type above.

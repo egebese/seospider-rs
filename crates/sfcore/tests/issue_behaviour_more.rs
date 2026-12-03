@@ -1122,3 +1122,80 @@ async fn assume_html_only_affects_undeclared_types() {
         "assumeHtml must never override a declared type"
     );
 }
+
+#[tokio::test]
+async fn store_rel_next_prev_gates_the_pagination_data() {
+    // "The Pagination tab, respectRelNextPrev and ignorePaginatedUrlsForDuplicateFilters need
+    // it." The page fields were copied unconditionally, so turning storage off changed nothing
+    // except the link rows.
+    let page = |n: u32| {
+        format!(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">
+<title>Paginated page {n} with a title long enough to be analysed</title>
+<meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\">
+<link rel=\"canonical\" href=\"BASE/p{n}\">
+<link rel=\"prev\" href=\"BASE/p1\"><link rel=\"next\" href=\"BASE/p3\">
+</head><body><h1>Part {n}</h1>
+<a href=\"BASE/p1\">one</a> <a href=\"BASE/p2\">two</a> <a href=\"BASE/p3\">three</a></body></html>"
+        )
+    };
+    let site = || {
+        vec![
+            (
+                "/",
+                "text/html",
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>A root page that links to the paginated series</title>\
+<meta name=\"description\" content=\"A distinct description for the root page of this fixture.\">\
+<link rel=\"canonical\" href=\"BASE/\"></head><body><h1>Root</h1>\
+<a href=\"BASE/p1\">one</a> <a href=\"BASE/p2\">two</a> <a href=\"BASE/p3\">three</a></body></html>"
+                    .to_string(),
+            ),
+            ("/p1", "text/html", page(1)),
+            ("/p2", "text/html", page(2)),
+            ("/p3", "text/html", page(3)),
+        ]
+    };
+    let rel_counts = |crawl: &Crawl, base: &str| {
+        let mut total = 0;
+        for n in ["p1", "p2", "p3"] {
+            if let Some(p) = crawl.by_url(&format!("{base}/{n}")) {
+                total += p.rel_next.len() + p.rel_prev.len();
+            }
+        }
+        total
+    };
+
+    // Stored (the default): the pagination data is on the pages.
+    let (crawl, base) = crawl_site(site(), |_cfg| {}).await;
+    assert!(
+        sfcore::config::SpiderConfig::default().store_rel_next_prev,
+        "the default must be on for this test to mean anything"
+    );
+    assert!(
+        rel_counts(&crawl, &base) > 0,
+        "with storage on, the pages must carry rel=next/prev"
+    );
+
+    // Storage off: no page carries it, so the Pagination tab and both dependent options have
+    // nothing to work with.
+    let (crawl, base) = crawl_site(site(), |cfg| {
+        cfg.store_rel_next_prev = false;
+    })
+    .await;
+    assert_eq!(
+        rel_counts(&crawl, &base),
+        0,
+        "with storage off, no page may carry rel=next/prev"
+    );
+    // And the dependent option consequently cannot drop anything.
+    let (crawl, base) = crawl_site(site(), |cfg| {
+        cfg.store_rel_next_prev = false;
+        cfg.respect_rel_next_prev = true;
+    })
+    .await;
+    assert!(
+        crawl.by_url(&format!("{base}/p2")).is_some(),
+        "respectRelNextPrev needs storeRelNextPrev, so nothing may be dropped"
+    );
+}
