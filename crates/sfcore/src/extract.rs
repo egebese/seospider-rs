@@ -272,7 +272,7 @@ pub fn visible_text(html: &str) -> String {
     decoded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub fn parse(html: &str, base_url: &Url) -> Extraction {
+pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> Extraction {
     let doc = Html::parse_document(html);
     let mut ex = Extraction {
         html_len: html.len(),
@@ -854,36 +854,43 @@ pub fn parse(html: &str, base_url: &Url) -> Extraction {
         }
     }
 
-    // structured data
-    for el in doc.select(&S_JSON_LD) {
-        let raw = el.text().collect::<String>();
-        ex.structured_data_raw.push(raw.clone());
-        match serde_json::from_str::<serde_json::Value>(&raw) {
-            Ok(val) => collect_sd_types(&val, &mut ex.structured_data_types),
-            Err(_) => ex.sd_parse_errors += 1,
+    // structured data: `extractJsonLd`, `extractMicrodata` and `extractRdfa` each decide
+    // whether their own format is read.
+    if cfg.extract_json_ld {
+        for el in doc.select(&S_JSON_LD) {
+            let raw = el.text().collect::<String>();
+            ex.structured_data_raw.push(raw.clone());
+            match serde_json::from_str::<serde_json::Value>(&raw) {
+                Ok(val) => collect_sd_types(&val, &mut ex.structured_data_types),
+                Err(_) => ex.sd_parse_errors += 1,
+            }
         }
     }
-    for el in doc.select(&S_ITEMTYPE) {
-        if let Some(t) = attr(&el, "itemtype") {
-            push_sd_type(&t, &mut ex.structured_data_types);
-            // properties are `itemprop` on the item or its descendants
-            let mut props: Vec<String> = Vec::new();
-            if let Some(p) = attr(&el, "itemprop") {
-                props.push(p);
-            }
-            for child in el.select(&sel("[itemprop]")) {
-                if let Some(p) = attr(&child, "itemprop") {
-                    if !props.contains(&p) {
-                        props.push(p);
+    if cfg.extract_microdata {
+        for el in doc.select(&S_ITEMTYPE) {
+            if let Some(t) = attr(&el, "itemtype") {
+                push_sd_type(&t, &mut ex.structured_data_types);
+                // properties are `itemprop` on the item or its descendants
+                let mut props: Vec<String> = Vec::new();
+                if let Some(p) = attr(&el, "itemprop") {
+                    props.push(p);
+                }
+                for child in el.select(&sel("[itemprop]")) {
+                    if let Some(p) = attr(&child, "itemprop") {
+                        if !props.contains(&p) {
+                            props.push(p);
+                        }
                     }
                 }
+                ex.microdata.push((t, props));
             }
-            ex.microdata.push((t, props));
         }
     }
-    for el in doc.select(&S_TYPEOF) {
-        if let Some(t) = attr(&el, "typeof") {
-            push_sd_type(&t, &mut ex.structured_data_types);
+    if cfg.extract_rdfa {
+        for el in doc.select(&S_TYPEOF) {
+            if let Some(t) = attr(&el, "typeof") {
+                push_sd_type(&t, &mut ex.structured_data_types);
+            }
         }
     }
     ex.structured_data_types.sort();

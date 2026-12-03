@@ -250,6 +250,22 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     export listed the image, because the GUI looked for an `IMAGES_ALL` tag no page carries.
     The handler now calls the shared function, so the grid and the export cannot disagree.
 
+35. **Five configuration keys were parsed and never read.** `extractJsonLd`, `extractMicrodata`
+    and `extractRdfa` did not gate their own extraction; `crawlMetaRefresh` did not gate the
+    follow; `extractPDFInfo` and `storePDF` did nothing at all, so every PDF column was blank.
+    All six now carry a test that crawls the same site twice and requires the crawl to differ.
+36. **A meta refresh target was never followed.** The refresh was parsed and reported in the
+    Redirect Type column, but nothing queued its target, so a page reachable only through a
+    refresh was never visited. It is queued now, and `crawlMetaRefresh` is applied in exactly
+    one place: two gates guarded it and each masked the other, leaving one effectively dead.
+37. **`showInternalBlockedByRobots` / `showExternalBlockedByRobots` did not hide anything.** A
+    URL blocked by robots.txt was always recorded. With the key off it is now left out of every
+    tab, while still marked seen so the next page that links to it does not re-queue it.
+38. **PDF metadata was never parsed.** The `PDF Subject`, `PDF Author`, `PDF Created`,
+    `PDF Modified` and `PDF Page Count` columns existed and were always empty, because nothing
+    read the body. `pdf.rs` now reads the Info dictionary and the page tree, and `storePDF` also
+    produces the text and word count.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

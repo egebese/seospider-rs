@@ -414,6 +414,8 @@ pub struct Page {
     pub images: Vec<ImageRow>,
     pub forms: Vec<FormInfo>,
     pub pdf: Option<PdfInfo>,
+    /// The text read out of a PDF body, filled when `storePDF` is on.
+    pub pdf_text: Option<String>,
     pub extraction: BTreeMap<String, String>,
     pub custom_search_counts: BTreeMap<String, u32>,
     pub custom_js: BTreeMap<String, String>,
@@ -573,6 +575,7 @@ impl Page {
             images: Vec::new(),
             forms: Vec::new(),
             pdf: None,
+            pdf_text: None,
             extraction: BTreeMap::new(),
             custom_search_counts: BTreeMap::new(),
             custom_js: BTreeMap::new(),

@@ -199,7 +199,7 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                             let base = Url::parse(&task.url).ok();
                             if let Some(base) = base {
                                 let html = String::from_utf8_lossy(body).to_string();
-                                let mut ex = extract::parse(&html, &base);
+                                let mut ex = extract::parse(&html, &base, &cfg);
                                 apply_custom(&cfg, &html, &mut ex);
                                 if cfg.crawler_mode == CrawlerMode::Render {
                                     let dir = std::env::temp_dir().join("sf-rendered");
@@ -213,7 +213,8 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                     if !rendered.html.is_empty() {
                                         let rendered_base =
                                             Url::parse(&task.url).ok().unwrap_or(base.clone());
-                                        let rex = extract::parse(&rendered.html, &rendered_base);
+                                        let rex =
+                                            extract::parse(&rendered.html, &rendered_base, &cfg);
                                         let mut js = JsInfo {
                                             title: rex.titles.first().cloned(),
                                             h1: rex.h1.clone(),
@@ -767,6 +768,24 @@ fn page_from(task: &Task, res: &FetchResult, cfg: &SpiderConfig) -> Page {
             }
         }
     }
+    if page.kind == ContentKind::Pdf {
+        // `extractPDFInfo` fills the PDF columns; `storePDF` keeps the text, which is what the
+        // word count and readability of a PDF are measured from. Both were parsed into nothing
+        // before: the columns existed and were always empty.
+        if let Some(body) = &res.body {
+            if cfg.extract_pdf_info {
+                page.pdf = crate::pdf::info(body);
+            }
+            if cfg.store_pdf {
+                if let Some(text) = crate::pdf::text(body) {
+                    page.pdf_text = Some(text.clone());
+                    if cfg.extract_word_count {
+                        page.word_count = Some(crate::content::word_count(&text));
+                    }
+                }
+            }
+        }
+    }
     // The Spider sets the carbon figure only when it is extracting page size
     // (`crawlConfig.extractPageSize`), and it measures the transferred bytes of the HTML
     // document, not the decoded body length.
@@ -903,6 +922,14 @@ fn handle_result(
                 queue_link(cfg, state, &link, kind, discovery, task.depth + 1);
             }
         }
+
+        // A meta refresh is followed like a redirect: its target is visited even when no link
+        // points at it. `crawlMetaRefresh` decides whether it is followed at all.
+        if let Some(target) = page.redirect_url.clone() {
+            if page.redirect_type.as_deref() == Some("Meta Refresh") {
+                queue_meta_refresh_target(cfg, state, &page, &target, task.depth + 1);
+            }
+        }
     }
 
     state.order.push(page.address.clone());
@@ -1021,6 +1048,65 @@ fn should_crawl_link(
     }
 }
 
+/// Queue a URL discovered outside the markup's links: the target of a meta refresh.
+///
+/// The Spider follows a meta refresh as a redirect, so the target is crawled even when nothing
+/// links to it. Only the gates in `queue_link` apply; there is no `ExtractedLink` to inspect.
+fn queue_meta_refresh_target(
+    cfg: &SpiderConfig,
+    state: &mut State,
+    page: &Page,
+    target: &str,
+    depth: i32,
+) {
+    if target.is_empty() || !cfg.crawl_meta_refresh {
+        return;
+    }
+    if state.seen.contains(target) {
+        return;
+    }
+    let internal = cfg
+        .start_url()
+        .map(|s| urls::host_of(s) == urls::host_of(target))
+        .unwrap_or(true);
+    if !internal {
+        return;
+    }
+    if !cfg.should_include_url(target) {
+        return;
+    }
+    if !cfg.crawl_outside_start_folder {
+        let start = cfg.start_url().unwrap_or("");
+        if !start.is_empty()
+            && !urls::is_start_folder(target, start)
+            && !cfg.check_links_outside_folder
+        {
+            return;
+        }
+    }
+    if let Some(robots) = Url::parse(target)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_string()))
+        .and_then(|host| state.robots.get(&host))
+    {
+        if !robots
+            .decision_for(&cfg.user_agent, &path_of(target))
+            .allowed
+        {
+            return;
+        }
+    }
+    // `seen` is *not* touched here: the worker loop inserts the URL when it dequeues the task,
+    // and inserting it twice made the loop skip the task as already handled.
+    state.queued.push_back(Task::new(
+        target,
+        depth,
+        Discovery::MetaRefresh,
+        TaskKind::Document,
+    ));
+    let _ = page;
+}
+
 fn queue_link(
     cfg: &SpiderConfig,
     state: &mut State,
@@ -1094,8 +1180,18 @@ fn queue_link(
                         page.crawl_depth = depth;
                         page.is_internal = internal;
                         page.matched_robots_line = decision.matched_line.clone();
-                        state.order.push(page.address.clone());
-                        state.pages.insert(page.address.clone(), page);
+                        // `showInternalBlockedByRobots` / `showExternalBlockedByRobots`: false
+                        // leaves a blocked URL out of every tab. It is still marked seen, or it
+                        // would be queued again from the next page that links to it.
+                        let visible = if internal {
+                            cfg.show_internal_blocked_by_robots
+                        } else {
+                            cfg.show_external_blocked_by_robots
+                        };
+                        if visible {
+                            state.order.push(page.address.clone());
+                            state.pages.insert(page.address.clone(), page);
+                        }
                         state.seen.insert(url);
                         return;
                     }
@@ -1225,6 +1321,9 @@ fn apply_extraction(
     // reports, distinct from a 3xx. HTTP redirects already set their own type above.
     if !res.is_redirect() {
         let base = url::Url::parse(&page.address).ok();
+        // The refresh is always recorded as the redirect it is, which is what the Redirect Type
+        // and Redirect URL columns report. Whether the target is *followed* is
+        // `crawlMetaRefresh`, applied where the target is queued.
         if let Some(refresh) = page.meta_refresh.clone() {
             page.redirect_type = Some("Meta Refresh".into());
             page.redirect_url = crate::indexability::meta_refresh_target(&refresh)

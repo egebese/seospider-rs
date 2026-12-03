@@ -16,6 +16,7 @@ pub mod indexability;
 pub mod issues;
 pub mod minhash;
 pub mod model;
+pub mod pdf;
 pub mod psi;
 pub mod render;
 pub mod reports;
