@@ -128,13 +128,13 @@ fn depth_counts(crawl: &Crawl) -> BTreeMap<String, u32> {
     m
 }
 
+/// Indexability per internal URL, which is the population the Spider shows in that column:
+/// resources carry it too, so a 2xx stylesheet is Indexable. Counting only HTML here made the
+/// chart beside the KPI disagree with it - 3 slices against "6 indexable, 1 non-indexable" on a
+/// site with three HTML pages and four resources.
 fn indexability_counts(crawl: &Crawl) -> BTreeMap<String, u32> {
     let mut m: BTreeMap<String, u32> = BTreeMap::new();
-    for p in crawl
-        .pages
-        .iter()
-        .filter(|p| p.is_internal && p.kind == ContentKind::Html)
-    {
+    for p in crawl.pages.iter().filter(|p| p.is_internal) {
         let key = p
             .indexability_status
             .clone()

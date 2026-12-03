@@ -177,7 +177,7 @@ gated by tests. See [docs/PARITY.md](docs/PARITY.md) for the per-tab numbers.
 - **Accessibility**: axe-core runs in headless Chrome over every internal HTML page
   (`--extract-accessibility`), all 95 rules mapped to their filters. Verified against a page
   with deliberate violations (7 found) and clean pages (only real landmark issues).
-- **Behavioural proof**: 257 tests (223 integration, 34 unit). 23 serve fixture sites over
+- **Behavioural proof**: 258 tests (224 integration, 34 unit). 23 serve fixture sites over
   HTTP; 9 populate
   the `page.psi` / `page.extraction` fields the PageSpeed, GA4 and GSC connectors write. A
   filter pinned to a literal fails the build (`no_issue_predicate_is_hardcoded_dead`), and

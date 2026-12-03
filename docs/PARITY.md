@@ -190,6 +190,12 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     annotation - so the check now requires one of those discovery sources and excludes `Start`.
     On a fixture of seven URLs the brief went from "1 orphan: index.html" to no orphan at all.
 
+24. **The report showed indexability twice, with different totals.** The KPI card counted
+    every internal URL while the donut beside it counted only HTML pages, so a site with three
+    HTML pages and four resources read "6 indexable, 1 non-indexable" next to a chart of three
+    slices. Resources do carry indexability in the Spider - a 2xx stylesheet is Indexable - so
+    the chart now counts the same population as the card.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

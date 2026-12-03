@@ -1525,6 +1525,10 @@ fn finalize(crawl: &mut Crawl, cfg: &SpiderConfig) {
     crawl.meta.urls_crawled = crawl.pages.iter().filter(|p| p.status_code > 0).count() as u32;
     crawl.meta.internal_urls = internal.len() as u32;
     crawl.meta.external_urls = crawl.pages.iter().filter(|p| !p.is_internal).count() as u32;
+    // Indexability is an HTML question: a stylesheet, a script or an image is not "indexable",
+    // and the Spider leaves that column empty for resources. Counting every internal page made
+    // the report's KPI read "6 indexable, 1 non-indexable" on a site with three HTML pages,
+    // while the indexability chart beside it showed 2 and 1 from the HTML set.
     crawl.meta.indexable_urls = internal
         .iter()
         .filter(|p| p.indexability == Indexability::Indexable)

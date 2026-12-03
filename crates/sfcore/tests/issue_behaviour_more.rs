@@ -1263,3 +1263,78 @@ fn the_mobile_alt_serde_keys_match_the_distribution() {
         );
     }
 }
+
+#[tokio::test]
+async fn the_indexability_kpi_and_chart_count_the_same_urls() {
+    // The report shows indexability twice: a KPI card and a donut. The card counted every
+    // internal URL, the donut only HTML pages, so on a site with three HTML pages and four
+    // resources it read "6 indexable, 1 non-indexable" beside a chart of three slices.
+    let site = || {
+        vec![
+            (
+                "/",
+                "text/html",
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>A root page that links to one good page and one missing one</title>\
+<meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\">\
+<link rel=\"canonical\" href=\"BASE/\"></head><body><h1>Root</h1>\
+<a href=\"BASE/good\">good</a> <a href=\"BASE/gone\">gone</a>\
+<link rel=\"stylesheet\" href=\"BASE/s.css\"><script src=\"BASE/a.js\"></script>\
+<img src=\"BASE/p.png\" alt=\"p\"></body></html>"
+                    .to_string(),
+            ),
+            (
+                "/good",
+                "text/html",
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>A good page with its own title and description</title>\
+<meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\">\
+<link rel=\"canonical\" href=\"BASE/good\"></head><body><h1>Good</h1></body></html>"
+                    .to_string(),
+            ),
+            ("/s.css", "text/css", "body{color:#000}".to_string()),
+            ("/a.js", "text/javascript", "var a=1;".to_string()),
+            ("/p.png", "image/png", "notreallyapng".to_string()),
+        ]
+    };
+    let (crawl, _base) = crawl_site(site(), |cfg| {
+        cfg.crawl_css = true;
+        cfg.store_css = true;
+        cfg.crawl_javascript = true;
+        cfg.store_javascript = true;
+        cfg.crawl_images = true;
+        cfg.store_images = true;
+    })
+    .await;
+
+    let internal = crawl.pages.iter().filter(|p| p.is_internal).count() as u32;
+    let kpi_total = crawl.meta.indexable_urls + crawl.meta.non_indexable_urls;
+
+    // The chart's own source, through the same JSON the page embeds.
+    let brief = sfcore::brief::build(&crawl, &sfcore::config::SpiderConfig::default());
+    let report = sfcore::dashboard::report_json(
+        &crawl,
+        &sfcore::config::SpiderConfig::default(),
+        &brief.markdown,
+    );
+    let chart_total: u32 = report["indexability"]
+        .as_object()
+        .expect("indexability object")
+        .values()
+        .map(|v| v.as_u64().unwrap_or(0) as u32)
+        .sum();
+
+    assert!(
+        internal >= 5,
+        "the fixture should have several internal URLs"
+    );
+    assert_eq!(
+        kpi_total, internal,
+        "the KPI must cover every internal URL ({} indexable + {} non-indexable vs {internal})",
+        crawl.meta.indexable_urls, crawl.meta.non_indexable_urls
+    );
+    assert_eq!(
+        chart_total, kpi_total,
+        "the chart and the KPI must count the same URLs: chart {chart_total}, KPI {kpi_total}"
+    );
+}
