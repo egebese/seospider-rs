@@ -129,25 +129,15 @@ impl Browser {
         // useless. The tail of this file is included in the error.
         let stderr_path = user_data.join("chrome-stderr.log");
         let stderr_file = std::fs::File::create(&stderr_path).ok();
+        let no_sandbox = env_truthy(std::env::var("SF_CHROME_NO_SANDBOX").ok().as_deref());
+        if no_sandbox {
+            eprintln!(
+                "warning: Chrome sandbox disabled by SF_CHROME_NO_SANDBOX; use this only in a \
+                 container or CI, never while crawling untrusted sites"
+            );
+        }
         let child = tokio::process::Command::new(&chrome)
-            .arg("--headless=new")
-            .args([
-                "--disable-gpu",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-dev-shm-usage",
-                "--disable-extensions",
-                "--mute-audio",
-                "--hide-scrollbars",
-                // CI runners and containers cannot initialise Chrome's user-namespace
-                // sandbox, which makes the DevTools endpoint never appear. The profile is a
-                // throwaway directory, so the sandbox buys nothing here.
-                "--no-sandbox",
-                "--disable-setuid-sandbox",
-            ])
-            .arg(format!("--remote-debugging-port={port}"))
-            .arg(format!("--user-data-dir={}", user_data.display()))
-            .arg("about:blank")
+            .args(chrome_args(port, &user_data, no_sandbox))
             .stdout(Stdio::null())
             .stderr(match stderr_file {
                 Some(f) => Stdio::from(f),
@@ -542,10 +532,85 @@ pub async fn read_text(path: &Path) -> Result<String, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Treat an environment value as an explicit boolean opt-in.
+fn env_truthy(value: Option<&str>) -> bool {
+    matches!(
+        value.map(str::trim),
+        Some("1") | Some("true") | Some("TRUE") | Some("yes") | Some("YES")
+    )
+}
+
+/// Headless Chrome arguments.
+///
+/// The renderer sandbox is the main barrier between a hostile page and the machine, so it
+/// stays on by default. Some container runtimes cannot initialise the user-namespace sandbox
+/// and the DevTools port then never opens; that case must opt in explicitly, and only the
+/// accessibility CI job does.
+///
+/// Pure so both paths can be asserted without launching anything.
+fn chrome_args(port: u16, user_data: &std::path::Path, no_sandbox: bool) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "--headless=new".into(),
+        "--disable-gpu".into(),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+        "--disable-dev-shm-usage".into(),
+        "--disable-extensions".into(),
+        "--mute-audio".into(),
+        "--hide-scrollbars".into(),
+    ];
+    if no_sandbox {
+        args.push("--no-sandbox".into());
+        args.push("--disable-setuid-sandbox".into());
+    }
+    args.push(format!("--remote-debugging-port={port}"));
+    args.push(format!("--user-data-dir={}", user_data.display()));
+    args.push("about:blank".into());
+    args
+}
+
 #[cfg(test)]
 mod chrome_tests {
     use super::resolve_chrome_override;
     use std::path::PathBuf;
+
+    #[test]
+    fn the_sandbox_stays_on_by_default() {
+        let args = super::chrome_args(9222, std::path::Path::new("/tmp/p"), false);
+        assert!(
+            !args.iter().any(|a| a == "--no-sandbox"),
+            "the renderer sandbox must stay enabled: {args:?}"
+        );
+        assert!(
+            !args.iter().any(|a| a == "--disable-setuid-sandbox"),
+            "the setuid sandbox must stay enabled: {args:?}"
+        );
+        assert!(args.iter().any(|a| a == "--headless=new"));
+        assert!(args.iter().any(|a| a == "--remote-debugging-port=9222"));
+        assert!(args.iter().any(|a| a == "--user-data-dir=/tmp/p"));
+        assert_eq!(args.last().map(String::as_str), Some("about:blank"));
+    }
+
+    #[test]
+    fn the_sandbox_is_disabled_only_on_explicit_opt_in() {
+        let args = super::chrome_args(9222, std::path::Path::new("/tmp/p"), true);
+        assert!(args.iter().any(|a| a == "--no-sandbox"));
+        assert!(args.iter().any(|a| a == "--disable-setuid-sandbox"));
+    }
+
+    #[test]
+    fn the_opt_in_accepts_only_explicit_true_values() {
+        for yes in ["1", "true", "TRUE", "yes", "YES", " true "] {
+            assert!(
+                super::env_truthy(Some(yes)),
+                "{yes} should enable the opt-in"
+            );
+        }
+        for no in ["", "0", "false", "no", "off", "trueish"] {
+            assert!(!super::env_truthy(Some(no)), "{no} must not enable it");
+        }
+        assert!(!super::env_truthy(None));
+    }
 
     #[test]
     fn an_empty_override_falls_through() {

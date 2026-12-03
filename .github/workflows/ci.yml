@@ -33,6 +33,10 @@ jobs:
           # setup-chrome exports CHROME_PATH; cdp::find_chrome reads it. Pinning SF_CHROME as
           # well means a change to that lookup cannot silently turn this into a skip.
           SF_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+          # Container runtimes cannot initialise Chrome's user-namespace sandbox, so the
+          # DevTools port never opens. This is the only place the sandbox may be turned off;
+          # it stays on for anyone crawling real, untrusted sites.
+          SF_CHROME_NO_SANDBOX: "1"
         # Two things this block must not get wrong:
         #  * `tee` only sees stdout, and the skip marker is written with eprintln!, so stderr
         #    has to be merged in or the grep below can never match.
