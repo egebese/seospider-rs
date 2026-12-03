@@ -58,6 +58,10 @@ pub fn analyze(crawl: &mut Crawl, cfg: &SpiderConfig) {
     for (idx, page) in crawl.pages.iter().enumerate() {
         let mut issues = stat_filters(page);
         issues.extend(page_issues(page, &ctx));
+        // The severity filters select a page by the worst thing on it, so they are derived
+        // from the findings rather than from markup. Without this they existed only as
+        // registry keys.
+        issues.extend(severity_filters(&issues));
         issues.sort();
         issues.dedup();
         updates.push((idx, issues));
@@ -68,6 +72,26 @@ pub fn analyze(crawl: &mut Crawl, cfg: &SpiderConfig) {
         page.issue_priority_top = highest_priority(&page.issues);
     }
     crawl.recompute_inlink_percentages();
+}
+
+/// `HIGH` / `MEDIUM` (priority) and `ISSUE` / `WARNING` / `OPPORTUNITY` (type) are filters
+/// that select a page by the severity of what it carries.
+fn severity_filters(issues: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for key in issues {
+        let Some(issue) = crate::spec::issue(key) else {
+            continue;
+        };
+        let severity = issue.severity.to_ascii_uppercase();
+        let priority = issue.priority.to_ascii_uppercase();
+        if matches!(severity.as_str(), "ISSUE" | "WARNING" | "OPPORTUNITY") {
+            out.push(severity);
+        }
+        if matches!(priority.as_str(), "HIGH" | "MEDIUM") {
+            out.push(priority);
+        }
+    }
+    out
 }
 
 fn build_ctx(crawl: &Crawl, cfg: SpiderConfig) -> Ctx {

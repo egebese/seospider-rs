@@ -421,16 +421,19 @@ fn proven_by_suites(sources: &[&str]) -> std::collections::BTreeSet<String> {
         };
         let body = &source[start..];
         let end = body.find("];").unwrap_or(body.len());
-        for pair in body[..end].match_indices('(') {
-            let rest = &body[pair.0 + 1..];
+        for tuple in body[..end].match_indices('(') {
+            let rest = &body[tuple.0 + 1..];
             let Some(close) = rest.find(')') else {
                 continue;
             };
-            let args: Vec<&str> = rest[..close].split(',').collect();
-            if args.len() != 2 {
+            // rustfmt splits each pair across lines, so look for the first quoted string in
+            // the tuple rather than splitting on commas.
+            let inner = &rest[..close];
+            let Some(q1) = inner.find('"') else { continue };
+            let Some(q2) = inner[q1 + 1..].find('"').map(|i| i + q1 + 1) else {
                 continue;
-            }
-            let key = args[0].trim().trim_matches('"');
+            };
+            let key = &inner[q1 + 1..q2];
             if key.starts_with("ACCESSIBILITY_RULE_")
                 && key.chars().all(|c| c.is_ascii_uppercase() || c == '_')
             {
@@ -581,7 +584,7 @@ fn proven_filter_count_is_measured_from_assertions() {
     eprintln!("axe mapping asserted (separate kind of proof): {axe_mapped} rules");
     // Floor only: raise it when new dedicated assertions land. Never lower it to pass.
     assert!(
-        proven.len() >= 290,
+        proven.len() >= 329,
         "proven coverage dropped to {}/{}: add dedicated assertions instead of lowering this floor",
         proven.len(),
         registry.len()

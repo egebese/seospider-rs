@@ -8,6 +8,17 @@ import json, os, sys
 
 rules = json.load(open('spec/axe_rules.json'))
 
+LANG_INVALID = ('<!doctype html><html lang="zz-ZZ"><head><meta charset="utf-8">'
+                '<title>invalid lang</title></head><body><main><h1>p</h1></main></body></html>')
+LANG_MISMATCH = ('<!doctype html><html lang="en" xml:lang="fr"><head><meta charset="utf-8">'
+                 '<title>lang mismatch</title></head><body><main><h1>p</h1></main></body></html>')
+VALID_LANG = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+              '<title>valid lang</title></head><body><main><h1>p</h1>'
+              '<p lang="zz">invalid language tag</p></main></body></html>')
+BODY_HIDDEN = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+               '<title>hidden body</title></head><body aria-hidden="true">'
+               '<main><h1>p</h1></main></body></html>')
+
 # Minimal violation markup per rule id. Anything not listed gets a generic page that simply
 # omits lang, title and main landmark, which trips several structural rules.
 FRAGMENTS = {
@@ -123,21 +134,135 @@ FRAGMENTS = {
 out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/axematrix'
 os.makedirs(out, exist_ok=True)
 open(os.path.join(out, 'x.png'), 'wb').write(b'\x89PNG\r\n\x1a\n')
-open(os.path.join(out, 'other.html'), 'w').write('<!doctype html><html lang="en"><head><title>frame</title></head><body><main><h1>f</h1></main></body></html>')
+open(os.path.join(out, 'other.html'), 'w').write(
+    '<!doctype html><html lang="en"><head><title>frame</title></head>'
+    '<body><main><h1>f</h1></main></body></html>')
+open(os.path.join(out, 'focus.html'), 'w').write(
+    '<!doctype html><html lang="en"><head><title>focusable frame</title></head>'
+    '<body><main><h1>f</h1><button>inside</button></main></body></html>')
 open(os.path.join(out, 'a.mp3'), 'wb').write(b'ID3')
 open(os.path.join(out, 'v.mp4'), 'wb').write(b'\x00\x00\x00\x18ftypmp42')
+
+# Per-rule overrides. `head` replaces the default head, `body` replaces the default body,
+# `doc` replaces the whole document. A rule that needs a *valid* document with one defect
+# uses `doc`; a rule that needs a missing document feature uses `head` (empty).
+OVERRIDES = {
+    "meta-viewport": {"head": '<meta name="viewport" content="user-scalable=no">'},
+    "meta-viewport-large": {"head": '<meta name="viewport" content="maximum-scale=1.0">'},
+    "html-lang-valid": {"doc": LANG_INVALID},
+    "html-xml-lang-mismatch": {"doc": LANG_MISMATCH},
+    "meta-refresh": {"head": '<meta http-equiv="refresh" content="0;url=/other.html">'},
+    "meta-refresh-no-exceptions": {"head": '<meta http-equiv="refresh" content="5">'},
+    "bypass": {"body": '<p>no landmarks and no skip link</p>'},
+    "skip-link": {"body": '<p>content without a skip link</p>'},
+    "aria-hidden-body": {"doc": BODY_HIDDEN},
+    "aria-text": {"body": '<div role="text">text with <b>children</b></div>'},
+    "aria-braille-equivalent": {"body": '<div role="img" aria-label="x"></div>'},
+    "aria-conditional-attr": {"body": '<div role="checkbox" aria-checked="true" aria-required="true">x</div>'},
+    "aria-prohibited-attr": {"body": '<div role="caption" aria-label="x">y</div>'},
+    "aria-roledescription": {"body": '<div role="button" aria-roledescription="x">y</div>'},
+    "aria-errormessage": {"body": '<input aria-errormessage="nope">'},
+    "landmark-banner-is-top-level": {"body": '<main><header>banner inside main</header></main>'},
+    "landmark-contentinfo-is-top-level": {"body": '<main><footer>contentinfo inside main</footer></main>'},
+    "landmark-main-is-top-level": {"body": '<main><div role="main">nested main</div></main>'},
+    "landmark-no-duplicate-banner": {"body": '<header>a</header><header>b</header>'},
+    "landmark-no-duplicate-contentinfo": {"body": '<footer>a</footer><footer>b</footer>'},
+    "landmark-no-duplicate-main": {"body": '<main>a</main><main>b</main>'},
+    "landmark-unique": {"body": '<aside aria-label="a">x</aside><aside aria-label="a">y</aside>'},
+    "server-side-image-map": {"body": '<img src="x.png" ismap alt="a">'},
+    "frame-focusable-content": {"body": '<iframe src="other.html" title="f" tabindex="0"></iframe>'},
+    "form-field-multiple-labels": {"body": '<label for="a">A</label><label for="a">B</label><input id="a">'},
+    "table-duplicate-name": {"body": '<table><caption>Same</caption><tr><td summary="Same">x</td></tr></table>'},
+    "link-in-text-block": {"body": '<p>text <a href="/x" style="color:#333;text-decoration:none">link</a></p>'},
+    "identical-links-same-purpose": {"body": '<a href="/a">same</a><a href="/b">same</a>'},
+    "avoid-inline-spacing": {"body": '<p style="line-height:1px !important">x</p>'},
+    "summary-name": {"body": '<details><summary></summary><p>x</p></details>'},
+    "empty-table-header": {"body": '<table><tr><th></th></tr><tr><td>x</td></tr></table>'},
+    "p-as-heading": {"body": '<p style="font-weight:bold;font-size:2em">fake heading</p>'},
+    "nested-interactive": {"body": '<button><a href="/x">x</a></button>'},
+    "presentation-role-conflict": {"body": '<img src="x.png" role="presentation" alt="x" tabindex="0">'},
+    "scrollable-region-focusable": {"body": '<div style="height:40px;overflow:auto"><p>a<br>b<br>c<br>d<br>e</p></div>'},
+    "focus-order-semantics": {"body": '<div tabindex="0">x</div>'},
+    "hidden-content": {"body": '<p>x</p>'},
+    "css-orientation-lock": {"body": '<p>x</p>'},
+    "label-content-name-mismatch": {"body": '<button aria-label="different">visible</button>'},
+    "duplicate-id-aria": {"body": '<div id="d" role="button" aria-label="x"></div><span id="d"></span>'},
+    "duplicate-id-active": {"body": '<button id="d"></button><button id="d"></button>'},
+    "td-headers-attr": {"body": '<table><tr><th headers="nope">h</th></tr><tr><td>x</td></tr></table>'},
+    "th-has-data-cells": {"body": '<table><tr><th>h</th></tr></table>'},
+    "scope-attr-valid": {"body": '<table><tr><th scope="bogus">h</th></tr><tr><td>x</td></tr></table>'},
+    "td-has-header": {"body": '<table><tr><td>x</td></tr></table>'},
+    "definition-list": {"body": '<dl><div>x</div></dl>'},
+    "dlitem": {"body": '<dl><dt>t</dt><div>x</div></dl>'},
+    "list": {"body": '<ul><div>x</div></ul>'},
+    "listitem": {"body": '<ul><div>x</div></ul>'},
+    "audio-caption": {"body": '<audio controls src="a.mp3"></audio>'},
+    "video-caption": {"body": '<video controls src="v.mp4"></video>'},
+    "no-autoplay-audio": {"body": '<audio autoplay src="a.mp3"></audio>'},
+    "accesskeys": {"body": '<a href="/x" accesskey="a">x</a><a href="/y" accesskey="a">y</a>'},
+    "tabindex": {"body": '<div tabindex="3">x</div>'},
+    "color-contrast": {"body": '<p style="color:#bbb">low contrast text</p>'},
+    "color-contrast-enhanced": {"body": '<p style="color:#ccc">low contrast text</p>'},
+    "target-size": {"body": '<a href="/a" style="display:inline-block;width:8px;height:8px">a</a>'},
+    "autocomplete-valid": {"body": '<input autocomplete="nope">'},
+}
+
+
+# Second pass: rules that need a more precise violation than the first attempt produced.
+OVERRIDES.update({
+    "landmark-banner-is-top-level": {"body": '<main><div role="banner">inside main</div></main>'},
+    "landmark-contentinfo-is-top-level": {"body": '<main><div role="contentinfo">x</div></main>'},
+    "landmark-complementary-is-top-level": {"body": '<main><div role="complementary">x</div></main>'},
+    "server-side-image-map": {"body": '<a href="/x"><img src="x.png" ismap alt="a"></a>'},
+    "aria-text": {"body": '<div role="text">text <a href="/x">link</a></div>'},
+    "link-in-text-block": {"body": '<p style="color:#333">text <a href="/x" style="color:#333;text-decoration:none">link</a></p>'},
+    "table-duplicate-name": {"body": '<table summary="Same"><caption>Same</caption><tr><td>x</td></tr></table>'},
+    "bypass": {"body": '<p><a href="/a">one</a> <a href="/b">two</a> and a lot of text so the page is substantial enough for the rule to run.</p>'},
+    "frame-focusable-content": {"body": '<iframe src="focus.html" title="f" tabindex="0"></iframe>'},
+    "svg-img-alt": {"body": '<svg role="img"></svg>'},
+    "input-button-name": {"body": '<input type="button">'},
+    "skip-link": {"body": '<p><a href="/a">one</a> content without any skip link at all.</p>'},
+    "valid-lang": {"doc": VALID_LANG},
+    "aria-deprecated-role": {"body": '<div role="directory">x</div>'},
+    "listitem": {"body": '<div role="listitem">x</div>'},
+    "image-redundant-alt": {"body": '<p>Product</p><img src="x.png" alt="Product">'},
+    "role-img-alt": {"body": '<div role="img">x</div>'},
+    "video-caption": {"body": '<video controls src="v.mp4"></video>'},
+    "th-has-data-cells": {"body": '<table><tr><th>h</th></tr><tr><td></td></tr></table>'},
+    "aria-prohibited-attr": {"body": '<div role="caption" aria-label="x">y</div>'},
+    "meta-viewport-large": {"head": '<meta name="viewport" content="maximum-scale=1.0,width=device-width">'},
+    "duplicate-id-aria": {"body": '<input aria-labelledby="d"><span id="d"></span><span id="d"></span>'},
+    "dlitem": {"body": '<dl><div>x</div></dl>'},
+    "no-autoplay-audio": {"body": '<audio autoplay src="a.mp3"></audio>'},
+    "label-title-only": {"body": '<input type="text" title="only a title">'},
+    "meta-refresh-no-exceptions": {"head": '<meta http-equiv="refresh" content="300">'},
+    "aria-tab-name": {"body": '<div role="tablist"><div role="tab"></div></div>'},
+    "color-contrast-enhanced": {"body": '<p style="color:#999">low contrast text for AAA</p>'},
+    "identical-links-same-purpose": {"body": '<a href="/a">Read more</a><a href="/b">Read more</a>'},
+    "avoid-inline-spacing": {"body": '<p style="letter-spacing:0.1em !important;word-spacing:0.2em !important">x</p>'},
+    "form-field-multiple-labels": {"body": '<label for="a">A</label><label for="a">B</label><input id="a" type="text">'},
+    "aria-conditional-attr": {"body": '<div role="checkbox" aria-checked="true" aria-pressed="true">x</div>'},
+    "aria-braille-equivalent": {"body": '<button aria-label="x" aria-braillelabel="y">x</button>'},
+    "frame-tested": {"body": '<iframe src="other.html" title="untested"></iframe>'},
+})
 
 manifest = {}
 for i, r in enumerate(rules):
     rid = r['axeRuleId']
+    ov = OVERRIDES.get(rid, {})
     frag = FRAGMENTS.get(rid, '<p>generic</p>')
-    # A page that trips exactly the one rule: valid document, then the defect fragment.
-    body = f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>Rule {rid}</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-</head><body><main><h1>Probe</h1>{frag}</main></body></html>'''
+    head = ov.get('head', '<meta name="viewport" content="width=device-width,initial-scale=1">')
+    if 'body' in ov:
+        body = ov['body']
+    else:
+        body = f'<main><h1>Probe</h1>{frag}</main>'
+    if 'doc' in ov:
+        page = ov['doc']
+    else:
+        page = (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                f'<title>Rule {rid}</title>{head}</head><body>{body}</body></html>')
     name = f'r{i:03d}.html'
-    open(os.path.join(out, name), 'w').write(body)
+    open(os.path.join(out, name), 'w').write(page)
     manifest[name] = {'filterKey': r['filterKey'], 'rule': rid}
 json.dump(manifest, open(os.path.join(out, 'manifest.json'), 'w'), indent=1)
 print(f'wrote {len(manifest)} pages to {out}')

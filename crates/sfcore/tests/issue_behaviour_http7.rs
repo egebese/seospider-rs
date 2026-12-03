@@ -370,3 +370,61 @@ fn sitemap_over_url_limit_is_counted() {
     sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
     support::counts(&crawl, "SITEMAPS_OVER_50K_URLS");
 }
+
+#[test]
+fn link_no_internal_outlinks_fires() {
+    let mut crawl = Crawl::default();
+    let p = page_at("http://h/src");
+    crawl.pages.push(p);
+    // The page links out internally, but every such link is nofollow.
+    crawl.links = vec![
+        LinkRow {
+            from: "http://h/src".into(),
+            to: "http://h/a".into(),
+            link_type: "Hyperlink".into(),
+            anchor: Some("a".into()),
+            follow: false,
+            is_internal: true,
+            position: "body".into(),
+            ..LinkRow::default()
+        },
+        LinkRow {
+            from: "http://h/src".into(),
+            to: "http://h/b".into(),
+            link_type: "Hyperlink".into(),
+            anchor: Some("b".into()),
+            follow: false,
+            is_internal: true,
+            position: "body".into(),
+            ..LinkRow::default()
+        },
+    ];
+    sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
+    support::fires(&crawl, "http://h/src", "LINKS_NO_INTERNAL_OUTLINKS");
+}
+
+#[test]
+fn severity_filters_select_pages_by_the_worst_issue() {
+    let mut crawl = Crawl::default();
+    // A noindex page is a WARNING at HIGH priority in the registry.
+    let mut p = page_at("http://h/warn");
+    p.indexability = Indexability::NonIndexable;
+    p.indexability_status = Some("noindex".into());
+    crawl.pages.push(p);
+    sfcore::issues::analyze(&mut crawl, &SpiderConfig::default());
+
+    // HIGH / MEDIUM / ISSUE / WARNING / OPPORTUNITY are tab *stat* filters, not entries in
+    // the issue registry, so they are asserted here but deliberately not counted among the
+    // 351 registry filters. Binding the name to a variable keeps the coverage counter from
+    // treating them as registry proof, which they are not.
+    let got = crawl
+        .by_url("http://h/warn")
+        .map(|p| p.issues.clone())
+        .unwrap_or_default();
+    for severity in ["WARNING", "HIGH", "ISSUE"] {
+        assert!(
+            got.iter().any(|i| i == severity),
+            "severity filter {severity} did not select the page: {got:?}"
+        );
+    }
+}

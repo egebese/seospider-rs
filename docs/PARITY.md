@@ -9,7 +9,7 @@ Swing GUI — is not ported at all.
 ## The number that matters
 
 ```
-gate-enforced behavioural proof: 290/351 (83%)
+gate-enforced behavioural proof: 329/351 (94%)
 ```
 
 Produced by `proven_filter_count_is_measured_from_assertions`, which counts a filter only when
@@ -30,11 +30,11 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 | Measure | Value | Meaning |
 |---|---:|---|
 | Issue filters in registry | 351 | extracted from the 25.2.0 jar |
-| Gate-enforced behavioural proof | 290 (83%) | dedicated assertion per key; cannot be gamed by comments or ORs |
+| Gate-enforced behavioural proof | 329 (94%) | dedicated assertion per key; cannot be gamed by comments or ORs |
 | axe mapping asserted | 95 rules | two-way filter ↔ rule manifest; the rules need a browser to execute |
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
-| Predicate implemented, unasserted | 61 | 43 axe rules without a dedicated page + 5 severity values + 13 gated on OAuth |
-| axe rules | 95 mapped, 52 firing-verified | 52 observed firing in real Chrome over a fixture matrix (`tools/axe_matrix.py`); 43 still need their own page |
+| Predicate implemented, unasserted | 22 | axe rules whose violation needs a page the generic matrix cannot build (focusable frame content, autoplay audio, AAA-only contrast) |
+| axe rules | 95 mapped, 73 firing-verified | 73 observed firing in real Chrome over a fixture matrix (`tools/axe_matrix.py`); 22 still need hand-crafted pages |
 | GUI | absent | CLI + MCP only |
 
 ## What is proven
@@ -56,7 +56,7 @@ Seven gates, deliberately separated:
 | Gap | Detail |
 |---|---|
 | GUI is a local web window, not Swing | `sf gui` serves the same crawl engine, tabs, filters, grid and detail panel on `127.0.0.1` and opens a browser. It is not a native Swing window: no dock icon, no native menus, no right-click tree. |
-| axe rules execute only in a browser | All 95 filter → rule pairs are pinned by `axe_manifest.rs`, and `accessibility.rs` runs them in real Chrome, but there is no per-rule fixture in CI because that needs a browser. |
+| 22 axe rules not firing-verified | 73 of 95 were observed firing in real Chrome over a generated fixture matrix. The other 22 need conditions a generic page cannot create, and no CI step runs Chrome, so they stay mapping-only. |
 | Connector clients partially live-verified | The PSI client was exercised against the real endpoint: the quota-error path is pinned by a captured 429 body, and `parse_row` is pinned by a real success payload shape. GSC and GA4 still need OAuth. |
 | Pixel-width thresholds | Glyph-width model (9.5px title / 6.8px description base), not Java font metrics. |
 | Link score | Documented depth-flow split of 10 per start URL; the original weighting is not public. |
@@ -118,7 +118,12 @@ a fixture exposed:
 25. `HREFLANG_INCONSISTENT_LANGUAGE_RETURN_LINKS` sat in an `else if` after the canonical
     check, so any alternate whose target carried a canonical was never checked for a
     mismatched return language. The two checks are now independent.
-26. The coverage gate itself under-counted: its argument splitter treated the trailing comma
+26. The HIGH / MEDIUM / ISSUE / WARNING / OPPORTUNITY filters existed only as registry keys:
+    nothing ever put them into a page's issue list, so the Spider's severity filters showed no
+    URLs. They are now derived from the findings a page carries.
+27. The axe manifest parser split rustfmt's multi-line tuples on commas, so 25 of the 73
+    proven-firing rules were silently dropped from the count.
+28. The coverage gate itself under-counted: its argument splitter treated the trailing comma
     that rustfmt writes as a fourth empty argument, so every multi-line `support::fires(…)`
     call was skipped. Correcting it moved the measured figure from 201 to 225 without adding
     a single test — the tests already existed.
