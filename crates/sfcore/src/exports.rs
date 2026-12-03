@@ -183,11 +183,9 @@ pub fn rows_for_filter<'a>(crawl: &'a Crawl, tab: &str, filter_key: Option<&str>
     // subset - `INTERNAL_PDF`, `INTERNAL_IMAGES`, `AMP_NON_200_BY_STATUS` - and returning the
     // whole tab for those is simply wrong: a PDF export listed every page on the site. A subset
     // filter with no matching page is an empty export, which is the truth.
-    let key = match filter_key {
-        Some(k) if is_tab_population_filter(k) => k,
-        _ => return tagged,
-    };
-    let _ = key;
+    if !filter_key.is_some_and(is_tab_population_filter) {
+        return tagged;
+    }
     crawl.pages.iter().filter(|p| tab_accepts(tab, p)).collect()
 }
 

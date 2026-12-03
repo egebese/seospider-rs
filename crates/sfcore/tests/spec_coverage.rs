@@ -770,3 +770,34 @@ fn the_columns_reference_lists_every_column() {
         sfcore::spec::LINK_TYPES.len()
     );
 }
+
+/// No scratch `examples/` may be committed.
+///
+/// A throwaway probe binary left in `crates/sfcore/examples/` was committed by accident: it
+/// was written to measure filter behaviour, then committed because a `git add -A` ran while
+/// the file still existed. It broke clippy, and it shipped a half-finished program in the
+/// crate. The crate ships no examples, so the directory must not exist.
+#[test]
+fn no_scratch_examples_are_committed() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("workspace root");
+    let mut found: Vec<String> = Vec::new();
+    for crate_dir in ["sfcore", "sfcli", "sfmcp"] {
+        let dir = root.join("crates").join(crate_dir).join("examples");
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.ends_with(".rs") {
+                found.push(format!("crates/{crate_dir}/examples/{name}"));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "scratch example programs are in the tree: {found:?}. Delete them; this crate ships none."
+    );
+}

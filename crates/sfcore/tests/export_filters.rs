@@ -368,6 +368,16 @@ fn subset_stat_filters_yield_distinct_subsets() {
             .map(|p| p.address.clone())
             .collect::<Vec<_>>()
     };
+    // For a key that belongs to another tab, ask that tab.
+    let rows_of_tab = |crawl: &Crawl, key: &str| {
+        let tab = sfcore::spec::filter(key)
+            .map(|f| f.tab.clone())
+            .unwrap_or_default();
+        sfcore::exports::rows_for_filter(crawl, &tab, Some(key))
+            .iter()
+            .map(|p| p.address.clone())
+            .collect::<Vec<_>>()
+    };
 
     let html = rows("INTERNAL_HTML");
     let images = rows("INTERNAL_IMAGES");
@@ -402,9 +412,25 @@ fn subset_stat_filters_yield_distinct_subsets() {
         rows("INTERNAL_PDF").is_empty(),
         "a subset with no members must be empty"
     );
-    assert!(
-        !sfcore::exports::is_tab_population_filter("INTERNAL_PDF"),
-        "PDF is a subset filter, not the tab population"
-    );
+    // The AMP tab has the same shape: `AMP_NON_200_BY_STATUS` is a status slice, not the tab.
+    for subset in [
+        "INTERNAL_PDF",
+        "INTERNAL_PLUGINS",
+        "INTERNAL_FONTS",
+        "INTERNAL_MEDIA",
+        "EXTERNAL_HTML",
+        "AMP_NON_200_BY_STATUS",
+        "RESPONSE_CODE_CLIENT_ERROR",
+    ] {
+        assert!(
+            !sfcore::exports::is_tab_population_filter(subset),
+            "{subset} is a subset filter, not the tab population"
+        );
+        assert!(
+            rows_of_tab(&crawl, subset).is_empty(),
+            "{subset} must be empty when no page carries it, not the whole tab"
+        );
+    }
     assert!(sfcore::exports::is_tab_population_filter("INTERNAL_ALL"));
+    assert!(sfcore::exports::is_tab_population_filter("MOBILE_ALL"));
 }
