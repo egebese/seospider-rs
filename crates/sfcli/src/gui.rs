@@ -466,22 +466,27 @@ font-size:13px;cursor:pointer;font-weight:500}
 button.ghost{background:transparent;border:1px solid var(--line);color:var(--muted)}
 button:disabled{opacity:.5;cursor:default}
 #main{display:flex;flex:1;min-height:0;overflow:hidden}
-#tabs{width:190px;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;flex:none;padding-bottom:10px;scrollbar-width:thin;scrollbar-color:#39404d transparent}
+#tabs{width:190px;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;
+flex:none;padding-bottom:10px;scrollbar-width:thin;scrollbar-color:#39404d transparent;
+mask-image:linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%)}
+#tabs:hover{mask-image:none}
 #tabs::-webkit-scrollbar,#filters::-webkit-scrollbar,#grid::-webkit-scrollbar,#detail::-webkit-scrollbar{width:9px;height:9px}
 #tabs::-webkit-scrollbar-track,#filters::-webkit-scrollbar-track,#grid::-webkit-scrollbar-track,#detail::-webkit-scrollbar-track{background:transparent}
 #tabs::-webkit-scrollbar-thumb,#filters::-webkit-scrollbar-thumb,#grid::-webkit-scrollbar-thumb,#detail::-webkit-scrollbar-thumb{background:#39404d;border-radius:5px;border:2px solid var(--bg)}
-#tabs .tab{padding:6px 11px;cursor:pointer;border-left:2px solid transparent;color:var(--muted);
+#tabs .tab{padding:4px 10px;cursor:pointer;border-left:2px solid transparent;color:var(--muted);
 display:flex;justify-content:space-between;gap:6px;align-items:baseline}
 #tabs .tab:hover{background:#1d2129;color:var(--fg)}
 #tabs .tab.on{border-left-color:var(--accent);color:var(--fg);background:#1d2129}
 #tabs .n{font-variant-numeric:tabular-nums;color:var(--muted);font-size:11px;line-height:1.45;align-self:center}
 #filters{width:250px;background:var(--panel);border-right:1px solid var(--line);
-overflow-y:auto;flex:none;padding:6px 0}
-#filters .f{padding:5px 11px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;
+overflow-y:auto;flex:none;padding:6px 0;
+mask-image:linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%)}
+#filters:hover{mask-image:none}
+#filters .f{padding:4px 10px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;
 color:var(--muted)}
 #filters .f:hover{background:#1d2129;color:var(--fg)}
 #filters .f.on{color:#fff;background:#243049;font-weight:600;border-left:2px solid var(--accent)}
-#filters .f .c{font-variant-numeric:tabular-nums;font-size:11px;color:#414855}
+#filters .f .c{font-variant-numeric:tabular-nums;font-size:11px;color:#525a68}
 #filters .f .c:not(:empty){min-width:16px;text-align:right}
 #filters .f.on .c{color:#9aa4b5}
 #center{flex:1;display:flex;flex-direction:column;min-width:0}
