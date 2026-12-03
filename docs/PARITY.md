@@ -39,16 +39,26 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 
 ## What is proven
 
-Seven gates, deliberately separated:
+Eight gates, deliberately separated:
 
-1. **Structure** — every column resolves, every report routes, every accessibility filter
-   has an axe rule, and no predicate is pinned to a literal.
-2. **Crawl fixtures** (`issue_behaviour.rs`, `_more`, `_wide`, `_render`, `_status`) — a
-   real HTTP server, the real crawl pipeline, positive and negative cases per family.
+1. **Structure** (`spec_coverage.rs`) — every export column resolves, every report routes,
+   no issue predicate is pinned to a literal, and the proven-filter count cannot silently
+   drop.
+2. **Crawl fixtures** (`issue_behaviour.rs` and its `_more`/`_wide`/`_render`/`_status`/
+   `_http2`…`_http7` companions) — a real HTTP server, the real crawl pipeline, a positive
+   assertion per filter and a clean sibling that must stay silent.
 3. **Computed fields** (`issue_behaviour_injected.rs`) — PageSpeed opportunities,
    readability/spelling/grammar, AI relevance, link metrics.
-4. **Connectors** (`connector_behaviour.rs`) — the `page.psi` / `page.extraction` fields
-   that the GA4, GSC and PageSpeed clients write.
+4. **Connector fields** (`connector_behaviour.rs`) — the `page.psi` / `page.extraction`
+   values the GA4, GSC and PageSpeed clients write.
+5. **Connector requests** (`connector_http.rs`) — GSC and GA4 against a local server: the URL,
+   the bearer token, the body, and the field mapping.
+6. **axe mapping** (`axe_manifest.rs`) — all 95 filter → rule pairs, asserted in both
+   directions.
+7. **axe behaviour** (`axe_live.rs`, CI only) — generates the matrix, crawls it in headless
+   Chrome and fails if a pinned rule stops producing a violation.
+8. **MCP surface** (`mcp_surface.rs`) — spawns the server and asserts that every tool in
+   `spec/mcp_tools.json` is advertised and every advertised tool dispatches.
 
 ## What is not done
 
