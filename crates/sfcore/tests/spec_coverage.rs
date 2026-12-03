@@ -632,3 +632,78 @@ fn the_proven_counter_ignores_comments_negatives_and_ors() {
         );
     }
 }
+
+// ------------------------------------------------------------------ repo hygiene
+
+/// Every test file on disk must be in the repository.
+///
+/// `git commit -am` does not stage new files. Three test files were written, run locally and
+/// then never committed, so the CI job that reports a test count ran a suite that did not
+/// include them - the number in the README was true locally and false in the build. This gate
+/// walks the tests directories on disk and asks git about each one, so an uncommitted test
+/// fails the build the moment it is written rather than at hand-off.
+///
+/// It skips itself when git is unavailable (a crate published to crates.io has no `.git`), and
+/// when the repository is a source export rather than a working tree.
+#[test]
+fn every_test_file_is_tracked_by_git() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("workspace root");
+    if !root.join(".git").exists() {
+        eprintln!("skipping: no .git at {}", root.display());
+        return;
+    }
+
+    let mut missing: Vec<String> = Vec::new();
+    let mut checked = 0usize;
+    for dir in [
+        "crates/sfcore/tests",
+        "crates/sfmcp/tests",
+        "crates/sfcli/tests",
+    ] {
+        let path = root.join(dir);
+        let Ok(entries) = std::fs::read_dir(&path) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let file = entry.path();
+            if file.is_dir() {
+                continue;
+            }
+            let name = file
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            if !(name.ends_with(".rs") || name.ends_with(".inc")) {
+                continue;
+            }
+            checked += 1;
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["ls-files", "--error-unmatch", "--"])
+                .arg(&file)
+                .output();
+            match output {
+                Ok(out) if out.status.success() => {}
+                Ok(_) => missing.push(format!("{dir}/{name}")),
+                Err(e) => {
+                    eprintln!("skipping: git not runnable ({e})");
+                    return;
+                }
+            }
+        }
+    }
+
+    assert!(
+        checked >= 25,
+        "only found {checked} test files; the walk is wrong"
+    );
+    assert!(
+        missing.is_empty(),
+        "these test files exist on disk but are not committed, so CI never runs them: {missing:?}"
+    );
+}

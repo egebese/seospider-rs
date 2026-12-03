@@ -1,0 +1,88 @@
+//! Export filters, resolved against the shipped spec.
+//!
+//! A tab can list a filter in the UI and still fail to export it, because the filter label
+//! has to resolve back to a filter key through `spec/filters.json`. Validation and Mobile
+//! write their labels without the usual `filter.` segment, so the resolver only knew the
+//! prefixed form and both tabs were unexportable. These tests walk every tab and every
+//! filter, so a label form the resolver does not understand fails here instead of silently
+//! producing an empty export.
+
+use sfcore::config::SpiderConfig;
+use sfcore::exports::find_filter_key;
+use sfcore::spec;
+
+#[test]
+fn every_listed_filter_resolves_to_a_filter_key() {
+    let mut unresolved: Vec<String> = Vec::new();
+    for tab in spec::tabs() {
+        for filter in &tab.filters {
+            if find_filter_key(&tab.name, &filter.label).is_none() {
+                unresolved.push(format!("{}/{} ({})", tab.name, filter.key, filter.label));
+            }
+        }
+    }
+    assert!(
+        unresolved.is_empty(),
+        "{} of {} tab filters do not resolve:\n  {}",
+        unresolved.len(),
+        spec::tabs().iter().map(|t| t.filters.len()).sum::<usize>(),
+        unresolved.join("\n  ")
+    );
+}
+
+#[test]
+fn the_validation_and_mobile_filters_are_reachable() {
+    // These two tabs label filters as `tab.<tab>.<key>`; the resolver used to insist on
+    // `tab.<tab>.filter.<key>` and returned nothing for either of them.
+    let cases = [
+        (
+            "validation",
+            "High Carbon Rating",
+            "VALIDATION_HIGH_CARBON_RATING",
+        ),
+        ("validation", "Missing Head", "VALIDATION_MISSING_HEAD"),
+        // Two keys share this label. The tab's own key is the one ending in _DEPRECATED in
+        // the enum, while the plainly-named key belongs to a PageSpeed report label.
+        (
+            "mobile",
+            "Viewport Not Set",
+            "MOBILE_VIEWPORT_NOT_SET_DEPRECATED",
+        ),
+        // Three keys share this label; the plain name must beat both deprecated aliases.
+        (
+            "validation",
+            "High Carbon Rating",
+            "VALIDATION_HIGH_CARBON_RATING",
+        ),
+    ];
+    for (tab, label, expected) in cases {
+        assert_eq!(
+            find_filter_key(tab, label).as_deref(),
+            Some(expected),
+            "{tab}/{label} did not resolve to {expected}"
+        );
+    }
+}
+
+#[test]
+fn a_filter_label_that_the_tab_does_not_have_returns_nothing() {
+    // The negative case: resolution is not a blanket "return something".
+    assert_eq!(find_filter_key("validation", "Near Duplicates"), None);
+    assert_eq!(find_filter_key("no_such_tab", "All"), None);
+}
+
+#[test]
+fn every_exportable_tab_has_columns() {
+    // A tab with no columns would export a file with no header row.
+    let cfg = SpiderConfig::default();
+    let mut empty: Vec<&str> = Vec::new();
+    for tab in spec::tabs() {
+        if tab.filters.is_empty() {
+            continue;
+        }
+        if sfcore::exports::columns_for_tab(&tab.name, &cfg).is_empty() {
+            empty.push(&tab.name);
+        }
+    }
+    assert!(empty.is_empty(), "tabs with no export columns: {empty:?}");
+}

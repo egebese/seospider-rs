@@ -4,3 +4,8 @@
 /audits
 /sf-logs.txt
 *.eml
+
+# Test artefacts: a store created by a test that used a relative SEO_SPIDER_HOME,
+# and Python bytecode from the spec/font generators.
+**/.seospider/
+__pycache__/
