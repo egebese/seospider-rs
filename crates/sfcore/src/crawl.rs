@@ -1207,7 +1207,10 @@ fn apply_extraction(
         page.hreflang = ex.hreflang.clone();
     }
     page.amphtml = ex.amphtml.clone();
-    page.mobile_alternate = ex.mobile_alternate.clone();
+    // `storeMobileAltLinks`: "The Mobile Alternate Link filter needs it."
+    if cfg.store_mobile_alternate {
+        page.mobile_alternate = ex.mobile_alternate.clone();
+    }
     // `storeRelNextPrev` has to gate the page fields, not just the link rows: the extracted
     // description says "The Pagination tab, respectRelNextPrev and
     // ignorePaginatedUrlsForDuplicateFilters need it." Copying them unconditionally meant

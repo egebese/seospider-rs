@@ -168,6 +168,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     false-case test asserts that nothing is carried and that `respectRelNextPrev` consequently
     drops nothing.
 
+21. **`storeMobileAltLinks` gated nothing, and two of its keys were misspelled.** The page
+    field was copied unconditionally, so the Mobile Alternate Link column and filter were
+    populated with storage off. Ours also emitted `storeMobileAlternate` / `crawlMobileAlternate`
+    where the distribution says `storeMobileAltLinks` / `crawlMobileAltLinks`, so a config file
+    written for the original did not apply. `storeMetaRefresh` is left ungated on purpose: the
+    page field drives self-referencing-meta-refresh indexability, which the original computes
+    during the crawl rather than from storage, and gating it would change indexability.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

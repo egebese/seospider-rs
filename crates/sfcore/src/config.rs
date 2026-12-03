@@ -298,7 +298,12 @@ pub struct SpiderConfig {
     pub store_iframes: bool,
     pub crawl_meta_refresh: bool,
     pub store_meta_refresh: bool,
+    /// `crawlMobileAltLinks`: `<link rel="alternate">` whose media query targets screen at
+    /// 640px or less - the annotation for a separate mobile URL.
+    #[serde(rename = "crawlMobileAltLinks")]
     pub crawl_mobile_alternate: bool,
+    /// `storeMobileAltLinks`: "The Mobile Alternate Link filter needs it."
+    #[serde(rename = "storeMobileAltLinks")]
     pub store_mobile_alternate: bool,
     pub crawl_sitemaps: bool,
     pub auto_discover_sitemaps: bool,

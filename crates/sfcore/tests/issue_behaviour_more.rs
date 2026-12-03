@@ -1199,3 +1199,67 @@ async fn store_rel_next_prev_gates_the_pagination_data() {
         "respectRelNextPrev needs storeRelNextPrev, so nothing may be dropped"
     );
 }
+
+#[tokio::test]
+async fn store_mobile_alt_links_gates_the_mobile_alternate_column() {
+    // "The Mobile Alternate Link filter needs it." The page field was copied unconditionally,
+    // so turning storage off left the column and the filter populated.
+    let site = || {
+        vec![(
+            "/",
+            "text/html",
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<title>A page declaring a separate mobile URL through rel=alternate</title>\
+<meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\">\
+<link rel=\"canonical\" href=\"BASE/\">\
+<link rel=\"alternate\" media=\"only screen and (max-width: 640px)\" href=\"BASE/m/\">\
+</head><body><h1>Root</h1></body></html>"
+                .to_string(),
+        )]
+    };
+    let alternates = |crawl: &Crawl| {
+        crawl
+            .pages
+            .first()
+            .map(|p| p.mobile_alternate.len())
+            .unwrap_or(0)
+    };
+
+    let (crawl, _) = crawl_site(site(), |_cfg| {}).await;
+    assert_eq!(alternates(&crawl), 1, "stored by default");
+
+    let (crawl, _) = crawl_site(site(), |cfg| {
+        cfg.store_mobile_alternate = false;
+    })
+    .await;
+    assert_eq!(
+        alternates(&crawl),
+        0,
+        "storeMobileAltLinks=false must not record the mobile alternative"
+    );
+}
+
+#[test]
+fn the_mobile_alt_serde_keys_match_the_distribution() {
+    // Ours were `storeMobileAlternate` / `crawlMobileAlternate`; the distribution says
+    // `storeMobileAltLinks` / `crawlMobileAltLinks`, so a config file written for the original
+    // did not apply.
+    let cfg = sfcore::config::SpiderConfig::default();
+    let json = serde_json::to_value(&cfg).expect("serialise");
+    for key in [
+        "storeMobileAltLinks",
+        "crawlMobileAltLinks",
+        "storeMetaRefresh",
+    ] {
+        assert!(
+            json.get(key).is_some(),
+            "the default config does not emit {key}"
+        );
+    }
+    for key in ["storeMobileAlternate", "crawlMobileAlternate"] {
+        assert!(
+            json.get(key).is_none(),
+            "the invented key {key} is still emitted"
+        );
+    }
+}
