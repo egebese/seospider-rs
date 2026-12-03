@@ -266,6 +266,18 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     read the body. `pdf.rs` now reads the Info dictionary and the page tree, and `storePDF` also
     produces the text and word count.
 
+39. **`crawlFragmentIdentifiers` did nothing.** Every link was normalised with the fragment
+    stripped, so `page#a` and `page#b` collapsed into one URL whatever the key said. With the key
+    on they are separate URLs now; AJAX `#!` URLs keep their fragment either way.
+40. **`limitCrawlPerDepth` and `limitPerSubdomain` did nothing.** Both were deserialised and
+    never consulted, so a crawl ran to the total limit regardless. Measured on a fixture that
+    fans out to eight children: unlimited crawls 9 pages, a depth limit of 3 crawls 4, a
+    per-subdomain limit of 2 crawls 3.
+41. **`crawlInvalidLinks` needs no crawl-side code.** An `<a href>` that does not resolve is
+    already recorded in the link table exactly as written (`hppt://example.com/x`), because
+    extraction stores the raw href before resolving it. Adding a branch for the key produced no
+    observable difference, so it was removed rather than left as a dead special case.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

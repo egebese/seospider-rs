@@ -57,6 +57,21 @@ async fn crawl_with(site: Site, tweak: impl FnOnce(&mut SpiderConfig)) -> (Crawl
     (crawl, base)
 }
 
+trait StartPrefix {
+    fn start_url_prefix(&self) -> String;
+}
+
+impl StartPrefix for Crawl {
+    fn start_url_prefix(&self) -> String {
+        self.meta
+            .start_urls
+            .first()
+            .and_then(|u| u.split("://").nth(1))
+            .and_then(|rest| rest.find('/').map(|i| format!("http://{}", &rest[..i])))
+            .unwrap_or_default()
+    }
+}
+
 fn page_text<'a>(crawl: &'a Crawl, path: &str) -> Option<&'a sfcore::model::Page> {
     crawl.pages.iter().find(|p| p.address.ends_with(path))
 }
@@ -285,5 +300,151 @@ async fn the_pdf_keys_fill_the_pdf_columns() {
     assert!(
         page.word_count.is_none(),
         "storePDF off still set a word count"
+    );
+}
+
+/// `crawlFragmentIdentifiers` decides whether `page#a` and `page#b` are separate URLs.
+#[tokio::test]
+async fn fragment_identifiers_are_kept_only_when_the_key_is_on() {
+    let site = || {
+        vec![
+            (
+                "/",
+                "text/html",
+                format!(
+                    r#"{HEAD}<a href="/a.html#one">one</a><a href="/a.html#two">two</a>\
+<a href="/a.html#!ajax">ajax</a></body></html>"#
+                )
+                .into_bytes(),
+            ),
+            (
+                "/a.html",
+                "text/html",
+                format!(r#"{HEAD}<h2 id="one">one</h2><h2 id="two">two</h2></body></html>"#)
+                    .into_bytes(),
+            ),
+        ]
+    };
+
+    let (on, _) = crawl_with(site(), |c| c.crawl_fragment_identifiers = true).await;
+    let targets: Vec<String> = on
+        .links
+        .iter()
+        .filter(|l| l.link_type == "Hyperlink")
+        .map(|l| l.to.replace(&on.start_url_prefix(), ""))
+        .collect();
+    assert!(
+        targets.contains(&"/a.html#one".to_string())
+            && targets.contains(&"/a.html#two".to_string()),
+        "the fragments were dropped with crawlFragmentIdentifiers on: {targets:?}"
+    );
+
+    let (off, _) = crawl_with(site(), |c| c.crawl_fragment_identifiers = false).await;
+    let targets: Vec<String> = off
+        .links
+        .iter()
+        .filter(|l| l.link_type == "Hyperlink")
+        .map(|l| l.to.replace(&off.start_url_prefix(), ""))
+        .collect();
+    assert!(
+        !targets
+            .iter()
+            .any(|t| t.contains("#one") || t.contains("#two")),
+        "a fragment other than an AJAX one survived with the key off: {targets:?}"
+    );
+    assert!(
+        targets.iter().any(|t| t.contains("#!ajax")),
+        "the AJAX fragment was dropped with the key off: {targets:?}"
+    );
+}
+
+/// `limitCrawlPerDepth` caps how many URLs are crawled at each depth.
+#[tokio::test]
+async fn the_per_depth_limit_caps_each_level() {
+    let site = || {
+        let mut pages: Site = vec![(
+            "/",
+            "text/html",
+            format!(
+                "{HEAD}{}</body></html>",
+                (0..8)
+                    .map(|i| format!(r#"<a href="/c{i}.html">c{i}</a>"#))
+                    .collect::<String>()
+            )
+            .into_bytes(),
+        )];
+        for i in 0..8 {
+            pages.push((
+                Box::leak(format!("/c{i}.html").into_boxed_str()),
+                "text/html",
+                format!("{HEAD}<p>child {i}</p></body></html>").into_bytes(),
+            ));
+        }
+        pages
+    };
+
+    let (unlimited, _) = crawl_with(site(), |c| c.limit_crawl_per_depth = false).await;
+    assert_eq!(
+        unlimited.pages.len(),
+        9,
+        "the fixture should offer nine pages, got {:?}",
+        unlimited.pages.len()
+    );
+
+    let (limited, _) = crawl_with(site(), |c| {
+        c.limit_crawl_per_depth = true;
+        c.crawl_per_depth_limit = 3;
+    })
+    .await;
+    assert_eq!(
+        limited.pages.len(),
+        4,
+        "the root plus three children should be crawled, got {}",
+        limited.pages.len()
+    );
+}
+
+/// `limitPerSubdomain` caps how many URLs are crawled from one host.
+#[tokio::test]
+async fn the_per_subdomain_limit_caps_one_host() {
+    let site = || {
+        let mut pages: Site = vec![(
+            "/",
+            "text/html",
+            format!(
+                "{HEAD}{}</body></html>",
+                (0..8)
+                    .map(|i| format!(r#"<a href="/s{i}.html">s{i}</a>"#))
+                    .collect::<String>()
+            )
+            .into_bytes(),
+        )];
+        for i in 0..8 {
+            pages.push((
+                Box::leak(format!("/s{i}.html").into_boxed_str()),
+                "text/html",
+                format!("{HEAD}<p>child {i}</p></body></html>").into_bytes(),
+            ));
+        }
+        pages
+    };
+
+    let (unlimited, _) = crawl_with(site(), |c| c.limit_per_subdomain = false).await;
+    assert_eq!(
+        unlimited.pages.len(),
+        9,
+        "the fixture should offer nine pages"
+    );
+
+    let (limited, _) = crawl_with(site(), |c| {
+        c.limit_per_subdomain = true;
+        c.per_subdomain_limit = 2;
+    })
+    .await;
+    assert_eq!(
+        limited.pages.len(),
+        3,
+        "the start URL plus two more should be crawled, got {}",
+        limited.pages.len()
     );
 }

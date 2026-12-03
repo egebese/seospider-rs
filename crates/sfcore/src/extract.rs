@@ -949,7 +949,19 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
             if page_is_https && resolved.scheme() == "http" {
                 ex.mixed_content = true;
             }
-            link.to = urls::normalize(&resolved);
+            let normalised = urls::normalize(&resolved);
+            // `crawlFragmentIdentifiers`: keeping the fragment makes `page#a` and `page#b`
+            // separate URLs, so each is crawled and listed on its own. AJAX `#!` URLs keep
+            // theirs either way.
+            link.to = match resolved.fragment() {
+                Some(frag)
+                    if !frag.is_empty()
+                        && (cfg.crawl_fragment_identifiers || frag.starts_with('!')) =>
+                {
+                    format!("{normalised}#{frag}")
+                }
+                _ => normalised,
+            };
         }
         if link.link_type == "Hyperlink"
             && link.target.as_deref() == Some("_blank")

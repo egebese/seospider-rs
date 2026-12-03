@@ -85,6 +85,10 @@ struct State {
     queued: VecDeque<Task>,
     pending_sitemaps: VecDeque<String>,
     redirect_parent: HashMap<String, String>,
+    /// URLs queued at each depth, for `limitCrawlPerDepth`.
+    depth_counts: HashMap<i32, u32>,
+    /// URLs queued per host, for `limitPerSubdomain`.
+    subdomain_counts: HashMap<String, u32>,
     errors: Vec<String>,
 }
 
@@ -114,6 +118,8 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
         queued: VecDeque::new(),
         pending_sitemaps: VecDeque::new(),
         redirect_parent: HashMap::new(),
+        depth_counts: HashMap::new(),
+        subdomain_counts: HashMap::new(),
         errors: Vec::new(),
     };
 
@@ -1135,6 +1141,14 @@ fn queue_link(
     if cfg.limit_crawl_total && (state.seen.len() as u32) >= cfg.crawl_total_limit {
         return;
     }
+    if cfg.limit_crawl_per_depth
+        && state.depth_counts.get(&depth).copied().unwrap_or(0) >= cfg.crawl_per_depth_limit
+    {
+        return;
+    }
+    if cfg.limit_per_subdomain && per_subdomain_count(state, &url) >= cfg.per_subdomain_limit {
+        return;
+    }
     if !cfg.should_include_url(&url) {
         return;
     }
@@ -1204,7 +1218,20 @@ fn queue_link(
             }
         }
     }
+    *state.depth_counts.entry(depth).or_insert(0) += 1;
+    *state
+        .subdomain_counts
+        .entry(urls::host_of(&url))
+        .or_insert(0) += 1;
     state.queued.push_back(task);
+}
+
+fn per_subdomain_count(state: &State, url: &str) -> u32 {
+    state
+        .subdomain_counts
+        .get(&urls::host_of(url))
+        .copied()
+        .unwrap_or(0)
 }
 
 fn path_of(url: &str) -> String {
