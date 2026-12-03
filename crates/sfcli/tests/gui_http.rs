@@ -231,3 +231,95 @@ async fn the_crawl_endpoint_rejects_a_non_http_url() {
     .expect("request");
     assert!(r.starts_with("HTTP/1.1 400"), "a file:// URL was accepted");
 }
+
+/// The tab grid must select the same pages as the export.
+///
+/// The GUI carried its own copy of the selection rule, which lacked the tab-population
+/// fallback: `images:All` looked for an `IMAGES_ALL` tag that no page carries, so a crawl with
+/// an image in it showed an empty Images tab while the CSV export listed the image.
+#[tokio::test]
+async fn the_images_tab_lists_image_pages_like_the_export_does() {
+    use sfcore::model::{ContentKind, Crawl, Discovery, Indexability, Page};
+
+    let (state, base) = start().await;
+
+    let page = |address: &str, kind: ContentKind, content_type: &str| Page {
+        address: address.to_string(),
+        content_type: Some(content_type.to_string()),
+        status_code: 200,
+        status: "OK".into(),
+        kind,
+        discovery: Discovery::Link,
+        is_internal: true,
+        indexability: Indexability::Indexable,
+        titles: vec!["A title long enough to be analysed".into()],
+        ..Page::default()
+    };
+    let mut crawl = Crawl {
+        pages: vec![
+            page("https://example.com/", ContentKind::Html, "text/html"),
+            page("https://example.com/p.png", ContentKind::Image, "image/png"),
+        ],
+        ..Crawl::default()
+    };
+    crawl.meta.name = "gui".into();
+    crawl.meta.start_urls = vec!["https://example.com/".into()];
+
+    let dir = std::env::temp_dir().join(format!("sf-gui-open-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let file = dir.join("crawl.json.gz");
+    sfcore::store::save_crawl_file(&crawl, &file).expect("save crawl");
+
+    let opened = post_json(
+        &format!("{base}/api/open"),
+        &serde_json::json!({ "path": file.to_string_lossy() }).to_string(),
+    )
+    .await
+    .expect("open request");
+    assert!(opened.contains("\"loaded\":true"), "open failed: {opened}");
+
+    // Images: the crawl has one image page, so the tab shows it.
+    let images = json_of(
+        &reqwest_like_get(&format!("{base}/api/tab?tab=images&filter=all"))
+            .await
+            .expect("images tab"),
+    );
+    let rows = images["rows"].as_array().expect("rows");
+    assert_eq!(
+        rows.len(),
+        1,
+        "the Images tab must list the crawled image, was {rows:?}"
+    );
+    assert!(
+        rows[0]["address"].as_str().unwrap_or("").ends_with("p.png"),
+        "the Images tab listed {:?}",
+        rows[0]["address"]
+    );
+
+    // Internal still shows both, so the fallback did not swallow the tab.
+    let internal = json_of(
+        &reqwest_like_get(&format!("{base}/api/tab?tab=internal&filter=all"))
+            .await
+            .expect("internal tab"),
+    );
+    assert_eq!(
+        internal["rows"].as_array().map(|a| a.len()),
+        Some(2),
+        "the Internal tab must still list both URLs"
+    );
+
+    // A filter the tab does not have still selects nothing rather than everything.
+    let bogus = json_of(
+        &reqwest_like_get(&format!("{base}/api/tab?tab=images&filter=does_not_exist"))
+            .await
+            .expect("bogus tab"),
+    );
+    assert_eq!(
+        bogus["count"].as_u64(),
+        Some(0),
+        "an unresolved filter must select nothing"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(state);
+}

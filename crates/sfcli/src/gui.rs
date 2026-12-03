@@ -219,21 +219,20 @@ async fn api_tab(State(state): State<Shared>, Query(q): Query<TabQuery>) -> Resp
     let needle = q.search.unwrap_or_default().to_lowercase();
     let limit = q.limit.unwrap_or(1000);
 
-    let rows: Vec<Row> = crawl
-        .pages
-        .iter()
-        .filter(|p| match tab.as_str() {
-            "external" => !p.is_internal,
-            "internal" => p.is_internal,
-            _ => p.is_internal,
-        })
-        .filter(|p| match &page_filter_key {
-            Some(Some(k)) => p.issues.iter().any(|i| i == k),
-            // An unresolved filter selects nothing rather than everything: showing the whole
-            // tab for a filter that does not exist would be a lie.
-            Some(None) => false,
-            None => true,
-        })
+    // One selection rule, shared with the exports. The GUI used to carry its own copy, which
+    // lacked the tab-population fallback: `images:All` looked for an `IMAGES_ALL` tag that no
+    // page carries, so a crawl with an image in it showed an empty Images tab while the CSV
+    // export listed it.
+    let selected: Vec<&sfcore::model::Page> = match &page_filter_key {
+        // An unresolved filter selects nothing rather than everything: showing the whole tab
+        // for a filter that does not exist would be a lie.
+        Some(None) => Vec::new(),
+        Some(Some(key)) => sfcore::exports::rows_for_filter(crawl, &tab, Some(key)),
+        None => sfcore::exports::rows_for_filter(crawl, &tab, None),
+    };
+
+    let rows: Vec<Row> = selected
+        .into_iter()
         .filter(|p| needle.is_empty() || p.address.to_lowercase().contains(&needle))
         .take(limit)
         .map(|p| Row {

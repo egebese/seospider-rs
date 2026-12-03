@@ -244,6 +244,12 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     macOS: refused, and nothing is written outside. The test now covers it, and a naive guard
     that compares paths as written fails with "a symlink escape was not refused".
 
+34. **The desktop window selected pages with its own copy of the rule.** `api_tab` reimplemented
+    the filter that `exports::rows_for_filter` owns, and the copy lacked the tab-population
+    fallback. Opening a crawl with an image in it showed an empty Images tab while the CSV
+    export listed the image, because the GUI looked for an `IMAGES_ALL` tag no page carries.
+    The handler now calls the shared function, so the grid and the export cannot disagree.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
