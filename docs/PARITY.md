@@ -9,7 +9,7 @@ Swing GUI — is not ported at all.
 ## The number that matters
 
 ```
-gate-enforced behavioural proof: 261/351 (74%)
+gate-enforced behavioural proof: 290/351 (83%)
 ```
 
 Produced by `proven_filter_count_is_measured_from_assertions`, which counts a filter only when
@@ -30,11 +30,11 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 | Measure | Value | Meaning |
 |---|---:|---|
 | Issue filters in registry | 351 | extracted from the 25.2.0 jar |
-| Gate-enforced behavioural proof | 261 (74%) | dedicated assertion per key; cannot be gamed by comments or ORs |
+| Gate-enforced behavioural proof | 290 (83%) | dedicated assertion per key; cannot be gamed by comments or ORs |
 | axe mapping asserted | 95 rules | two-way filter ↔ rule manifest; the rules need a browser to execute |
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
-| Predicate implemented, unasserted | 90 | 89 axe rules (mapping asserted, execution needs a browser) + 5 severity values |
-| axe rules | 95 mapped, 0 firing-asserted | mapping pinned by `axe_manifest.rs`; executing them needs Chrome |
+| Predicate implemented, unasserted | 61 | 43 axe rules without a dedicated page + 5 severity values + 13 gated on OAuth |
+| axe rules | 95 mapped, 52 firing-verified | 52 observed firing in real Chrome over a fixture matrix (`tools/axe_matrix.py`); 43 still need their own page |
 | GUI | absent | CLI + MCP only |
 
 ## What is proven

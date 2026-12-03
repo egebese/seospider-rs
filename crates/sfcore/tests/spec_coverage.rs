@@ -414,6 +414,31 @@ fn proven_by_suites(sources: &[&str]) -> std::collections::BTreeSet<String> {
             }
         }
     }
+    // The axe matrix table lists (filter key, rule id) pairs observed firing in Chrome.
+    for source in sources {
+        let Some(start) = source.find("const PROVEN_FIRING") else {
+            continue;
+        };
+        let body = &source[start..];
+        let end = body.find("];").unwrap_or(body.len());
+        for pair in body[..end].match_indices('(') {
+            let rest = &body[pair.0 + 1..];
+            let Some(close) = rest.find(')') else {
+                continue;
+            };
+            let args: Vec<&str> = rest[..close].split(',').collect();
+            if args.len() != 2 {
+                continue;
+            }
+            let key = args[0].trim().trim_matches('"');
+            if key.starts_with("ACCESSIBILITY_RULE_")
+                && key.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+            {
+                proven.insert(key.to_string());
+            }
+        }
+    }
+
     // Two more assertion shapes prove exactly one key each, and are recognised explicitly so
     // a comment, a `!` negative, or an `||` chain cannot sneak in.
     for source in sources {
@@ -497,6 +522,7 @@ const BEHAVIOUR_SUITES: &[&str] = &[
     include_str!("issue_behaviour_http5.rs"),
     include_str!("issue_behaviour_http6.rs"),
     include_str!("issue_behaviour_http7.rs"),
+    include_str!("axe_firing.rs"),
 ];
 
 #[test]
@@ -555,7 +581,7 @@ fn proven_filter_count_is_measured_from_assertions() {
     eprintln!("axe mapping asserted (separate kind of proof): {axe_mapped} rules");
     // Floor only: raise it when new dedicated assertions land. Never lower it to pass.
     assert!(
-        proven.len() >= 261,
+        proven.len() >= 290,
         "proven coverage dropped to {}/{}: add dedicated assertions instead of lowering this floor",
         proven.len(),
         registry.len()
