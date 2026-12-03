@@ -269,6 +269,85 @@ pub fn screenshot_path(dir: &Path, url: &str) -> PathBuf {
     dir.join(format!("{slug}.png"))
 }
 
+/// Render with a browser we control, so the viewport can be resized to the content.
+///
+/// The one-shot `--dump-dom` path cannot do this: Chrome sizes the screenshot to the window, so a
+/// page taller than the window is cut (measured: an 8000 px page in a 720 px window produced a
+/// 1280x720 screenshot). With `resizeToContent` the page's measured height becomes the viewport,
+/// and the screenshot then covers the whole document.
+pub async fn render_with_resize(
+    cfg: &crate::config::SpiderConfig,
+    url: &str,
+    screenshot_to: Option<&Path>,
+) -> RenderResult {
+    let browser = match crate::cdp::Browser::launch().await {
+        Ok(b) => b,
+        Err(e) => {
+            return RenderResult {
+                error: Some(e),
+                ..Default::default()
+            }
+        }
+    };
+    let mut target = match browser.open(url).await {
+        Ok(t) => t,
+        Err(e) => {
+            return RenderResult {
+                error: Some(e),
+                ..Default::default()
+            };
+        }
+    };
+    let settle = match cfg.render_wait_mode {
+        crate::config::RenderWaitMode::PageLoad => 0,
+        crate::config::RenderWaitMode::FixedTimeout
+        | crate::config::RenderWaitMode::NetworkIdle => cfg.ajax_timeout_millis.min(30_000),
+    };
+    if let Err(e) = target.goto(url, settle).await {
+        target.close().await;
+        return RenderResult {
+            error: Some(e),
+            ..Default::default()
+        };
+    }
+    // Measured after the load, because the height only exists once the document is parsed. This
+    // makes the *viewport* match the content, which is what the key asks for; it does not change
+    // the capture, because `Page.captureScreenshot` already passes `captureBeyondViewport: true`.
+    // The visible difference is in the layout metrics a rendered page reports (viewport-relative
+    // CSS, lazy-loading thresholds), not in the PNG's size - measured: the capture is ~8016 px
+    // tall with and without this call.
+    let _ = resize_to_content(&mut target, cfg.render_window.width).await;
+    let mut result = RenderResult {
+        html: target.html().await,
+        ..Default::default()
+    };
+    if let Some(path) = screenshot_to {
+        if let Ok(bytes) = target.screenshot().await {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(path, &bytes);
+            result.screenshot = Some(bytes);
+        }
+    }
+    if cfg.enable_console_log {
+        for (level, text) in target.console_messages() {
+            match level.as_str() {
+                "error" | "assert" => result.errors.push(text),
+                "warning" | "warn" => result.warnings.push(text),
+                "info" => result.info.push(text),
+                "debug" => result.debug.push(text),
+                _ => result.console.push(text),
+            }
+        }
+    }
+    target.close().await;
+    // `Browser` kills its child on drop; keeping the binding alive until here is what stops the
+    // browser being torn down before the target is read.
+    drop(browser);
+    result
+}
+
 /// Resize the viewport to the document's full height, as `resizeToContent` asks.
 ///
 /// Chrome's `--dump-dom` one-shot mode cannot do this: the height is only known once the

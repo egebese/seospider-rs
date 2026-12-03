@@ -214,13 +214,25 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                 apply_custom(&cfg, &html, &mut ex);
                                 if cfg.crawler_mode == CrawlerMode::Render {
                                     let dir = std::env::temp_dir().join("sf-rendered");
+                                    // The directory is where the renderer writes, so it has
+                                    // to exist first: nothing created it, and the write failed
+                                    // silently.
+                                    let _ = std::fs::create_dir_all(&dir);
                                     let shot = if cfg.enable_screenshots {
                                         Some(render::screenshot_path(&dir, &task.url))
                                     } else {
                                         None
                                     };
-                                    let mut rendered =
-                                        render::render(&cfg, &task.url, shot.as_deref()).await;
+                                    // `resizeToContent` needs the page's measured height,
+                                    // which the one-shot `--dump-dom` path cannot act on: Chrome
+                                    // sizes its screenshot to the window, so a tall page is cut.
+                                    // That case runs over DevTools instead.
+                                    let mut rendered = if cfg.render_window.resize_to_content {
+                                        render::render_with_resize(&cfg, &task.url, shot.as_deref())
+                                            .await
+                                    } else {
+                                        render::render(&cfg, &task.url, shot.as_deref()).await
+                                    };
                                     // `flattenIframes` inlines the child documents' markup; with
                                     // it off the iframe stays an element and its content is not
                                     // extracted here. The function existed and was never called.

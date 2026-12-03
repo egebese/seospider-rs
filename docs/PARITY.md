@@ -365,6 +365,17 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     builds one with an oversized uncompressed stream, an oversized compressed one and a
     `/FlateDecode` stream that is not valid zlib, and fails if any path escapes its cap.
 
+56. **Nothing created the screenshot directory.** `render::screenshot_path` returns a path
+    inside `<temp>/sf-rendered`, and no code created that directory, so every screenshot write
+    failed silently and `enableScreenshots` produced no files at all. The crawl creates it before
+    rendering now.
+57. **`resizeToContent` had no caller**, and is documented as approximate. The helper existed
+    unused; it is now called from a DevTools render used when the key is set. The honest limit:
+    `Page.captureScreenshot` already passes `captureBeyondViewport: true`, so the PNG is the full
+    document either way - measured at ~8016 px for an 8000 px page both with and without the
+    resize. What the key changes is the viewport the page lays out against, not the capture size,
+    so no test claims otherwise.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
