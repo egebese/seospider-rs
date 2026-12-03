@@ -110,10 +110,15 @@ fn content_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
         // The header for this stream is everything between the previous `obj` and `stream`.
         let header_start = rfind(&bytes[..keyword], b"obj").map(|p| p + 3).unwrap_or(0);
         let header = &bytes[header_start..keyword];
+        // Every path is bounded, not only a successful inflate. An uncompressed stream is
+        // already decoded, but copying it whole would still allocate however much the file
+        // holds: `maxPageSizeKb` can be raised, and a decompression that fails falls back to the
+        // raw bytes, so both the `data.to_vec()` paths have to be capped as well.
+        let cap = budget.min(MAX_STREAM_BYTES);
         let decoded = if header_has_flate(header) {
-            inflate(data, budget).unwrap_or_else(|| data.to_vec())
+            inflate(data, cap).unwrap_or_else(|| copy_capped(data, cap))
         } else {
-            data.to_vec()
+            copy_capped(data, cap)
         };
         // Charge the document budget for what was actually produced. Once it is exhausted there
         // is nothing left to decode, so the remaining streams are skipped instead of read.
@@ -148,6 +153,16 @@ fn inflate(data: &[u8], limit: usize) -> Option<Vec<u8>> {
     }
     // Some writers omit the zlib wrapper; try the raw deflate stream as a fallback.
     read_capped(flate2::read::DeflateDecoder::new(data), cap)
+}
+
+/// Copy at most `cap` bytes of an already-decoded buffer.
+///
+/// The raw fallback paths use this: a stream whose `/FlateDecode` could not be undone, and an
+/// uncompressed stream, are both copied as they stand, and copying them whole bypasses the
+/// per-stream and per-document caps entirely.
+fn copy_capped(data: &[u8], cap: usize) -> Vec<u8> {
+    let end = data.len().min(cap);
+    data[..end].to_vec()
 }
 
 /// Read at most `cap` bytes from `reader`. `None` when the stream produced nothing.

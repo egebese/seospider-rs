@@ -332,3 +332,77 @@ fn the_document_budget_bounds_many_streams() {
         each * COUNT
     );
 }
+
+/// An uncompressed stream is copied, and that copy is bounded too.
+///
+/// The per-stream and per-document caps used to apply only to a successful inflate. The
+/// `data.to_vec()` paths - an uncompressed stream, and a `/FlateDecode` stream whose
+/// decompression failed - bypassed both, so a file with one large raw stream produced as much
+/// memory as it had bytes, whatever `maxPageSizeKb` allowed.
+#[test]
+fn an_uncompressed_stream_is_capped_like_a_compressed_one() {
+    // The document is far larger than either cap, and the stream is not compressed at all.
+    let payload = vec![b'C'; sfcore::pdf::MAX_DOCUMENT_BYTES * 2];
+    let mut objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>".to_vec(),
+    ];
+    let mut stream = format!("<< /Length {} >>\nstream\n", payload.len()).into_bytes();
+    stream.extend_from_slice(&payload);
+    stream.extend_from_slice(b"\nendstream");
+    objs.push(stream);
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let decoded = sfcore::pdf::decoded_bytes(&body);
+    assert!(
+        decoded <= sfcore::pdf::MAX_STREAM_BYTES,
+        "an uncompressed stream bypassed the caps: decoded {decoded} from a {} byte document",
+        body.len()
+    );
+    assert!(
+        decoded <= sfcore::pdf::MAX_DOCUMENT_BYTES,
+        "the document cap was exceeded: {decoded}"
+    );
+}
+
+/// A `/FlateDecode` stream whose decompression fails falls back to the raw bytes, capped.
+#[test]
+fn an_undecodable_flate_stream_falls_back_within_the_caps() {
+    // Random bytes are not a valid zlib stream, so `inflate` fails and the raw copy is used.
+    let payload: Vec<u8> = (0..sfcore::pdf::MAX_DOCUMENT_BYTES * 2)
+        .map(|i| (i * 37 % 251) as u8)
+        .collect();
+    let mut objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>".to_vec(),
+    ];
+    let mut stream = format!(
+        "<< /Length {} /Filter /FlateDecode >>\nstream\n",
+        payload.len()
+    )
+    .into_bytes();
+    stream.extend_from_slice(&payload);
+    stream.extend_from_slice(b"\nendstream");
+    objs.push(stream);
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let decoded = sfcore::pdf::decoded_bytes(&body);
+    assert!(
+        decoded <= sfcore::pdf::MAX_STREAM_BYTES,
+        "the failed-inflate fallback bypassed the caps: decoded {decoded}"
+    );
+}

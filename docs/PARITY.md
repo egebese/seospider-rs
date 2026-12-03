@@ -345,6 +345,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     full second; the fallback is now a 100 ms politeness pause, and removing the parser makes the
     second URL go out at 103 ms instead of ~2.5 s.
 
+53. **The PDF caps only applied to a successful inflate.** The two `data.to_vec()` paths - an
+    uncompressed stream, and a `/FlateDecode` stream whose decompression failed - copied the
+    bytes as they stood, so one large raw stream allocated however much the file held and the
+    document budget was charged only afterwards. Measured on a 67 MB uncompressed stream:
+    `decoded_bytes` was 67108865 with a 32 MiB budget; both paths copy through `copy_capped` now
+    and it is 8388608, the per-stream cap. Two tests cover it, one per path, and each fails when
+    its own cap is removed.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
