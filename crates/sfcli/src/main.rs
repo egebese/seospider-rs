@@ -678,10 +678,14 @@ async fn run(args: Args) -> Result<(), String> {
         let (columns, rows) = diff.rows();
         let path = out_dir.join("crawl_comparison.csv");
         exports::write_rows(&path, &columns, &rows, exports::OutFormat::Csv)?;
+        // The comparison also has a report of its own; producing only the CSV left
+        // `crawldiffoverview` as the one report that could never be generated.
+        let report = sfcore::reports::crawl_diff(&left, &right, &out_dir)?;
         println!(
-            "{} -> {}",
+            "{} -> {} and {}",
             sfcore::diff::summary_text(&diff),
-            path.display()
+            path.display(),
+            report.display()
         );
         return Ok(());
     }

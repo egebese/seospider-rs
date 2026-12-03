@@ -124,8 +124,10 @@ pub fn generate(
         return overview(crawl, cfg, name, format, out_dir);
     }
     if key == "crawldiffoverview" {
+        // Reached by `sf report` on a single crawl; the comparison path renders this report
+        // directly through `crawl_diff`.
         return Err(
-            "crawldiffoverview needs two crawls: use `sf --crawl-comparison <a> <b> --output-folder <dir>`"
+            "crawldiffoverview needs two crawls: use `sf --crawl-comparison <id> <id> --output-folder <dir>`"
                 .into(),
         );
     }
@@ -1182,6 +1184,132 @@ fn canonicals_table(crawl: &Crawl) -> Rows {
         })
         .collect();
     (columns, rows)
+}
+
+/// The comparison overview: a side-by-side page for the two crawls a link comparison needs.
+///
+/// `crawldiffoverview` is the Spider's report for `--crawl-comparison`, so it takes both
+/// crawls rather than one. It lists the metrics an operator checks after a change (URLs,
+/// issues by severity) next to each other with the delta, and then the per-URL rows from the
+/// comparison itself.
+pub fn crawl_diff(previous: &Crawl, current: &Crawl, out_dir: &Path) -> Result<PathBuf, String> {
+    let diff = crate::diff::compare(previous, current);
+    let file = out_dir.join("crawl_diff_overview.html");
+
+    let esc = |v: &str| {
+        v.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+
+    let metric = |label: &str, before: u64, after: u64| {
+        let delta = after as i64 - before as i64;
+        format!(
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td class=\"{}\">{:+}</td></tr>",
+            esc(label),
+            before,
+            after,
+            if delta == 0 {
+                "same"
+            } else if delta > 0 {
+                "up"
+            } else {
+                "down"
+            },
+            delta
+        )
+    };
+
+    let issues = |c: &Crawl| c.issue_counts().values().sum::<u32>() as u64;
+    let severity = |c: &Crawl, level: &str| {
+        c.issue_counts()
+            .iter()
+            .filter(|(k, _)| {
+                crate::spec::issue(k)
+                    .map(|i| i.priority.eq_ignore_ascii_case(level))
+                    .unwrap_or(false)
+            })
+            .map(|(_, v)| *v as u64)
+            .sum::<u64>()
+    };
+
+    let mut rows = String::new();
+    rows += &metric(
+        "URLs",
+        previous.pages.len() as u64,
+        current.pages.len() as u64,
+    );
+    rows += &metric("Issues", issues(previous), issues(current));
+    rows += &metric(
+        "High priority",
+        severity(previous, "HIGH"),
+        severity(current, "HIGH"),
+    );
+    rows += &metric(
+        "Medium priority",
+        severity(previous, "MEDIUM"),
+        severity(current, "MEDIUM"),
+    );
+    rows += &metric(
+        "Low priority",
+        severity(previous, "LOW"),
+        severity(current, "LOW"),
+    );
+    rows += &metric("URLs added", 0, diff.added.len() as u64);
+    rows += &metric("URLs removed", 0, diff.removed.len() as u64);
+    rows += &metric("URLs changed", 0, diff.changed.len() as u64);
+
+    let mut url_rows = String::new();
+    for a in &diff.added {
+        url_rows += &format!(
+            "<tr class=\"added\"><td>Added</td><td colspan=\"3\">{}</td></tr>",
+            esc(a)
+        );
+    }
+    for r in &diff.removed {
+        url_rows += &format!(
+            "<tr class=\"removed\"><td>Removed</td><td colspan=\"3\">{}</td></tr>",
+            esc(r)
+        );
+    }
+    for c in &diff.changed {
+        url_rows += &format!(
+            "<tr class=\"changed\"><td>Changed</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            esc(&c.address),
+            // The status change reads better inline as "before → after".
+            esc(&format!("{} &rarr; {}", c.status_before, c.status_after)),
+            esc(&c.fields.join(", "))
+        );
+    }
+
+    let html = format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Crawl comparison</title>
+<style>
+body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;margin:2rem;color:#1f2933}}
+h1{{font-size:1.5rem;margin:0 0 .25rem}}p.meta{{color:#616e7c;margin:0 0 1.5rem}}
+table{{border-collapse:collapse;width:100%;margin-bottom:2rem}}
+th,td{{text-align:left;padding:.5rem .75rem;border-bottom:1px solid #e4e7eb}}
+th{{background:#f5f7fa;font-weight:600}}
+.up{{color:#b44d12}}.down{{color:#1a7f5a}}.same{{color:#616e7c}}
+tr.added td:first-child{{color:#1a7f5a}}tr.removed td:first-child{{color:#b42318}}
+</style></head><body>
+<h1>Crawl comparison</h1>
+<p class=\"meta\">Previous: {} &middot; Current: {} &middot; {} unchanged</p>
+<table><thead><tr><th>Metric</th><th>Previous</th><th>Current</th><th>Change</th></tr></thead>
+<tbody>{}</tbody></table>
+<h2>URL differences</h2>
+<table><thead><tr><th>Change</th><th>Address</th><th>Status before</th><th>Status after / fields</th></tr></thead>
+<tbody>{}</tbody></table>
+</body></html>",
+        esc(&diff.previous_started),
+        esc(&diff.current_started),
+        diff.unchanged,
+        rows,
+        url_rows
+    );
+    std::fs::write(&file, html).map_err(|e| e.to_string())?;
+    Ok(file)
 }
 
 fn overview_rows(crawl: &Crawl) -> Rows {
