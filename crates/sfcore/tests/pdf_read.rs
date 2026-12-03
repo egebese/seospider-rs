@@ -548,3 +548,78 @@ fn the_link_text_is_read_from_the_annotation() {
         "the annotation's /Contents was not read"
     );
 }
+
+/// A `/URI` action that is not a link annotation must not be reported as a hyperlink.
+///
+/// The reader scans raw `/URI`, and the same action shape appears in places that are not links:
+/// `/OpenAction` on the catalogue opens a URL when the document does. Reporting that would crawl
+/// a URL no link on the page contains.
+#[test]
+fn a_document_open_action_is_not_a_hyperlink() {
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /URI /URI (http://evil.example/open) >> >>"
+            .to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R >>".to_vec(),
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let links = pdf::links(&body, false);
+    assert!(
+        links.is_empty(),
+        "an /OpenAction URI was reported as a hyperlink: {links:?}"
+    );
+}
+
+/// A URI annotation that is not `/Subtype /Link` is not a hyperlink either.
+#[test]
+fn a_non_link_uri_annotation_is_not_a_hyperlink() {
+    // `/Subtype /Screen` with a `/URI` action: a media annotation, not a link.
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>".to_vec(),
+        b"<< /Type /Annot /Subtype /Screen /A << /S /URI /URI (http://example.com/media) >> >>"
+            .to_vec(),
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    assert!(
+        pdf::links(&body, false).is_empty(),
+        "a /Screen annotation's URI was reported as a hyperlink"
+    );
+}
+
+/// A `/Link` annotation is still read - the gate must not reject the real thing.
+#[test]
+fn a_link_annotation_is_still_read() {
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>".to_vec(),
+        b"<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://example.com/a) >> >>".to_vec(),
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let links = pdf::links(&body, false);
+    assert_eq!(links.len(), 1, "a real link was rejected: {links:?}");
+    assert_eq!(links[0].target, "http://example.com/a");
+}

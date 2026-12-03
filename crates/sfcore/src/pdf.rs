@@ -128,15 +128,22 @@ pub fn links(bytes: &[u8], with_text: bool) -> Vec<PdfLink> {
             search = at;
             continue;
         };
-        {
-            // The annotation dictionary is the `<< ... >>` this `/URI` sits in. Its `/Contents`
-            // holds the link text when the writer supplied one.
-            let text = with_text
-                .then(|| dict_string_within(bytes, at, b"Contents"))
-                .flatten();
-            if !out.iter().any(|l| l.target == target) {
-                out.push(PdfLink { target, text });
-            }
+        // Only a `/Subtype /Link` annotation is a hyperlink. The same `/URI` action appears in
+        // places that are not links at all - `/OpenAction` on the catalogue opens a page when the
+        // document does, and reporting that as a hyperlink would crawl a URL no link contains.
+        let Some((span_start, span_end)) = annotation_span(bytes, at) else {
+            search = at;
+            continue;
+        };
+        let span = &bytes[span_start..span_end];
+        if !is_link_annotation(span) {
+            search = at;
+            continue;
+        }
+        // The annotation's `/Contents` holds the link text when the writer supplied one.
+        let text = with_text.then(|| dict_string(span, b"Contents")).flatten();
+        if !out.iter().any(|l| l.target == target) {
+            out.push(PdfLink { target, text });
         }
         search = at;
     }
@@ -150,19 +157,30 @@ pub fn annotation_span(bytes: &[u8], at: usize) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
-/// A string entry in the annotation dictionary that contains `at`.
-///
-/// `/Contents` sits on the annotation, but the `/URI` is usually one level deeper, inside the
-/// `/A << ... >>` action dictionary - so walking back to the *nearest* `<<` finds the action, not
-/// the annotation, and the text was never found. Walk out to the enclosing bracket instead.
-fn dict_string_within(bytes: &[u8], at: usize, key: &[u8]) -> Option<String> {
-    let start = enclosing_dict_start(bytes, at)?;
-    // The annotation ends where its depth returns to zero.
-    let end = dict_end(&bytes[start..])? + start;
-    let dict = &bytes[start..end];
-    // If the annotation nests the action, `dict_end` already covered it, so a plain search inside
-    // the annotation is correct and `dict_string` takes the first match.
-    dict_string(dict, key)
+/// Whether a dictionary is a link annotation: `/Subtype /Link`, with the annotation type allowed
+/// to be either a name or a reference to one.
+fn is_link_annotation(dict: &[u8]) -> bool {
+    let Some(needle_at) = find(dict, b"/Subtype") else {
+        return false;
+    };
+    let rest = skip_ws(&dict[needle_at + b"/Subtype".len()..]);
+    // `/Subtype /Link` is the normal form; `/Subtype 7 0 R` and `/Subtype 5 0 R` appear when the
+    // writer shares the name object, so look for `/Link` inside the object it points at.
+    if rest.starts_with(b"/Link") {
+        let after = rest.get(5);
+        return !after.is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_');
+    }
+    // A reference: follow `N 0 R` within this document.
+    if let Some((num, tail)) = parse_u32(rest) {
+        let after_gen = skip_ws(tail);
+        if let Some((0, after_r)) = parse_u32(after_gen) {
+            if skip_ws(after_r).starts_with(b"R") {
+                return false;
+            }
+        }
+        let _ = num;
+    }
+    false
 }
 
 /// Walk back from `at` to the `<<` that opens the outermost dictionary still containing it.

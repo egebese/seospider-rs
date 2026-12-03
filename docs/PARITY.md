@@ -436,6 +436,13 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     into the *previous* objects and returned the catalogue (span (17, 50)) instead of the
     annotation. Both are fixed and covered.
 
+66. **`pdf::links` reported any `/URI`, not only link annotations.** It scanned raw `/URI` and
+    never checked `/Subtype`, so a document-level `/OpenAction << /S /URI ... >>` was reported as
+    a hyperlink and its URL was crawled - a URL no link on the page contains. Two negative
+    fixtures now pin it: `/OpenAction` on the catalogue and a `/Subtype /Screen` annotation with a
+    `/URI` action both yield no links, while a real `/Subtype /Link` still does. Removing the gate
+    fails both with "was reported as a hyperlink".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
