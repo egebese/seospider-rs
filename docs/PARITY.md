@@ -390,6 +390,12 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     directory named. Removing the check fails it with "a crawl outside the allowed directory was
     read".
 
+60. **`resolve_crawl` could not load a directory.** Its first branch was `path.exists()`, which a
+    directory also satisfies, so a directory was handed to `load_crawl_file` and failed with
+    "Is a directory (os error 21)" before the candidate search below it could run. That branch
+    was unreachable. The order is now `is_file` → directory candidates → database id, and both
+    the compressed and the plain form are tested, each failing when the first check is reverted.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

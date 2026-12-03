@@ -76,3 +76,56 @@ fn a_real_crawl_round_trips() {
 fn the_public_cap_is_stated() {
     assert_eq!(store::MAX_CRAWL_JSON_BYTES, 1024 * 1024 * 1024);
 }
+
+/// `resolve_crawl` accepts a file, a directory containing a crawl, or a database id.
+///
+/// The file branch was `path.exists()`, which a directory also satisfies: a directory was handed
+/// to `load_crawl_file` and failed with "Is a directory" before the candidate search could run,
+/// so that branch could never be reached.
+#[test]
+fn a_directory_containing_a_crawl_is_resolved() {
+    let dir = std::env::temp_dir().join(format!("sf-resolve-dir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+
+    let mut crawl = sfcore::model::Crawl::default();
+    crawl.meta.name = "in-dir".into();
+    crawl.meta.start_urls = vec!["https://example.com/".into()];
+    let file = dir.join("crawl.json.gz");
+    store::save_crawl_file(&crawl, &file).expect("save");
+
+    // The directory itself.
+    let loaded = store::resolve_crawl(&dir.to_string_lossy())
+        .expect("a directory containing a crawl was not resolved");
+    assert_eq!(loaded.meta.name, "in-dir");
+
+    // The file inside it, which was always the working form.
+    let loaded = store::resolve_crawl(&file.to_string_lossy()).expect("the file path failed");
+    assert_eq!(loaded.meta.name, "in-dir");
+
+    // A path that is neither.
+    let missing = dir.join("nope");
+    let err = store::resolve_crawl(&missing.to_string_lossy()).expect_err("a missing path loaded");
+    assert!(err.contains("no crawl found"), "was: {err}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A plain `crawl.json` inside a directory is found too.
+#[test]
+fn a_directory_with_an_uncompressed_crawl_is_resolved() {
+    let dir = std::env::temp_dir().join(format!("sf-resolve-json-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+
+    let mut crawl = sfcore::model::Crawl::default();
+    crawl.meta.name = "plain".into();
+    crawl.meta.start_urls = vec!["https://example.com/".into()];
+    let json = serde_json::to_vec(&crawl).expect("serialise");
+    std::fs::write(dir.join("crawl.json"), json).expect("write");
+
+    let loaded = store::resolve_crawl(&dir.to_string_lossy()).expect("not resolved");
+    assert_eq!(loaded.meta.name, "plain");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

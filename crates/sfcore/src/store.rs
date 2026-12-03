@@ -441,12 +441,11 @@ pub fn load_crawl_file(path: &Path) -> Result<Crawl, String> {
 /// Resolve a `--load-crawl` argument: a file path or a database id.
 pub fn resolve_crawl(arg: &str) -> Result<Crawl, String> {
     let path = Path::new(arg);
-    if path.exists() {
+    // `is_file`, not `exists`: a directory also exists, and handing it to `load_crawl_file` fails
+    // with "Is a directory" before the candidate search below can run, leaving that branch
+    // unreachable.
+    if path.is_file() {
         return load_crawl_file(path);
-    }
-    if let Ok(id) = arg.parse::<i64>() {
-        let store = Store::open_default()?;
-        return store.load_crawl_data(id);
     }
     // A directory containing a crawl file.
     if path.is_dir() {
@@ -459,6 +458,11 @@ pub fn resolve_crawl(arg: &str) -> Result<Crawl, String> {
                 return load_crawl_file(&candidate);
             }
         }
+    }
+    // A database id, last: a directory of that name would have been tried above.
+    if let Ok(id) = arg.parse::<i64>() {
+        let store = Store::open_default()?;
+        return store.load_crawl_data(id);
     }
     Err(format!("no crawl found at '{arg}'"))
 }
