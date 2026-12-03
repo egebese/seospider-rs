@@ -481,7 +481,7 @@ pub fn cell(page: &Page, column: &str) -> String {
         "Closest Near Duplicate Match" => page.closest_near_duplicate.clone().unwrap_or_default(),
         "Similarity Match %" => page
             .near_duplicate_similarity
-            .map(|s| format!("{s:.0}"))
+            .map(|s| s.to_string())
             .unwrap_or_default(),
         "Lorem Ipsum Occurrences" => page.lorem_ipsum_count.to_string(),
         "Spelling Errors" => page.spelling_errors.to_string(),

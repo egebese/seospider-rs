@@ -7,7 +7,6 @@
 //! present on the page — the same rule the Spider applies.
 
 use crate::config::SpiderConfig;
-use crate::content;
 use crate::model::{ContentKind, Crawl, Indexability, LinkRow, Page};
 use crate::spec;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -42,7 +41,7 @@ struct Ctx {
     image_dims: HashMap<String, (u32, u32)>,
     canonical_targets: HashMap<String, String>,
     hreflang_of: HashMap<String, Vec<(String, String)>>,
-    near_dup: HashMap<String, (u32, Option<String>, Option<f64>)>,
+    near_dup: HashMap<String, (u32, Option<String>, Option<u32>)>,
     pub cfg: SpiderConfig,
 }
 
@@ -119,7 +118,7 @@ fn build_ctx(crawl: &Crawl, cfg: SpiderConfig) -> Ctx {
     let mut image_dims = HashMap::new();
     let mut canonical_targets = HashMap::new();
     let mut hreflang_of = HashMap::new();
-    let mut near_dup: HashMap<String, (u32, Option<String>, Option<f64>)> = HashMap::new();
+    let mut near_dup: HashMap<String, (u32, Option<String>, Option<u32>)> = HashMap::new();
     let mut snaps: Vec<PageSnap> = Vec::with_capacity(crawl.pages.len());
 
     for (i, p) in crawl.pages.iter().enumerate() {
@@ -198,23 +197,36 @@ fn build_ctx(crawl: &Crawl, cfg: SpiderConfig) -> Ctx {
     }
 
     if cfg.enable_near_duplicates {
-        let mut shingles: Vec<(String, u64)> = Vec::new();
+        // DuplicateConfig.onlyIndexableForDuplicates: when it is on (the default) the
+        // Spider leaves non-indexable pages out of the comparison entirely.
+        let mut prints: Vec<(String, &[u8])> = Vec::new();
         for p in &crawl.pages {
-            if let Some(h) = p.simhash {
-                if p.kind == ContentKind::Html && (200..300).contains(&p.status_code) {
-                    shingles.push((p.address.clone(), h));
-                }
+            let Some(hash) = p.near_dup_hash.as_deref() else {
+                continue;
+            };
+            // The Spider only compares pages whose fingerprint is non-empty, so pages with
+            // no content area are skipped rather than scoring 100 against each other.
+            if hash.is_empty() {
+                continue;
             }
+            if p.kind != ContentKind::Html || !(200..300).contains(&p.status_code) {
+                continue;
+            }
+            if cfg.only_check_indexable_for_duplicates && p.indexability != Indexability::Indexable
+            {
+                continue;
+            }
+            prints.push((p.address.clone(), hash));
         }
-        for (addr, hash) in &shingles {
+        for (addr, hash) in &prints {
             let mut count = 0u32;
-            let mut closest: Option<(f64, String)> = None;
-            for (other, ohash) in &shingles {
+            let mut closest: Option<(u32, String)> = None;
+            for (other, other_hash) in &prints {
                 if other == addr {
                     continue;
                 }
-                let sim = content::simhash_similarity(*hash, *ohash);
-                if sim >= cfg.near_duplicate_threshold as f64 {
+                let sim = crate::minhash::similarity_percent(hash, other_hash);
+                if sim >= cfg.near_duplicate_threshold {
                     count += 1;
                     if closest.as_ref().map(|(s, _)| sim > *s).unwrap_or(true) {
                         closest = Some((sim, other.clone()));

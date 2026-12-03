@@ -739,17 +739,31 @@ async fn hreflang_return_link_issues_fire() {
 
 #[tokio::test]
 async fn near_duplicate_family_fires() {
-    let body_a = "The quick brown fox jumps over the lazy dog and then keeps running across the field without stopping for anything at all today because the weather is finally good.";
-    let body_b = body_a.replace("finally", "suddenly");
+    // Shingles are whitespace-separated words, so a page's fingerprint is the set of its
+    // words. Distinct numbered tokens make the Jaccard similarity of these fixtures exact
+    // and independent of word order.
+    let words = |range: std::ops::RangeInclusive<u32>| {
+        range
+            .map(|n| format!("token{n:04}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let body_a = words(1..=120);
+    // One word replaced: Jaccard is 119 / 121 = 0.983, which the Spider scores as 97%.
+    let body_b = format!("{} replaced0120", words(1..=119));
+    // Shares half the vocabulary: Jaccard is 60 / 180 = 0.33, so it scores 0%.
+    let body_c = format!("{} {}", words(1..=60), words(201..=260));
     assert_ne!(
         body_a, body_b,
         "bodies must differ for a near-duplicate test"
     );
-    let page = |body: &str, title: &str, canonical: &str| {
+
+    let page = |body: &str, title: &str, canonical: &str, robots: &str| {
         format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{title}</title><meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\"><link rel=\"canonical\" href={canonical}></head><body><h1>Same body</h1><p>{body}</p><a href=\"BASE/\">Home</a></body></html>"
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{title}</title>{robots}<meta name=\"description\" content=\"A description that sits comfortably inside the length limits the crawler uses.\"><link rel=\"canonical\" href={canonical}></head><body><h1>Same body</h1><p>{body}</p><a href=\"BASE/\">Home</a></body></html>"
         )
     };
+    let noindex = "<meta name=\"robots\" content=\"noindex\">";
     let (crawl, base) = crawl_site(
         vec![
             (
@@ -759,38 +773,76 @@ async fn near_duplicate_family_fires() {
 <title>A perfectly reasonable page title for the fixture</title>
 <meta name="description" content="A description that sits comfortably inside the length limits the crawler uses.">
 <link rel="canonical" href="BASE/"></head><body><h1>Fixture page</h1>
-<a href="BASE/n1">N1</a> <a href="BASE/n2">N2</a></body></html>"#
+<a href="BASE/n1">N1</a> <a href="BASE/n2">N2</a> <a href="BASE/n3">N3</a> <a href="BASE/n4">N4</a></body></html>"#
                     .to_string(),
             ),
-            ("/n1", "text/html", page(body_a, "Near duplicate page one", "BASE/n1")),
-            ("/n2", "text/html", page(&body_b, "Near duplicate page two", "BASE/n2")),
+            ("/n1", "text/html", page(&body_a, "Near duplicate page one", "BASE/n1", "")),
+            ("/n2", "text/html", page(&body_b, "Near duplicate page two", "BASE/n2", "")),
+            ("/n3", "text/html", page(&body_c, "Half overlapping page three", "BASE/n3", "")),
+            // Identical copy, but non-indexable: left out of the comparison by
+            // onlyIndexableForDuplicates, which defaults to true.
+            ("/n4", "text/html", page(&body_a, "Noindex duplicate page four", "BASE/n4", noindex)),
         ],
         |cfg| {
             cfg.enable_near_duplicates = true;
-            // Char 4-gram SimHash puts a one-word edit at ~87%, unrelated copy at ~64%,
-            // so 85 is the level where the fixture genuinely separates the two.
-            cfg.near_duplicate_threshold = 85;
         },
     )
     .await;
 
-    let n1 = format!("{base}/n1");
-    let n2 = format!("{base}/n2");
-    let counts = (
+    let url = |n: &str| format!("{base}/{n}");
+    let (n1, n2, n3, n4) = (url("n1"), url("n2"), url("n3"), url("n4"));
+    let count = |u: &str| {
+        crawl
+            .by_url(u)
+            .map(|p| p.near_duplicates_count)
+            .unwrap_or(0)
+    };
+    // Vacuous assertions are the easiest way to fake this test, so pin presence first.
+    for n in ["n1", "n2", "n3", "n4"] {
+        assert!(crawl.by_url(&url(n)).is_some(), "{n} must be crawled");
+    }
+
+    assert_eq!(
+        count(&n1),
+        1,
+        "n1 must pair with n2 only (n3 differs, n4 is noindex)"
+    );
+    assert_eq!(count(&n2), 1, "n2 must pair with n1 only");
+    assert_eq!(
+        count(&n3),
+        0,
+        "a half-overlapping page is not a near duplicate"
+    );
+    assert_eq!(
+        count(&n4),
+        0,
+        "a non-indexable page is excluded from the comparison"
+    );
+
+    assert!(
+        has(&crawl, &n1, "CONTENT_NEAR_DUPLICATES") && has(&crawl, &n2, "CONTENT_NEAR_DUPLICATES"),
+        "the near duplicate issue must fire on both members of the pair"
+    );
+    assert!(
+        !has(&crawl, &n3, "CONTENT_NEAR_DUPLICATES"),
+        "n3 must not be flagged"
+    );
+
+    let sim = crawl
+        .by_url(&n1)
+        .and_then(|p| p.near_duplicate_similarity)
+        .expect("n1 must record a similarity");
+    // 97% by construction: 200 * (0.983 - 0.5) rounded. The 256-bit estimate is within a
+    // percent or so, and the default threshold of 90 corresponds to Jaccard 0.95.
+    assert!(
+        (94..=100).contains(&sim),
+        "similarity should sit near 97, was {sim}"
+    );
+    assert_eq!(
         crawl
             .by_url(&n1)
-            .map(|p| p.near_duplicates_count)
-            .unwrap_or(0),
-        crawl
-            .by_url(&n2)
-            .map(|p| p.near_duplicates_count)
-            .unwrap_or(0),
-    );
-    let flagged =
-        has(&crawl, &n1, "CONTENT_NEAR_DUPLICATES") || has(&crawl, &n2, "CONTENT_NEAR_DUPLICATES");
-    assert!(
-        flagged,
-        "near duplicate did not fire (counts {counts:?}, similarity {:?})",
-        crawl.by_url(&n1).and_then(|p| p.near_duplicate_similarity)
+            .and_then(|p| p.closest_near_duplicate.clone()),
+        Some(n2.clone()),
+        "the closest match must be recorded"
     );
 }

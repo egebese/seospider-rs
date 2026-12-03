@@ -1273,11 +1273,13 @@ fn apply_extraction(
             .clone()
             .unwrap_or_else(|| "unknown".to_string()),
     );
-    if hashes(cfg) {
+    if hashes(cfg) || cfg.enable_near_duplicates {
         if let Some(body) = &res.body {
             page.hash = Some(crate::content::md5_hex(body));
         }
-        page.simhash = Some(crate::content::simhash(&ex.text));
+    }
+    if cfg.enable_near_duplicates {
+        page.near_dup_hash = Some(crate::minhash::signature(ex.text.trim()));
     }
     if cfg.store_html {
         if let Some(body) = &res.body {

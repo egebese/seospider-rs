@@ -131,9 +131,15 @@ contract `app record` would have pinned for commands.
 |---|---|---|
 | Title/description pixel width | per-glyph width table (9.5px / 6.8px base) | the original uses Java font metrics for a specific font |
 | Link score | documented depth-flow split of 10 per start URL | the original's weighting is internal |
-| Near duplicates | 3-word shingle SimHash, similarity = 100 − hamming/64 | the original uses MinHash with a configurable threshold |
 | Carbon rating | Sustainable Web Design model (0.81 kWh/GB, 442 g/kWh) | matches the rating scale; exact gram values differ |
 | Crawl storage | SQLite + gzipped JSON | the original uses an embedded Derby database |
 | axe-core | static subset only | executing axe-core needs a browser automation loop |
+
+Near duplicates are no longer approximated: `crates/sfcore/src/minhash.rs` is a byte-exact
+port of `org.codelibs.minhash` 0.5.0 as `DuplicateConfig` drives it — whitespace-word
+shingles, 128 murmur3_128 hash functions, the low 2 bits of each minimum (256 bits), and the
+Spider's `round(200 × (clamp(similarity, 0.5, 1) − 0.5))` remap, so the default threshold of
+90 means a Jaccard estimate of 0.95. `onlyIndexableForDuplicates` (default true) excludes
+non-indexable pages from the comparison.
 
 These are documented in [PARITY.md](PARITY.md) with the exact coverage numbers.

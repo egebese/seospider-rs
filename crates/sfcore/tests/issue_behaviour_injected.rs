@@ -326,3 +326,43 @@ fn nofollow_only_inlinks_fire() {
         issues(&crawl.pages[0])
     );
 }
+
+// ------------------------------------------------------------------ near duplicates
+
+#[test]
+fn near_duplicates_skip_pages_with_no_fingerprint() {
+    let cfg = SpiderConfig {
+        enable_near_duplicates: true,
+        ..SpiderConfig::default()
+    };
+
+    let with = |address: &str, hash: Vec<u8>| Page {
+        near_dup_hash: Some(hash),
+        ..page(address)
+    };
+
+    // The Spider only compares when both fingerprints are non-empty, so two pages with no
+    // content area must not score 100 against each other.
+    let mut crawl = crawl_of(vec![
+        with("https://example.com/a", Vec::new()),
+        with("https://example.com/b", Vec::new()),
+    ]);
+    issues::analyze(&mut crawl, &cfg);
+    for p in &crawl.pages {
+        assert_eq!(p.near_duplicates_count, 0, "{}", p.address);
+        assert!(!fires(p, "CONTENT_NEAR_DUPLICATES"), "{}", p.address);
+    }
+
+    // Control: identical non-empty fingerprints do pair, so the assertion above is not
+    // passing because the comparison never runs at all.
+    let sig = sfcore::minhash::signature("identical body text for the control case");
+    let mut crawl = crawl_of(vec![
+        with("https://example.com/c", sig.clone()),
+        with("https://example.com/d", sig),
+    ]);
+    issues::analyze(&mut crawl, &cfg);
+    for p in &crawl.pages {
+        assert_eq!(p.near_duplicates_count, 1, "{}", p.address);
+        assert!(fires(p, "CONTENT_NEAR_DUPLICATES"), "{}", p.address);
+    }
+}

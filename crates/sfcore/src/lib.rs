@@ -14,6 +14,7 @@ pub mod fetch;
 pub mod fontmetrics;
 pub mod indexability;
 pub mod issues;
+pub mod minhash;
 pub mod model;
 pub mod psi;
 pub mod render;

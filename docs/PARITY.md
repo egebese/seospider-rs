@@ -70,7 +70,6 @@ Eight gates, deliberately separated:
 | Connector clients partially live-verified | The PSI client was exercised against the real endpoint: the quota-error path is pinned by a captured 429 body, and `parse_row` is pinned by a real success payload shape. GSC and GA4 still need OAuth. |
 
 | Link score | Documented depth-flow split of 10 per start URL; the original weighting is not public. |
-| Near duplicates | Char-4-gram SimHash, not MinHash. |
 | Carbon rating | Sustainable Web Design model on the same A–F scale. |
 | Storage | SQLite + `crawl.json.gz`, not Derby. |
 
@@ -94,8 +93,11 @@ a fixture exposed:
 9. `near_duplicate_similarity` was never written, so the column was always empty.
 10. `missing_head` / `multiple_heads` / `head_not_first` read the parsed DOM, which the
     HTML parser repairs; they now read the served markup.
-11. SimHash over word 3-shingles scored a one-character edit at 81% against 81% for
-    unrelated text. Char 4-grams now separate them.
+11. Near duplicates used a hand-rolled SimHash. Decompiling
+    `org.codelibs.minhash` 0.5.0 and `NearDuplicateCrawlAnalysisRunTask` gave the exact
+    algorithm: whitespace-word shingles, 128 murmur3_128 functions × 2 bits, bit-agreement
+    similarity, and `round(200 × (clamp(sim, 0.5, 1) − 0.5))` scoring. `minhash.rs` now
+    reproduces it byte for byte, pinned against an independent reference implementation.
 12. `URL_NON_ASCII_CHARACTERS` tested `is_ascii()` on a percent-encoded URL, which is
     always true; it now decodes the path first.
 13. `URL_BROKEN_BOOKMARK` could never fire because `normalize` strips fragments; the

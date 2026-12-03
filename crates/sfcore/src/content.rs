@@ -85,66 +85,6 @@ pub fn text_to_code_ratio(text_len: usize, html_len: usize) -> f64 {
     (text_len as f64 / html_len as f64) * 100.0
 }
 
-/// 64-bit SimHash over character 4-grams.
-///
-/// Word shingles collapse on short pages (a 30-word page has 28 shingles, so a single
-/// changed character flips whole shingles and destroys the estimate). Character 4-grams
-/// keep a stable signal: a one-character edit moved the estimate from 96.9% to 75% against
-/// unrelated text on the fixture corpus, instead of 81% vs 81%.
-pub fn simhash(text: &str) -> u64 {
-    let normalized: String = text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase();
-    let chars: Vec<char> = normalized.chars().collect();
-    if chars.is_empty() {
-        return 0;
-    }
-    const N: usize = 4;
-    let mut bits = [0i32; 64];
-    let emit = |shingle: &str, bits: &mut [i32; 64]| {
-        let h = fnv1a64(shingle);
-        for (i, bit) in bits.iter_mut().enumerate() {
-            if (h >> i) & 1 == 1 {
-                *bit += 1;
-            } else {
-                *bit -= 1;
-            }
-        }
-    };
-    if chars.len() < N {
-        let s: String = chars.iter().collect();
-        emit(&s, &mut bits);
-    } else {
-        for window in chars.windows(N) {
-            let s: String = window.iter().collect();
-            emit(&s, &mut bits);
-        }
-    }
-    let mut out = 0u64;
-    for (i, bit) in bits.iter().enumerate() {
-        if *bit > 0 {
-            out |= 1 << i;
-        }
-    }
-    out
-}
-
-pub fn simhash_similarity(a: u64, b: u64) -> f64 {
-    let distance = (a ^ b).count_ones();
-    100.0 - (distance as f64 / 64.0 * 100.0)
-}
-
-fn fnv1a64(s: &str) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in s.as_bytes() {
-        hash ^= *b as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
-    }
-    hash
-}
-
 pub fn lorem_ipsum_count(text: &str) -> u32 {
     let lower = text.to_ascii_lowercase();
     lower.matches("lorem ipsum").count() as u32
@@ -287,12 +227,6 @@ mod tests {
     fn counts_words_and_sentences() {
         assert_eq!(word_count("Hello there, world! This is a test."), 7);
         assert_eq!(sentence_count("One. Two! Three?"), 3);
-    }
-
-    #[test]
-    fn simhash_identical_is_100() {
-        let a = simhash("the quick brown fox jumps over the lazy dog every single day");
-        assert_eq!(simhash_similarity(a, a), 100.0);
     }
 
     #[test]

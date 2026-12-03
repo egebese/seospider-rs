@@ -70,7 +70,7 @@ Multiple start URLs: repeat `--url`. Limit scope with `--limit`, `--depth`,
   data types + Google rich-result features, forms, images (alt, title, dimensions,
   status, bytes), PDF properties.
 - **Content**: word count, text/code ratio, Flesch readability, sentences, MD5 hash,
-  SimHash near-duplicate similarity, lorem ipsum, spelling/grammar counts, carbon rating.
+  MinHash near-duplicate similarity (byte-exact port of the Spider's minhash 0.5.0), lorem ipsum, spelling/grammar counts, carbon rating.
 - **Accessibility**: axe-core violations per rule (`--extract-accessibility`), with the
   offending selectors, in the Accessibility tab and report.
 - **Links**: unique inlinks/outlinks (incl. JS), external outlinks, link score, segments.

@@ -333,7 +333,8 @@ pub struct Page {
     pub sentences: Option<u32>,
     pub words_per_sentence: Option<f64>,
     pub hash: Option<String>,
-    pub simhash: Option<u64>,
+    /// 256-bit MinHash fingerprint of the content area, used for near duplicates.
+    pub near_dup_hash: Option<Vec<u8>>,
     pub bookmarks: Vec<String>,
     pub in_sitemap: bool,
     pub sitemap_count: u32,
@@ -400,7 +401,7 @@ pub struct Page {
     pub has_js_links: bool,
     pub has_js_content: bool,
     // duplicates
-    pub near_duplicate_similarity: Option<f64>,
+    pub near_duplicate_similarity: Option<u32>,
     pub closest_near_duplicate: Option<String>,
     pub near_duplicates_count: u32,
     // rendering / external data
@@ -501,7 +502,7 @@ impl Page {
             sentences: None,
             words_per_sentence: None,
             hash: None,
-            simhash: None,
+            near_dup_hash: None,
             bookmarks: Vec::new(),
             in_sitemap: false,
             sitemap_count: 0,

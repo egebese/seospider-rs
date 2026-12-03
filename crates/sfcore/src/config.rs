@@ -614,7 +614,7 @@ impl Default for SpiderConfig {
 
             enable_near_duplicates: false,
             near_duplicate_threshold: 90,
-            only_check_indexable_for_duplicates: false,
+            only_check_indexable_for_duplicates: true,
             spelling_and_grammar_mode: SpellingGrammarMode::Disabled,
             spelling_and_grammar_language: "en".into(),
 
