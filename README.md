@@ -6,7 +6,7 @@ throughout: **35 tabs, 1205 filters, 351 issue filters, 95 axe-core rules, 108 e
 columns, 62 report names, 57 CLI flags, 44 MCP tools**.
 
 > **This is not 1:1 parity and the project does not claim it.** The registry is fully ported
-> as data; **119 of 351 issue filters (34%) have a gate-enforced behavioural assertion**. The connectors
+> as data; **146 of 351 issue filters (42%) have a gate-enforced behavioural assertion**. The connectors
 > are tested against populated fields but not the live APIs, 89 axe rules are exercised in
 > Chrome rather than asserted per rule, and **there is no GUI**. The measured state and every
 > remaining gap are in [`docs/PARITY.md`](docs/PARITY.md).

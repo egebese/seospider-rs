@@ -9,7 +9,7 @@ Swing GUI — is not ported at all.
 ## The number that matters
 
 ```
-gate-enforced behavioural proof: 119/351 (34%)
+gate-enforced behavioural proof: 146/351 (42%)
 ```
 
 Produced by `proven_filter_count_is_measured_from_assertions`, which counts a filter only when
@@ -30,7 +30,7 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 | Measure | Value | Meaning |
 |---|---:|---|
 | Issue filters in registry | 351 | extracted from the 25.2.0 jar |
-| Gate-enforced behavioural proof | 119 (34%) | dedicated assertion per key; cannot be gamed by comments or ORs |
+| Gate-enforced behavioural proof | 146 (42%) | dedicated assertion per key; cannot be gamed by comments or ORs |
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
 | Predicate implemented, unasserted | ~156 | mostly the 89 axe rules |
 | axe rules | 89 unasserted of 95 | exercised live in Chrome, not one fixture per rule |

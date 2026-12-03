@@ -473,6 +473,8 @@ const BEHAVIOUR_SUITES: &[&str] = &[
     include_str!("issue_behaviour_injected.rs"),
     include_str!("issue_behaviour_status.rs"),
     include_str!("connector_behaviour.rs"),
+    include_str!("issue_behaviour_http2.rs"),
+    include_str!("issue_behaviour_http3.rs"),
 ];
 
 #[test]
@@ -510,7 +512,7 @@ fn proven_filter_count_is_measured_from_assertions() {
     );
     // Floor only: raise it when new dedicated assertions land. Never lower it to pass.
     assert!(
-        proven.len() >= 119,
+        proven.len() >= 146,
         "proven coverage dropped to {}/{}: add dedicated assertions instead of lowering this floor",
         proven.len(),
         registry.len()
