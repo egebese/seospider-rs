@@ -59,6 +59,33 @@ pub fn flesch_reading_ease(text: &str) -> f64 {
     206.835 - (1.015 * asl) - (84.6 * asw)
 }
 
+/// The Spider's readability band, from `uk.co.screamingfrog.seospider.id1302500759`.
+///
+/// This is the `Readability` column (`uk.co.screamingfrog.seospider.data.id2064368223`), a
+/// seven-value label. It is a separate column from `Flesch Reading Ease Score`, which carries
+/// the number itself; conflating the two left `Readability` empty because it was read from a
+/// numeric field the crawl only fills when readability extraction is enabled.
+///
+/// Bands, from the shipped thresholds: `[0,30)` Very Hard, `[30,50)` Hard, `[50,60)` Fairly
+/// Hard, `[60,70)` Normal, `[70,80)` Fairly Easy, `[80,90)` Easy, `[90,100]` Very Easy.
+pub fn readability_band(score: f64) -> &'static str {
+    if score < 30.0 {
+        "Very Hard"
+    } else if score < 50.0 {
+        "Hard"
+    } else if score < 60.0 {
+        "Fairly Hard"
+    } else if score < 70.0 {
+        "Normal"
+    } else if score < 80.0 {
+        "Fairly Easy"
+    } else if score < 90.0 {
+        "Easy"
+    } else {
+        "Very Easy"
+    }
+}
+
 pub fn readability_label(score: f64) -> &'static str {
     if score >= 90.0 {
         "Very Easy"
@@ -270,6 +297,34 @@ mod tests {
                 "{bytes} bytes green={green}: grams were {grams}, expected {expected_grams}"
             );
             assert_eq!(rating, expected_rating, "{bytes} bytes green={green}");
+        }
+    }
+
+    #[test]
+    fn readability_bands_match_the_originals_thresholds() {
+        // Bands from uk.co.screamingfrog.seospider.id1302500759: [0,30) Very Hard, [30,50)
+        // Hard, [50,60) Fairly Hard, [60,70) Normal, [70,80) Fairly Easy, [80,90) Easy,
+        // [90,100] Very Easy.
+        let cases = [
+            (0.0, "Very Hard"),
+            (29.9, "Very Hard"),
+            (30.0, "Hard"),
+            (49.9, "Hard"),
+            (50.0, "Fairly Hard"),
+            (59.9, "Fairly Hard"),
+            (60.0, "Normal"),
+            (69.9, "Normal"),
+            (70.0, "Fairly Easy"),
+            (79.9, "Fairly Easy"),
+            (80.0, "Easy"),
+            (87.7, "Easy"),
+            (89.9, "Easy"),
+            (90.0, "Very Easy"),
+            (98.0, "Very Easy"),
+            (100.0, "Very Easy"),
+        ];
+        for (score, expected) in cases {
+            assert_eq!(readability_band(score), expected, "score {score}");
         }
     }
 

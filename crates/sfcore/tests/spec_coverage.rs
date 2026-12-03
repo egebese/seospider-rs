@@ -193,13 +193,41 @@ fn every_report_name_has_a_route() {
 
 #[test]
 fn every_export_column_has_a_value_resolver() {
+    // Count *resolver arms*, not occurrences anywhere in the file. The previous version only
+    // asked whether the column name appeared in exports.rs, so a column that was mentioned in
+    // a comment, a match pattern shared with another column, or a constant satisfied it while
+    // having no way to produce a value.
     let source = include_str!("../src/exports.rs");
-    let missing: Vec<String> = sfcore::spec::COLUMNS
-        .iter()
-        .filter(|c| !source.contains(&format!("\"{c}\"")))
-        .cloned()
-        .collect();
-    assert!(missing.is_empty(), "columns with no resolver: {missing:?}");
+    let mut missing: Vec<String> = Vec::new();
+    for column in sfcore::spec::COLUMNS.iter() {
+        let bare = format!("\"{column}\"");
+        let mut resolvable = false;
+        for (idx, _) in source.match_indices(&bare) {
+            let after = &source[idx + bare.len()..];
+            let trimmed = after.trim_start();
+            // `"X" => ...` or `"X" | "Y" => ...` is an arm; anything else is a mention.
+            if trimmed.starts_with("=>") {
+                resolvable = true;
+                break;
+            }
+            let rest = trimmed.trim_start_matches('|').trim_start();
+            if trimmed.starts_with('|') && rest.starts_with('"') {
+                // `"X" | "Y" => ...` - confirm the pattern really ends in `=>`.
+                if let Some(arrow) = rest.find("=>") {
+                    if !rest[..arrow].contains('{') {
+                        resolvable = true;
+                    }
+                }
+            }
+        }
+        if !resolvable {
+            missing.push((*column).to_string());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "columns with no resolver arm: {missing:?}"
+    );
     assert_eq!(sfcore::spec::COLUMNS.len(), 108);
 }
 

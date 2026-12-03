@@ -84,6 +84,11 @@ pub struct TabSpec {
     pub description: String,
     #[serde(default)]
     pub filters: Vec<TabFilter>,
+    /// The columns this tab registers, extracted from the shipped tab classes
+    /// (`uk.co.screamingfrog.seospider.q.a.*`, each `new <column>()` in its registration
+    /// chain). Empty for tabs whose column list the extractor could not recover.
+    #[serde(default)]
+    pub columns: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

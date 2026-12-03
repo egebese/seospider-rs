@@ -115,6 +115,10 @@
     "key": "non_sequential",
     "label": "Non-Sequential"
    }
+  ],
+  "columns": [
+   "H1 Occurrences",
+   "Indexability"
   ]
  },
  {
@@ -146,6 +150,10 @@
     "key": "non_sequential",
     "label": "Non-Sequential"
    }
+  ],
+  "columns": [
+   "H2 Occurrences",
+   "Indexability"
   ]
  },
  {
@@ -201,6 +209,66 @@
     "key": "unknown",
     "label": "Unknown"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Indexability",
+   "amphtml Link Element",
+   "Page Size",
+   "Page Transfer Size",
+   "Total Page Transfer Size",
+   "CO2 Usage",
+   "Carbon Rating",
+   "Word Count",
+   "Sentence Count",
+   "Average Words Per Sentence",
+   "Readability Score",
+   "Readability",
+   "Text Ratio",
+   "Crawl Depth",
+   "Folder Depth",
+   "Link Score",
+   "Inlinks",
+   "Unique Inlinks",
+   "Unique JS Inlinks",
+   "Unique Inlinks % of Total",
+   "Outlinks",
+   "Unique Outlinks",
+   "Unique JS Outlinks",
+   "External Outlinks",
+   "Unique External Outlinks",
+   "Unique External JS Outlinks",
+   "Closest Near Duplicate Match",
+   "No. Near Duplicates",
+   "Spelling Errors",
+   "Grammar Errors",
+   "Hash",
+   "Response Time",
+   "Last Modified",
+   "Redirect URL",
+   "Redirect Type",
+   "Cookies",
+   "Language",
+   "PDF Subject",
+   "PDF Author",
+   "PDF Created",
+   "PDF Modified",
+   "PDF Page Count",
+   "HTTP Version",
+   "Mobile Alternate Link",
+   "JS Error",
+   "JS Warning",
+   "JS Info",
+   "JS Debug",
+   "JS Issue",
+   "Closest Semantically Similar Address",
+   "Semantic Similarity Score",
+   "No. Semantically Similar",
+   "Semantic Relevance Score",
+   "URL Encoded Address",
+   "Crawl Timestamp"
   ]
  },
  {
@@ -256,6 +324,13 @@
     "key": "unknown",
     "label": "Unknown"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Crawl Depth",
+   "Inlinks"
   ]
  },
  {
@@ -394,6 +469,11 @@
     "key": "outside_head",
     "label": "Outside <head>"
    }
+  ],
+  "columns": [
+   "Mode Specific Canonical Occurrences",
+   "Indexability",
+   "HTTP Canonical"
   ]
  },
  {
@@ -565,6 +645,11 @@
     "key": "outside_head",
     "label": "Outside <head>"
    }
+  ],
+  "columns": [
+   "Robots Directives Occurrences",
+   "HTTP Canonical",
+   "Indexability"
   ]
  },
  {
@@ -596,6 +681,10 @@
     "key": "orphan_urls",
     "label": "Orphan URLs"
    }
+  ],
+  "columns": [
+   "Status Code",
+   "Indexability"
   ]
  },
  {
@@ -726,6 +815,11 @@
     "key": "outside_head",
     "label": "Outside <head>"
    }
+  ],
+  "columns": [
+   "Hreflang Occurrences",
+   "Language",
+   "Indexability"
   ]
  },
  {
@@ -769,6 +863,14 @@
     "key": "missing_image_title",
     "label": "Missing Image Title"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Page Size",
+   "Page Transfer Size",
+   "IMG Inlinks",
+   "Indexability",
+   "Image Dimensions"
   ]
  },
  {
@@ -780,6 +882,9 @@
     "key": "all",
     "label": "All"
    }
+  ],
+  "columns": [
+   "Status Code"
   ]
  },
  {
@@ -823,6 +928,11 @@
     "key": "outside_head",
     "label": "Outside <head>"
    }
+  ],
+  "columns": [
+   "Meta Description Occurrences",
+   "Indexability",
+   "Meta Keyword Occurrences"
   ]
  },
  {
@@ -857,6 +967,9 @@
     "key": "all",
     "label": "All"
    }
+  ],
+  "columns": [
+   "PageSpeed Request Status"
   ]
  },
  {
@@ -908,6 +1021,10 @@
     "key": "sequenceerror",
     "label": "Sequence Error"
    }
+  ],
+  "columns": [
+   "Indexability",
+   "HTTP Canonical"
   ]
  },
  {
@@ -1055,6 +1172,16 @@
     "key": "servererror.external",
     "label": "External Server Error (5xx)"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Indexability",
+   "Inlinks",
+   "Response Time",
+   "Redirect URL",
+   "Redirect Type"
   ]
  },
  {
@@ -1118,6 +1245,13 @@
     "key": "missingreferrerpolicyheader",
     "label": "Missing Secure Referrer-Policy Header"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "HTTP Version",
+   "Indexability"
   ]
  },
  {
@@ -1157,6 +1291,12 @@
     "key": "over_50MB",
     "label": "XML Sitemap over 50MB"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Indexability"
   ]
  },
  {
@@ -1212,6 +1352,16 @@
     "key": "google_feature_detected",
     "label": "Rich Result Feature Detected"
    }
+  ],
+  "columns": [
+   "Structured Data Errors",
+   "Structured Data Warnings",
+   "Structured Data Rich Result Errors",
+   "Structured Data Rich Result Warnings",
+   "Structured Data Rich Result Features",
+   "Structured Data Total Types",
+   "Structured Data Unique Types",
+   "Indexability"
   ]
  },
  {
@@ -1259,6 +1409,10 @@
     "key": "outside_head",
     "label": "Outside <head>"
    }
+  ],
+  "columns": [
+   "Title Occurrences",
+   "Indexability"
   ]
  },
  {
@@ -1314,6 +1468,15 @@
     "key": "brokenbookmark",
     "label": "Broken Bookmark"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Indexability",
+   "Hash",
+   "Display URL Length",
+   "URL Encoded Address"
   ]
  },
  {
@@ -1444,6 +1607,20 @@
     "key": "empty_href_outlinks",
     "label": "Pages With Empty Anchor Tags"
    }
+  ],
+  "columns": [
+   "Indexability",
+   "Crawl Depth",
+   "Link Score",
+   "Inlinks",
+   "Unique Inlinks",
+   "Unique Inlinks % of Total",
+   "Outlinks",
+   "Unique Outlinks",
+   "Unique JS Outlinks",
+   "External Outlinks",
+   "Unique External Outlinks",
+   "Unique External JS Outlinks"
   ]
  },
  {
@@ -1503,6 +1680,17 @@
     "key": "high_carbon_rating",
     "label": "High Carbon Rating"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Indexability",
+   "Page Size",
+   "Page Transfer Size",
+   "Total Page Transfer Size",
+   "CO2 Usage",
+   "Carbon Rating"
   ]
  },
  {
@@ -1948,6 +2136,13 @@
     "key": "score_good",
     "label": "Accessibility Score Good"
    }
+  ],
+  "columns": [
+   "Content Type",
+   "Status Code",
+   "Status",
+   "Indexability",
+   "PageSpeed Request Status"
   ]
  },
  {
@@ -2055,6 +2250,10 @@
     "key": "x_outside_head",
     "label": "X Cards Outside <head>"
    }
+  ],
+  "columns": [
+   "HTTP Canonical",
+   "Indexability"
   ]
  },
  {

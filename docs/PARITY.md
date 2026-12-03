@@ -99,6 +99,23 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
    `filter.` form, and three Response Code labels (`...error`) are not filters at all.
    455 tab filters now resolve, up from 357.
 
+8. **Tab columns were partly unreachable.** `spec/columns.json` lists 108 columns with a
+   resolver each, but the per-tab lists in `columns_for_tab` were hand-written and covered
+   only some of them: 44 columns the original exports (Page Size and CO2 Usage on Validation,
+   Page Transfer Size and Image Dimensions on Images, Language on Hreflang, Readability and
+   Crawl Timestamp on Internal) belonged to no tab, so no export could contain them. The
+   mapping is now extracted from the shipped tab classes by `tools/tab_columns.py`, stored as
+   `columns` in `spec/tabs.json`, and merged in `columns_for_tab`.
+9. **`Readability` was wired to the wrong field.** The original has two columns:
+   `Flesch Reading Ease Score` (the number) and `Readability` (a seven-value band, Very Hard
+   to Very Easy). Both resolved to the score, so the band column showed a number, and empty
+   whenever readability extraction was off. `content::readability_band` now reproduces the
+   band thresholds from `seo.spider.id1302500759`.
+10. **The column gate was a string search.** It asked whether a column name appeared anywhere
+    in `exports.rs`, so a name in a comment or a shared match pattern satisfied it. It now
+    requires an actual `"<column>" =>` resolver arm, and was proven to fail by removing the
+    Page Size arm while leaving the string in a comment.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

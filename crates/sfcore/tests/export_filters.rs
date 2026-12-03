@@ -86,3 +86,64 @@ fn every_exportable_tab_has_columns() {
     }
     assert!(empty.is_empty(), "tabs with no export columns: {empty:?}");
 }
+
+#[test]
+fn every_column_a_tab_declares_reaches_its_export() {
+    // `spec/tabs.json` records the columns each tab registers, extracted from the shipped tab
+    // classes. Before that mapping existed, 44 columns the original exports (Page Size and CO2
+    // Usage on Validation, Language on Hreflang, Image Dimensions on Images) were declared in
+    // `spec/columns.json` with a resolver but belonged to no tab, so no export could contain
+    // them.
+    let cfg = SpiderConfig::default();
+    let mut absent: Vec<String> = Vec::new();
+    let mut checked = 0usize;
+    for tab in spec::tabs() {
+        if tab.columns.is_empty() {
+            continue;
+        }
+        let exported: Vec<String> = sfcore::exports::columns_for_tab(&tab.name, &cfg);
+        for column in &tab.columns {
+            checked += 1;
+            if !exported.iter().any(|c| c == column) {
+                absent.push(format!("{}/{}", tab.name, column));
+            }
+        }
+    }
+    // Columns a tab shares with every other tab (Address, Status Code, Crawl Depth) live in
+    // the common base/tail and are not repeated in the declared list, so the count is the
+    // per-tab extras rather than all 340 registrations.
+    assert!(checked > 120, "only checked {checked} declarations");
+    assert!(
+        absent.is_empty(),
+        "{} declared tab columns never reach the export: {absent:?}",
+        absent.len()
+    );
+}
+
+#[test]
+fn the_columns_that_were_missing_are_now_exported() {
+    // The specific gaps this work closed, so a regression names itself.
+    let cfg = SpiderConfig::default();
+    let cases = [
+        ("validation", "Page Size"),
+        ("validation", "Page Transfer Size"),
+        ("validation", "CO2 Usage"),
+        ("images", "Image Dimensions"),
+        ("images", "IMG Inlinks"),
+        ("hreflang", "Language"),
+        ("internal", "Readability"),
+        ("internal", "Language"),
+        ("internal", "Crawl Timestamp"),
+        ("links", "Outlinks"),
+        ("url", "Display URL Length"),
+        ("canonicals", "HTTP Canonical"),
+        ("structured_data", "Structured Data Rich Result Errors"),
+    ];
+    for (tab, column) in cases {
+        let columns = sfcore::exports::columns_for_tab(tab, &cfg);
+        assert!(
+            columns.iter().any(|c| c == column),
+            "{tab} does not export {column}"
+        );
+    }
+}

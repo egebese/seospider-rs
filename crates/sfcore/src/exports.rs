@@ -161,6 +161,23 @@ pub fn rows_for<'a>(crawl: &'a Crawl, tab: &str, filter_key: Option<&str>) -> Ve
         .collect()
 }
 
+/// The tab's columns: the hand-written list below, then anything `spec/tabs.json` declares
+/// that the list does not already have.
+///
+/// The declared list comes from the shipped tab classes, so a column the original registers
+/// (Page Size on Validation, CO2 Usage on Internal, Language on Hreflang) is exported here
+/// without waiting for someone to notice it was missing.
+fn merge_spec_columns(tab: &str, columns: &mut Vec<String>) {
+    let Some(spec) = crate::spec::tab(tab) else {
+        return;
+    };
+    for column in &spec.columns {
+        if !columns.iter().any(|c| c == column) {
+            columns.push(column.clone());
+        }
+    }
+}
+
 pub fn columns_for_tab(tab: &str, cfg: &SpiderConfig) -> Vec<String> {
     let base = vec![
         "Address",
@@ -387,6 +404,7 @@ pub fn columns_for_tab(tab: &str, cfg: &SpiderConfig) -> Vec<String> {
             }
         }
     }
+    merge_spec_columns(tab, &mut cols);
     cols
 }
 
@@ -496,7 +514,13 @@ pub fn cell(page: &Page, column: &str) -> String {
             .text_ratio
             .map(|r| format!("{r:.2}"))
             .unwrap_or_default(),
-        "Readability Score" | "Readability" => page
+        // `Readability` is the band label, not the score: the score has its own column
+        // (`Flesch Reading Ease Score` on the original's grid).
+        "Readability" => page
+            .readability
+            .map(|r| crate::content::readability_band(r).to_string())
+            .unwrap_or_default(),
+        "Readability Score" => page
             .readability
             .map(|r| format!("{r:.1}"))
             .unwrap_or_default(),
