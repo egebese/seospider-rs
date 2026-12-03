@@ -419,6 +419,13 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     three keys and restores them on drop (so a panicking assertion does not strip the process for
     later tests), and the whole workspace passes 326/326 with the keys exported or not.
 
+64. **The XLS column-limit test did not prove refusal.** It routed through `export_tab` and its
+    success branch accepted any non-empty file, so the explicit BIFF8 guard could be removed
+    without the test noticing. The writer is a public `write_xls` now, and both limits are
+    exercised directly: 257 columns and 65,537 rows (the header counts) each return our own
+    `Err` naming the limit and the format, and the refused path writes no file. Removing either
+    guard fails the corresponding test.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

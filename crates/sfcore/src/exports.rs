@@ -971,6 +971,44 @@ fn bool_label(v: bool) -> String {
     }
 }
 
+/// Write a legacy BIFF8 `.xls` workbook, enforcing the format's own limits.
+///
+/// Public so the limits can be tested directly: asserting them through `export_tab` means
+/// constructing a whole crawl and a tab, and the branch then has enough moving parts that a test
+/// can pass for the wrong reason.
+pub fn write_xls(path: &Path, columns: &[String], rows: &[Vec<String>]) -> Result<(), String> {
+    if columns.len() > XLS_MAX_COLUMNS {
+        return Err(format!(
+            "xls supports at most {XLS_MAX_COLUMNS} columns, this export has {}; use xlsx or csv",
+            columns.len()
+        ));
+    }
+    if rows.len() + 1 > XLS_MAX_ROWS {
+        return Err(format!(
+            "xls supports at most {XLS_MAX_ROWS} rows, this export has {}; use xlsx or csv",
+            rows.len() + 1
+        ));
+    }
+    use easyexcel_model::model::{CellValue, TabularCell, TabularDocument, TabularTable};
+    let mut table = TabularTable::new("Export");
+    table.push_row(
+        columns
+            .iter()
+            .map(|c| TabularCell::header(CellValue::Text(c.clone())))
+            .collect(),
+    );
+    for row in rows {
+        table.push_row(
+            row.iter()
+                .map(|v| TabularCell::new(CellValue::Text(v.clone())))
+                .collect(),
+        );
+    }
+    let document = TabularDocument::from_tables(vec![table]);
+    let workbook = document.to_workbook();
+    easyexcel_xls::write_path(&workbook, path).map_err(|e| e.to_string())
+}
+
 /// BIFF8 (`.xls`) limits: 256 columns and 65,536 rows, which the Spider enforces the same way.
 pub const XLS_MAX_COLUMNS: usize = 256;
 pub const XLS_MAX_ROWS: usize = 65_536;
@@ -1066,43 +1104,7 @@ pub fn write_rows(
             }
             wtr.flush().map_err(|e| e.to_string())?;
         }
-        OutFormat::Xls => {
-            // BIFF8 limits, which the Spider enforces the same way (256 columns, 65,536 rows).
-            const XLS_MAX_COLUMNS: usize = crate::exports::XLS_MAX_COLUMNS;
-            const XLS_MAX_ROWS: usize = crate::exports::XLS_MAX_ROWS;
-            if columns.len() > XLS_MAX_COLUMNS {
-                return Err(format!(
-                    "xls supports at most {XLS_MAX_COLUMNS} columns, this export has {}; \
-                     use xlsx or csv",
-                    columns.len()
-                ));
-            }
-            if rows.len() + 1 > XLS_MAX_ROWS {
-                return Err(format!(
-                    "xls supports at most {XLS_MAX_ROWS} rows, this export has {}; \
-                     use xlsx or csv",
-                    rows.len() + 1
-                ));
-            }
-            use easyexcel_model::model::{CellValue, TabularCell, TabularDocument, TabularTable};
-            let mut table = TabularTable::new("Export");
-            table.push_row(
-                columns
-                    .iter()
-                    .map(|c| TabularCell::header(CellValue::Text(c.clone())))
-                    .collect(),
-            );
-            for row in rows {
-                table.push_row(
-                    row.iter()
-                        .map(|v| TabularCell::new(CellValue::Text(v.clone())))
-                        .collect(),
-                );
-            }
-            let document = TabularDocument::from_tables(vec![table]);
-            let workbook = document.to_workbook();
-            easyexcel_xls::write_path(&workbook, path).map_err(|e| e.to_string())?;
-        }
+        OutFormat::Xls => write_xls(path, columns, rows)?,
         OutFormat::Xlsx => {
             let mut workbook = rust_xlsxwriter::Workbook::new();
             let sheet = workbook.add_worksheet();

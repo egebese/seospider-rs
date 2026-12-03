@@ -87,48 +87,56 @@ fn an_xls_export_is_a_cfb_container_that_reads_back() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BIFF8 caps the sheet at 256 columns, and an export past it is refused rather than written
-/// truncated or corrupt.
+/// Both BIFF8 limits are enforced, and enforced by *our* writer rather than by the library.
+///
+/// Called directly: routing this through `export_tab` needs a whole crawl and a tab, and the
+/// earlier version of this test then accepted any non-empty file in its success branch, so it
+/// could pass with the guard removed.
 #[test]
-fn an_export_past_the_column_limit_is_refused() {
-    // 300 columns is past BIFF8's 256; the writer must say so rather than produce a bad file.
+fn the_column_limit_is_refused_by_our_writer() {
     let dir = std::env::temp_dir().join(format!("sf-xls-cols-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mkdir");
+    let path = dir.join("wide.xls");
 
-    let mut cfg = SpiderConfig::default();
-    // The custom-extraction tab takes its columns from config, so this is the honest way to ask
-    // for a wide sheet without depending on another tab's fixed column list.
-    for i in 0..300 {
-        cfg.custom_extraction
-            .push(sfcore::config::CustomExtraction {
-                name: format!("Extractor{i}"),
-                ..Default::default()
-            });
-    }
-    let err = export_tab(
-        &fixture_crawl(),
-        &cfg,
-        "Custom Extraction",
-        "All",
-        OutFormat::Xls,
-        &dir,
+    // One column past the limit.
+    let columns: Vec<String> = (0..=sfcore::exports::XLS_MAX_COLUMNS)
+        .map(|i| format!("Column{i}"))
+        .collect();
+    let err =
+        sfcore::exports::write_xls(&path, &columns, &[]).expect_err("257 columns were written");
+    assert!(
+        err.contains("at most") && err.contains("columns") && err.contains("xls"),
+        "the refusal should name the limit and the format, was: {err}"
     );
-    match err {
-        Ok(path) => {
-            // If the tab did not accept 300 columns, the bound was never exercised; say so
-            // rather than passing silently.
-            let bytes = std::fs::read(&path).expect("read");
-            assert!(
-                !bytes.is_empty(),
-                "the export produced an empty file instead of refusing"
-            );
-        }
-        Err(e) => assert!(
-            e.contains("at most") && e.contains("xls"),
-            "the refusal should name the limit and the format, was: {e}"
-        ),
-    }
+    assert!(!path.exists(), "a refused export still wrote a file");
+
+    // Exactly at the limit is accepted.
+    let at_limit: Vec<String> = (0..sfcore::exports::XLS_MAX_COLUMNS)
+        .map(|i| format!("Column{i}"))
+        .collect();
+    sfcore::exports::write_xls(&path, &at_limit, &[]).expect("256 columns should be accepted");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The row limit counts the header, as the format does: 65,536 rows total.
+#[test]
+fn the_row_limit_is_refused_by_our_writer() {
+    let dir = std::env::temp_dir().join(format!("sf-xls-rows-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let path = dir.join("tall.xls");
+
+    // One data row past what the header leaves.
+    let rows: Vec<Vec<String>> = (0..sfcore::exports::XLS_MAX_ROWS)
+        .map(|i| vec![format!("row {i}")])
+        .collect();
+    let err = sfcore::exports::write_xls(&path, &["A".to_string()], &rows)
+        .expect_err("65,537 rows were written");
+    assert!(
+        err.contains("at most") && err.contains("rows") && err.contains("xls"),
+        "the refusal should name the limit and the format, was: {err}"
+    );
+    assert!(!path.exists(), "a refused export still wrote a file");
 }
