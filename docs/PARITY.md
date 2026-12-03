@@ -83,7 +83,8 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
    `NearDuplicateCrawlAnalysisRunTask` uses whitespace-word shingles, 128 murmur3_128
    functions, the low 2 bits of each minimum, and
    `round(200 × (clamp(similarity, 0.5, 1) − 0.5))` scoring — so the default 90% threshold
-   is a Jaccard estimate of 0.95. `minhash.rs` is byte-exact.
+   0.5 + 0.5·J, so the remap makes the score `≈ 100·J` and the default threshold of 90 means
+   J ≈ 0.90. `minhash.rs` is byte-exact.
 4. **Carbon used the wrong model and the wrong scale.** `utils.co2.id` is a seven-band enum
    (A+ ≤ 95 g, A ≤ 186, B ≤ 341, C ≤ 493, D ≤ 656, E ≤ 846, else F) and
    `HostGreenType` gives 1.482E-7 (or 1.2103E-7 green) g per transferred byte × 1000; there

@@ -749,9 +749,11 @@ async fn near_duplicate_family_fires() {
             .join(" ")
     };
     let body_a = words(1..=120);
-    // One word replaced: Jaccard is 119 / 121 = 0.983, which the Spider scores as 97%.
+    // One word replaced: Jaccard is 119 / 121 = 0.983. Bit agreement is 0.5 + 0.5*J, and the
+    // score undoes that offset, so the Spider reports roughly 100*J. On this 256-bit pairing
+    // the estimate comes out at 98, which is what the assertion below allows for.
     let body_b = format!("{} replaced0120", words(1..=119));
-    // Shares half the vocabulary: Jaccard is 60 / 180 = 0.33, so it scores 0%.
+    // Shares half the vocabulary: Jaccard is 60 / 180 = 0.33, far below the 90 threshold.
     let body_c = format!("{} {}", words(1..=60), words(201..=260));
     assert_ne!(
         body_a, body_b,
@@ -832,8 +834,8 @@ async fn near_duplicate_family_fires() {
         .by_url(&n1)
         .and_then(|p| p.near_duplicate_similarity)
         .expect("n1 must record a similarity");
-    // 97% by construction: 200 * (0.983 - 0.5) rounded. The 256-bit estimate is within a
-    // percent or so, and the default threshold of 90 corresponds to Jaccard 0.95.
+    // ~98 by construction. The 256-bit estimate is within a percent or so. The score is
+    // 100*J, so the default threshold of 90 means J roughly 0.90.
     assert!(
         (94..=100).contains(&sim),
         "similarity should sit near 97, was {sim}"

@@ -13,7 +13,15 @@ pub const DB_FILENAME: &str = "seospider.db";
 
 pub fn default_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("SEO_SPIDER_HOME") {
-        return PathBuf::from(dir);
+        // A shell expands `~/x` before the program sees it only when unquoted; an explicit
+        // assignment such as `SEO_SPIDER_HOME=~/.seospider` reaches us verbatim with the tilde.
+        // Expanding it here means that form works instead of silently creating a directory
+        // literally named "~" and then reporting no crawls.
+        let expanded = match (dir.strip_prefix("~/"), std::env::var("HOME")) {
+            (Some(rest), Ok(home)) => format!("{home}/{rest}"),
+            _ => dir,
+        };
+        return PathBuf::from(expanded);
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
     PathBuf::from(home).join(".seospider")

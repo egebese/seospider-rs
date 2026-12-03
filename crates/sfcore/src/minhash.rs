@@ -13,8 +13,12 @@
 //!   128 × 2 = 256 bits = 32 bytes,
 //! * similarity is the fraction of **identical bits**.
 //!
-//! The scoring remap is not a detail: the user-facing threshold of 90% corresponds to a
-//! Jaccard estimate of 0.95, because 0.5 maps to 0 and 1.0 maps to 100.
+//! The scoring remap is not a detail, but read it carefully. `compare` is *bit agreement*,
+//! and 2-bit b-MinHash agrees on a bit with probability `0.5 + 0.5·J`, so the observed
+//! agreement sits in `[0.5, 1]` rather than `[0, 1]`. Subtracting 0.5 and doubling is exactly
+//! what removes that offset: `200·(compare − 0.5) ≈ 100·J`. The user-facing score is
+//! therefore a Jaccard estimate in percent, and the default threshold of 90 means J ≈ 0.90,
+//! not 0.95.
 
 const C1: u64 = 0x87C3_7B91_1142_53D5;
 const C2: u64 = 0x4CF5_AD43_2745_937F;
@@ -145,7 +149,12 @@ pub fn signature(text: &str) -> Vec<u8> {
     bits
 }
 
-/// Fraction of identical bits, which is the MinHash estimate of Jaccard similarity.
+/// Fraction of identical bits.
+///
+/// This is *not* the Jaccard similarity: with `HASH_BIT` bits per hash function, two sets
+/// with Jaccard `J` agree on a given bit with probability `0.5 + 0.5·J`, so `compare` lands
+/// in `[0.5, 1]` and equals `0.5 + 0.5·J` in expectation. `similarity_percent` undoes that
+/// offset.
 pub fn compare(a: &[u8], b: &[u8]) -> f32 {
     if a.len() != b.len() || a.is_empty() {
         return 0.0;
@@ -160,8 +169,10 @@ pub fn compare(a: &[u8], b: &[u8]) -> f32 {
 
 /// The Spider's user-facing percentage.
 ///
-/// `round(200 * (clamp(compare, 0.5, 1) - 0.5))`: 0.5 → 0, 0.95 → 90, 1.0 → 100. An empty
-/// signature on either side scores 100, as the Spider returns 100 before comparing.
+/// `round(200 * (clamp(compare, 0.5, 1) - 0.5))`. Since `compare ≈ 0.5 + 0.5·J`, this is
+/// `≈ 100·J`: 0.5 agreement (disjoint sets) → 0, 0.95 agreement → 90 but that is J ≈ 0.90,
+/// and 1.0 (identical) → 100. An empty signature on either side scores 100, as the Spider
+/// returns 100 before comparing.
 pub fn similarity_percent(a: &[u8], b: &[u8]) -> u32 {
     if a.is_empty() || b.is_empty() {
         return 100;
@@ -254,10 +265,50 @@ mod tests {
     }
 
     #[test]
-    fn the_threshold_remap_is_not_a_plain_percentage() {
-        // 0.5 similarity is 0%, and 0.95 is 90%: the default threshold means Jaccard 0.95.
-        let a = signature("alpha beta gamma delta epsilon zeta eta theta");
-        assert_eq!(similarity_percent(&a, &a), 100);
-        assert_eq!(compare(&a, &a), 1.0);
+    fn bit_agreement_has_a_half_point_floor() {
+        // The measured relationship, with exact Jaccard values from the fixtures in
+        // tools/ref_minhash.py: agreement tracks 0.5 + 0.5*J, which is why the score subtracts
+        // a half. Disjoint sets agree on about half their bits, not on none.
+        let words = |lo: u32, hi: u32| {
+            (lo..=hi)
+                .map(|n| format!("token{n:04}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let disjoint = compare(&signature(&words(1, 60)), &signature(&words(500, 559)));
+        assert!(
+            (disjoint - 0.5).abs() < 0.06,
+            "disjoint sets should agree on about half their bits, got {disjoint}"
+        );
+        // Disjoint sets are not exactly 0.5: with 256 bits the estimate has a few points of
+        // noise, so the score can be a small positive number. What must not happen is the
+        // unremapped reading, where 0.5 agreement would score 50.
+        let disjoint_score =
+            similarity_percent(&signature(&words(1, 60)), &signature(&words(500, 559)));
+        assert!(
+            disjoint_score <= 8,
+            "disjoint sets must score near zero, got {disjoint_score}"
+        );
+    }
+
+    #[test]
+    fn the_score_is_a_jaccard_estimate_in_percent() {
+        // Jaccard 119/121 = 0.983 for a single replaced word. The score must land near 98,
+        // i.e. 100*J, not 200*(J - 0.25) or anything that misreads the agreement floor.
+        let words = |lo: u32, hi: u32| {
+            (lo..=hi)
+                .map(|n| format!("token{n:04}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let a = words(1, 120);
+        let b = format!("{} replaced0120", words(1, 119));
+        let j = 119.0 / 121.0;
+        let score = similarity_percent(&signature(&a), &signature(&b)) as f64;
+        assert!(
+            (score - j * 100.0).abs() < 4.0,
+            "score {score} should track 100*J = {:.1}",
+            j * 100.0
+        );
     }
 }

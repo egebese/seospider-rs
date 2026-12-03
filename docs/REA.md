@@ -150,7 +150,8 @@ Near duplicates are no longer approximated: `crates/sfcore/src/minhash.rs` is a 
 port of `org.codelibs.minhash` 0.5.0 as `DuplicateConfig` drives it — whitespace-word
 shingles, 128 murmur3_128 hash functions, the low 2 bits of each minimum (256 bits), and the
 Spider's `round(200 × (clamp(similarity, 0.5, 1) − 0.5))` remap, so the default threshold of
-90 means a Jaccard estimate of 0.95. `onlyIndexableForDuplicates` (default true) excludes
-non-indexable pages from the comparison.
+90 means J ≈ 0.90 — bit agreement is `0.5 + 0.5·J`, and the `200·(compare − 0.5)` remap
+undoes that half-point offset, so the score is a Jaccard estimate in percent.
+`onlyIndexableForDuplicates` (default true) excludes non-indexable pages from the comparison.
 
 These are documented in [PARITY.md](PARITY.md) with the exact coverage numbers.
