@@ -483,3 +483,85 @@ async fn a_refresh_that_google_rejects_says_so() {
         None => std::env::remove_var("SF_OAUTH_TOKEN_URL"),
     }
 }
+
+/// Sheets must exchange a refresh token rather than sending it as a bearer token.
+///
+/// Same fault as GSC/GA4: with a client id set, `token` is the refresh token. Passing it to the
+/// API produced a 401 and skipped the exchange that `refresh` exists to do.
+#[tokio::test]
+async fn sheets_refreshes_instead_of_sending_the_refresh_token() {
+    let _guard = ENV_LOCK.lock().await;
+    let log: Log = Arc::new(Mutex::new(Vec::new()));
+    let mut responses = HashMap::new();
+    responses.insert(
+        "token",
+        r#"{"access_token":"sheets-access-token","expires_in":3599,"token_type":"Bearer"}"#,
+    );
+    responses.insert("spreadsheets", r#"{"spreadsheetId":"the-sheet-id"}"#);
+    let base = serve(log.clone(), responses).await;
+
+    let saved_oauth = std::env::var("SF_OAUTH_TOKEN_URL").ok();
+    let saved_base = std::env::var("SF_SHEETS_API_BASE").ok();
+    std::env::set_var("SF_OAUTH_TOKEN_URL", format!("{base}/token"));
+    std::env::set_var("SF_SHEETS_API_BASE", &base);
+    for key in [
+        "GDRIVE_ACCESS_TOKEN",
+        "GOOGLE_ACCESS_TOKEN",
+        "GSC_ACCESS_TOKEN",
+    ] {
+        std::env::remove_var(key);
+    }
+
+    let cfg = SpiderConfig {
+        start_urls: vec!["https://example.com/".into()],
+        google_sheets: ApiCredentials {
+            enabled: true,
+            token: "sheets-refresh-token".into(),
+            account: "the-client-id".into(),
+            secret: "the-client-secret".into(),
+            ..ApiCredentials::default()
+        },
+        ..SpiderConfig::default()
+    };
+
+    let sheet = sfcore::sheets::Sheet {
+        title: "Internal".into(),
+        columns: vec!["Address".into()],
+        rows: vec![vec!["https://example.com/a".into()]],
+    };
+    sfcore::sheets::upload_sheets(&cfg, &[sheet], false, false)
+        .await
+        .expect("the upload must succeed against the local server");
+
+    let recorded = log.lock().unwrap().clone();
+    let token_call = recorded
+        .iter()
+        .find(|r| r.path.contains("/token"))
+        .expect("no token request was made: the refresh token was used as a bearer token");
+    assert!(
+        token_call.body.contains("grant_type=refresh_token")
+            && token_call
+                .body
+                .contains("refresh_token=sheets-refresh-token"),
+        "the refresh request was malformed: {}",
+        token_call.body
+    );
+    let api_call = recorded
+        .iter()
+        .find(|r| r.path.contains("spreadsheets"))
+        .expect("no Sheets request was made");
+    assert_eq!(
+        api_call.authorization, "Bearer sheets-access-token",
+        "the Sheets call did not carry the refreshed token"
+    );
+
+    for (key, value) in [
+        ("SF_OAUTH_TOKEN_URL", saved_oauth),
+        ("SF_SHEETS_API_BASE", saved_base),
+    ] {
+        match value {
+            Some(v) => std::env::set_var(key, v),
+            None => std::env::remove_var(key),
+        }
+    }
+}

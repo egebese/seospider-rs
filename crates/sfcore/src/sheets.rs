@@ -20,8 +20,20 @@ fn http() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
+/// The Sheets API root. `SF_SHEETS_API_BASE` overrides it for tests and enterprise proxies,
+/// the same seam `SF_GSC_API_BASE` and `SF_GA4_API_BASE` provide.
+fn sheets_base() -> String {
+    std::env::var("SF_SHEETS_API_BASE")
+        .unwrap_or_else(|_| "https://sheets.googleapis.com".to_string())
+        .trim_end_matches('/')
+        .to_string()
+}
+
 fn access_token(cfg: &SpiderConfig) -> String {
-    if !cfg.google_sheets.token.is_empty() {
+    // With a client id configured, `token` is the refresh token, not a bearer token. Returning
+    // it here meant the value was sent as an access token and the exchange was skipped - the same
+    // fault GSC and GA4 had.
+    if cfg.google_sheets.account.is_empty() && !cfg.google_sheets.token.is_empty() {
         return cfg.google_sheets.token.clone();
     }
     for key in [
@@ -106,7 +118,8 @@ impl Sheets {
 
     fn url(&self, suffix: &str) -> String {
         format!(
-            "https://sheets.googleapis.com/v4/spreadsheets/{}{suffix}",
+            "{}/v4/spreadsheets/{}{suffix}",
+            sheets_base(),
             self.spreadsheet_id
         )
     }
@@ -119,7 +132,7 @@ impl Sheets {
         };
         let resp = self
             .client
-            .post("https://sheets.googleapis.com/v4/spreadsheets")
+            .post(format!("{}/v4/spreadsheets", sheets_base()))
             .bearer_auth(&self.token)
             .json(&serde_json::json!({
                 "properties": {"title": title},

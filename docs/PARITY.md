@@ -231,6 +231,12 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     holds the refresh token; passing it to the API produced a 401 and skipped the exchange
     entirely. It is now treated as a refresh token whenever a client id is present.
 
+32. **Sheets had the same refresh-token fault.** With a client id configured, `token` holds
+    the refresh token, but `access_token()` returned it as a bearer token, so the exchange never
+    ran and Google answered 401. `SF_SHEETS_API_BASE` was added alongside the other base seams
+    so the whole upload can be driven against a local server; the test asserts the exchange
+    happens and that the Sheets call carries the refreshed token.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
