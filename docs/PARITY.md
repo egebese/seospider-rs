@@ -62,14 +62,41 @@ Eight gates, deliberately separated:
 
 ## What is not done
 
-
 | Gap | Detail |
 |---|---|
 | GUI is a local web window, not Swing | `sf gui` serves the same crawl engine, tabs, filters, grid and detail panel on `127.0.0.1` and opens a browser. It is not a native Swing window: no dock icon, no native menus, no right-click tree. |
-| 17 axe rules not firing-verified | 73 of 95 were observed firing in real Chrome over a generated fixture matrix. The other 22 need conditions a generic page cannot create, and no CI step runs Chrome, so they stay mapping-only. |
-| Connector clients partially live-verified | The PSI client was exercised against the real endpoint: the quota-error path is pinned by a captured 429 body, and `parse_row` is pinned by a real success payload shape. GSC and GA4 still need OAuth. |
+| 17 axe rules not firing-verified | 78 of 95 produce a violation in real Chrome over a generated fixture matrix, and `axe_live.rs` re-runs that matrix in CI on every push. The other 17 break down as 11 that axe only ever reports as "incomplete" (its `reviewOnFail`/`isViolation:false` design, e.g. video captions, server-side image maps) and 6 for which no fixture produced anything but a pass. |
+| Connector clients verified without credentials | PSI is pinned against a captured 429 and a real success payload. GSC and GA4 are verified against a local server for URL, bearer token, request body and field mapping, and the unconnected path is asserted to make no request at all. What no test covers is a successful round trip against Google, which needs an OAuth token. |
+| Storage | SQLite + `crawl.json.gz`, not the embedded Derby database the original uses. |
 
-| Storage | SQLite + `crawl.json.gz`, not Derby. |
+## Bugs found by decompiling the distribution
+
+These were not discoverable from the CLI surface; they needed the shipped bytecode.
+
+1. **Meta description pixel budget was 990, the Spider's own constant is 985**
+   (`seo.spider.h.id1274404172`), so the over-length filter fired late.
+2. **Text width was a glyph approximation.** The distribution bundles
+   `SfRoboto-Regular.ttf` and measures with Java `FontMetrics.stringWidth`; a typical title
+   was off by +37 px and a wide one by −27 px, enough to flip the 561 px filter.
+   `fontmetrics.rs` is generated from the shipped font by `tools/font_metrics.py`.
+3. **Near duplicates were a hand-rolled SimHash.** The app ships `minhash-0.5.0.jar`, and
+   `NearDuplicateCrawlAnalysisRunTask` uses whitespace-word shingles, 128 murmur3_128
+   functions, the low 2 bits of each minimum, and
+   `round(200 × (clamp(similarity, 0.5, 1) − 0.5))` scoring — so the default 90% threshold
+   is a Jaccard estimate of 0.95. `minhash.rs` is byte-exact.
+4. **Carbon used the wrong model and the wrong scale.** `utils.co2.id` is a seven-band enum
+   (A+ ≤ 95 g, A ≤ 186, B ≤ 341, C ≤ 493, D ≤ 656, E ≤ 846, else F) and
+   `HostGreenType` gives 1.482E-7 (or 1.2103E-7 green) g per transferred byte × 1000; there
+   is no kWh-per-GB step. The figure is also gated on `extractPageSize`.
+5. **Link Score was a documented guess.** The real one is `1/n` then 20 passes of
+   `0.15/n + 0.85 × Σ(score(u) / uniqueOutlinks(u))`, and it does not start URLs at 10.
+6. **`onlyIndexableForDuplicates` defaults to true**, so non-indexable pages are excluded
+   from both duplicate checks; the port included them.
+7. **Validation and Mobile had no exportable filters at all.** The extractor only matched
+   `filter.`-prefixed labels; those two tabs write bare `tab.<tab>.<key>` labels, and
+   Accessibility writes `tab.accessibility.rule.<key>`. `find_filter_key` also only knew the
+   `filter.` form, and three Response Code labels (`...error`) are not filters at all.
+   455 tab filters now resolve, up from 357.
 
 ## Bugs the behavioural tests found
 
