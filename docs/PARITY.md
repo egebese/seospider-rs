@@ -131,6 +131,10 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `META_KEYWORDS_DUPLICATE`) tells them apart, so the keyword tab's column list landed on the
     description tab. Identity now comes from `id850912242()`.
 
+14. **`--skip-empty` did nothing.** It was declared and parsed but never read, so every export
+    was written even when it contained only a header. It now deletes header-only exports and
+    keeps populated ones, and the test asserts both halves.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

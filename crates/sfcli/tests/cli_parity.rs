@@ -129,3 +129,119 @@ fn mcp_tool_surface_includes_every_original_tool() {
         assert!(text.contains(tool), "tool missing from sf spec mcp: {tool}");
     }
 }
+
+/// `--skip-empty` must delete a header-only export and keep a populated one.
+///
+/// The flag was accepted and parsed but never read, so it silently did nothing.
+#[test]
+fn skip_empty_removes_only_exports_without_rows() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    // A one-page fixture with no images, so the Images tab has a header and no rows.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf);
+            let body = concat!(
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">",
+                "<title>A fixture page with a title that is long enough to be analysed</title>",
+                "<meta name=\"description\" content=\"A description that sits comfortably inside the pixel limits used by the crawler.\">",
+                "</head><body><h1>Fixture</h1><p>Text.</p></body></html>"
+            );
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let run = |dir: &str, extra: &[&str]| {
+        let _ = std::fs::remove_dir_all(dir);
+        let url = format!("http://127.0.0.1:{port}/");
+        let mut cmd = Command::new(binary());
+        cmd.args([
+            "--crawl",
+            &url,
+            "--output-folder",
+            dir,
+            "--export-tabs",
+            "images:All",
+            "--quiet",
+        ])
+        .args(extra);
+        let out = cmd.output().expect("run sf");
+        assert!(
+            out.status.success(),
+            "sf failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        std::fs::read_dir(dir)
+            .map(|d| {
+                d.filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .filter(|n| n.ends_with(".csv"))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+
+    // A populated tab, for the "must not be deleted" half of the assertion below.
+    let run_with_tab = |dir: &str, tab: &str, extra: &[&str]| {
+        let _ = std::fs::remove_dir_all(dir);
+        let url = format!("http://127.0.0.1:{port}/");
+        let mut cmd = Command::new(binary());
+        cmd.args([
+            "--crawl",
+            &url,
+            "--output-folder",
+            dir,
+            "--export-tabs",
+            tab,
+            "--quiet",
+        ])
+        .args(extra);
+        let out = cmd.output().expect("run sf");
+        assert!(
+            out.status.success(),
+            "sf failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        std::fs::read_dir(dir)
+            .map(|d| {
+                d.filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .filter(|n| n.ends_with(".csv"))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+
+    let without = run("/tmp/sf-skip-empty-off", &[]);
+    assert!(
+        without.iter().any(|n| n.contains("images")),
+        "without --skip-empty the empty export must still be written, got {without:?}"
+    );
+
+    let with = run("/tmp/sf-skip-empty-on", &["--skip-empty"]);
+    assert!(
+        !with.iter().any(|n| n.contains("images")),
+        "--skip-empty must delete the header-only export, got {with:?}"
+    );
+
+    // And a populated export survives the same flag: the check is "no rows", not "no export".
+    let populated = run_with_tab("/tmp/sf-skip-empty-keep", "internal:All", &["--skip-empty"]);
+    assert!(
+        populated.iter().any(|n| n.contains("internal")),
+        "--skip-empty must keep an export that has rows, got {populated:?}"
+    );
+
+    let _ = std::fs::remove_dir_all("/tmp/sf-skip-empty-off");
+    let _ = std::fs::remove_dir_all("/tmp/sf-skip-empty-on");
+    let _ = std::fs::remove_dir_all("/tmp/sf-skip-empty-keep");
+}

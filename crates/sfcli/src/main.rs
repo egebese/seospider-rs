@@ -926,6 +926,20 @@ async fn finish(
             .unwrap_or_else(|| (spec.trim().to_string(), "All".to_string()));
         match exports::export_tab(&crawl, cfg, &tab, &filter, format, &out_dir) {
             Ok(path) => {
+                // `--skip-empty`: an export with no rows is deleted rather than left as a
+                // header-only file. The flag was accepted and never read, so it did nothing.
+                if args.skip_empty {
+                    let rows = std::fs::read_to_string(&path)
+                        .map(|t| t.lines().count().saturating_sub(1))
+                        .unwrap_or(0);
+                    if rows == 0 {
+                        let _ = std::fs::remove_file(&path);
+                        if !args.quiet {
+                            println!("skipped {} (no rows)", path.display());
+                        }
+                        continue;
+                    }
+                }
                 if !args.quiet {
                     println!("exported {}", path.display());
                 }
