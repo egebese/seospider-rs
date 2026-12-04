@@ -545,6 +545,20 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     dropped`, `with storeUncrawlableLinks off, nothing search engines skip may be stored`, and
     so on).
 
+77. **`--config` could not read a file the original had saved, and never refused a junk one.**
+    A configuration saved from "Configuration > Profiles" is a `SpiderConfigPersistableState`:
+    a state object whose crawl settings live under `crawlConfig`, next to `internalUrlConfig`,
+    the exclude managers and the connector sections. `--config` deserialised the document as a
+    flat crawl config, so every key of a real profile file was silently ignored and the crawl
+    ran on defaults - measured: a profile with `crawlerMode: RENDER` crawled in SPIDER mode.
+    The original instead refuses such a file with `cli.error.invalid_config` ("... isn't a crawl
+    config file. You can create config files by starting the SEO Spider ... saving the config
+    from the 'Configuration > Profiles' menu"), which this port never printed for `{"hello":1}`
+    either. Both shapes load now and anything else is refused with that exact text; the test
+    compares the message against `spec/cli.json` rather than a copy of it, and end to end a
+    profile with `extractH1: false` leaves the H1 column empty where the default run shows the
+    heading.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

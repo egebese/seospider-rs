@@ -593,7 +593,7 @@ impl Server {
             "sf_set_config_spider" => {
                 let config = args.get("config").cloned().unwrap_or_else(|| args.clone());
                 let mut state = self.state.lock().await;
-                state.cfg.merge_json(&config)?;
+                state.cfg.merge_config_file("config", &config)?;
                 Ok(json!({"updated": true, "categories": sfcore::config::CONFIG_CATEGORIES}))
             }
             "sf_list_config_categories" => Ok(json!(sfcore::config::CONFIG_CATEGORIES

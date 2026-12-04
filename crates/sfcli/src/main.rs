@@ -396,7 +396,7 @@ fn load_config_file(path: &PathBuf) -> Result<SpiderConfig, String> {
     let value: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut cfg = SpiderConfig::default();
-    cfg.merge_json(&value)?;
+    cfg.merge_config_file(&path.display().to_string(), &value)?;
     Ok(cfg)
 }
 

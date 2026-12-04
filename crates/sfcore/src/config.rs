@@ -902,6 +902,80 @@ pub fn category_keys(category: &str) -> Vec<String> {
 }
 
 impl SpiderConfig {
+    /// The message the original prints for a file it cannot read as a crawl config.
+    ///
+    /// `cli.error.invalid_config`: "'{0}' isn't a crawl config file. You can create config files
+    /// by starting the SEO Spider, configuring it as required, then saving the config from the
+    /// 'Configuration > Profiles' menu".
+    fn invalid_config_error(name: &str) -> String {
+        format!(
+            "'{name}' isn't a crawl config file. You can create config files by starting the SEO \
+             Spider, configuring it as required, then saving the config from the 'Configuration > \
+             Profiles' menu"
+        )
+    }
+
+    /// Load a configuration file, in either shape the original accepts.
+    ///
+    /// A file saved from "Configuration > Profiles" is a state object: the crawl settings sit
+    /// under `crawlConfig`, next to `internalUrlConfig`, the exclude managers and the connector
+    /// sections (`SpiderConfigPersistableState`). This port's own output is the crawl section
+    /// alone. The original refuses anything else with a documented message rather than crawling
+    /// with defaults, which is what this used to do with every key silently ignored.
+    pub fn merge_config_file(
+        &mut self,
+        name: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), String> {
+        let Some(map) = value.as_object() else {
+            return Err(Self::invalid_config_error(name));
+        };
+        let state = map.contains_key("crawlConfig") || map.contains_key("configVersion");
+        let mut flat = serde_json::Map::new();
+        if state {
+            if let Some(crawl) = map
+                .get("crawlConfig")
+                .and_then(serde_json::Value::as_object)
+            {
+                for (k, v) in crawl {
+                    flat.insert(k.clone(), v.clone());
+                }
+            }
+            if let Some(internal) = map
+                .get("internalUrlConfig")
+                .and_then(serde_json::Value::as_object)
+            {
+                // `SpiderInternalURLConfig.searchAllSubdomains` widens the crawl to the whole
+                // base domain.
+                if let Some(v) = internal.get("searchAllSubdomains") {
+                    flat.insert("crawlAllSubdomains".into(), v.clone());
+                }
+            }
+            if flat.is_empty() {
+                return Err(Self::invalid_config_error(name));
+            }
+        } else {
+            // Our own flat form: at least one key has to name a setting, or the file is not a
+            // crawl config at all.
+            let known = Self::known_keys();
+            if !map.keys().any(|k| known.contains(k)) {
+                return Err(Self::invalid_config_error(name));
+            }
+            for (k, v) in map {
+                flat.insert(k.clone(), v.clone());
+            }
+        }
+        self.merge_json(&serde_json::Value::Object(flat))
+    }
+
+    /// The JSON names of every setting, as this configuration serialises them.
+    fn known_keys() -> std::collections::BTreeSet<String> {
+        match serde_json::to_value(SpiderConfig::default()) {
+            Ok(serde_json::Value::Object(map)) => map.keys().cloned().collect(),
+            _ => Default::default(),
+        }
+    }
+
     /// Merge a partial JSON configuration into this one (unknown keys are ignored).
     pub fn merge_json(&mut self, value: &serde_json::Value) -> Result<(), String> {
         let merged = {

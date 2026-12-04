@@ -1190,3 +1190,56 @@ fn crawl_invalid_links_decides_whether_a_misspelt_scheme_is_kept() {
         );
     }
 }
+
+/// A profile file saved by the original sets the settings in its `crawlConfig` section.
+#[test]
+fn a_profile_file_from_the_original_sets_its_crawl_section() {
+    // The shape of `SpiderConfigPersistableState`: the crawl settings sit under `crawlConfig`,
+    // the scope widening under `internalUrlConfig`.
+    let file = serde_json::json!({
+        "configVersion": "25.2.0",
+        "crawlConfig": {"crawlerMode": "RENDER", "extractH1": false, "threads": 3},
+        "internalUrlConfig": {"searchAllSubdomains": true}
+    });
+    let mut cfg = SpiderConfig::default();
+    cfg.merge_config_file("profile.json", &file).unwrap();
+    assert_eq!(cfg.crawler_mode, sfcore::config::CrawlerMode::Render);
+    assert!(!cfg.extract_h1, "extractH1 from the profile must apply");
+    assert_eq!(cfg.threads, 3, "threads from the profile must apply");
+    assert!(
+        cfg.crawl_all_subdomains,
+        "internalUrlConfig.searchAllSubdomains must widen the scope"
+    );
+}
+
+/// A file that is not a crawl config is refused with the original's message.
+#[test]
+fn a_file_that_is_not_a_crawl_config_is_refused_with_the_distributed_message() {
+    let expected = sfcore::spec::cli_options()
+        .iter()
+        .find(|o| o.key == "cli.error.invalid_config")
+        .map(|o| o.text.replace("{0}", "notes.json"))
+        .expect("cli.error.invalid_config in the spec");
+    let mut cfg = SpiderConfig::default();
+    let err = cfg
+        .merge_config_file("notes.json", &serde_json::json!({"hello": 1}))
+        .unwrap_err();
+    assert_eq!(
+        err, expected,
+        "the refusal must use the distribution's text"
+    );
+    assert_eq!(
+        cfg.threads,
+        SpiderConfig::default().threads,
+        "a refused file must not change the configuration"
+    );
+}
+
+/// The port's own flat form still loads, so `--config` remains usable for its output.
+#[test]
+fn the_flat_form_still_loads() {
+    let mut cfg = SpiderConfig::default();
+    cfg.merge_config_file("flat.json", &serde_json::json!({"crawlerMode": "AJAX"}))
+        .unwrap();
+    assert_eq!(cfg.crawler_mode, sfcore::config::CrawlerMode::Ajax);
+}
