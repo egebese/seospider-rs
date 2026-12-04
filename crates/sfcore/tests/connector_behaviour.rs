@@ -222,6 +222,23 @@ fn pagespeed_mobile_audits_feed_the_mobile_family() {
     );
 }
 
+/// A page with no viewport and no PageSpeed row is "viewport not set", not also "content not
+/// sized correctly": the second is Lighthouse's `content-width` result, and without a PSI row
+/// there is no measurement to report.
+#[test]
+fn a_missing_viewport_alone_does_not_claim_content_is_mis_sized() {
+    let mut crawl = crawl_of(vec![page("http://h/mob")]);
+    issues::analyze(&mut crawl, &SpiderConfig::default());
+    assert!(
+        flagged(&crawl, "http://h/mob", "MOBILE_VIEWPORT_NOT_SET"),
+        "a page without a viewport is flagged for that"
+    );
+    assert!(
+        !flagged(&crawl, "http://h/mob", "MOBILE_CONTENT_NOT_SIZED_CORRECTLY"),
+        "without a content-width measurement the sizing issue must stay silent"
+    );
+}
+
 // ------------------------------------------------------------------ GA4
 
 #[test]

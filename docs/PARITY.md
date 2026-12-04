@@ -587,6 +587,24 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     fails with "with storeHreflang off the Hreflang tab has nothing to show" if the gate is
     removed.
 
+81. **`--export-tabs` refused a filter the tab itself lists.** `find_filter_key` derived the
+    filter's label key from its *name*, so it only resolved filters whose label matched their key.
+    `page_titles:TITLE_DUPLICATE` failed with "'TITLE_DUPLICATE' is not a filter of the 'Page
+    Titles' tab" although `sf spec filters --tab page_titles` prints exactly that key: the tab
+    lists the slug (`duplicate`) and the label key is `tab.page_titles.filter.duplicate`. Both
+    naming styles resolve now, and an empty result can no longer come back for a filter the tab
+    advertises: a new gate walks every tab's filters and resolves each by key and by label,
+    failing with the full list of non-resolving ones.
+
+82. **The mobile "Content Not Sized Correctly" issue fired for every page without a viewport.**
+    Its predicate read the viewport meta, which is `MOBILE_VIEWPORT_NOT_SET`'s condition, so a
+    single missing tag produced two high-priority issues on every page - measured on a five-page
+    fixture: "Viewport Not Set 5" and "Content Not Sized Correctly 5" side by side. The
+    distribution's description is Lighthouse's `content-width` result ("Lighthouse flags pages
+    whose width isn't equal to the width of the viewport"), so the issue now reads that audit and
+    stays silent without a PageSpeed row. Reverting fails with "without a content-width
+    measurement the sizing issue must stay silent".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

@@ -104,39 +104,66 @@ pub fn tab_from_title(title: &str) -> Option<String> {
 pub fn find_filter_key(tab: &str, filter_label: &str) -> Option<String> {
     let t = spec::tab(tab)?;
     let needle = filter_label.trim().to_ascii_lowercase();
-    let f = t.filters.iter().find(|f| {
-        f.label.to_ascii_lowercase() == needle
-            || f.key.eq_ignore_ascii_case(&needle.replace(' ', "_"))
-    })?;
-    // Most tabs label a filter `tab.<tab>.filter.<key>`, but Validation and Mobile write
-    // the label as a bare `tab.<tab>.<key>`. Accept either, otherwise those two tabs can
-    // list a filter that then fails to resolve to its filter key.
-    let with_filter = format!("tab.{}.filter.{}", tab, f.key);
-    let with_rule = format!("tab.{}.rule.{}", tab, f.key);
-    let bare = format!("tab.{}.{}", tab, f.key);
-    // Several labels map to more than one filter key. The one that belongs to this tab wins:
-    // `tab.mobile.viewport_not_set` is the Mobile tab's own key (`..._DEPRECATED` in the enum,
-    // which is the live one here), while `menu.report.pagespeed.insight.viewport_not_set` is a
-    // PageSpeed report label that happens to share the text. A name-based DEPRECATED check
-    // gets this wrong, so the label namespace decides, then the lowest index for stability.
+    let needle_us = needle.replace(' ', "_");
+    // A caller names a filter one of two ways: by the enum key `sf spec filters` prints
+    // (`TITLE_DUPLICATE`), or by what the tab itself lists - its label ("Duplicate") or the
+    // slug from the label key ("duplicate"). The tab's own list holds slugs, so matching the
+    // enum key against it directly never worked: exporting `page_titles:TITLE_DUPLICATE` was
+    // refused even though the tab had just advertised that filter.
+    if let Some(direct) = spec::FILTERS.iter().find(|fs| {
+        fs.tab == tab
+            && (fs.filter_key.eq_ignore_ascii_case(&needle)
+                || fs.filter_key.eq_ignore_ascii_case(&needle_us))
+    }) {
+        return Some(direct.filter_key.clone());
+    }
+    // Otherwise the caller gave a label or slug; find the tab entry it denotes.
+    let by_label = t
+        .filters
+        .iter()
+        .find(|f| f.label.to_ascii_lowercase() == needle || f.key.eq_ignore_ascii_case(&needle));
+    let f = match by_label {
+        Some(f) => f,
+        None => {
+            // A label key's last segment is the slug the tab lists.
+            let slug = spec::FILTERS
+                .iter()
+                .filter(|fs| fs.tab == tab)
+                .find_map(|fs| {
+                    let last = fs.label_key.rsplit('.').next()?;
+                    (last.eq_ignore_ascii_case(&needle_us)
+                        || last.eq_ignore_ascii_case(&needle)
+                        || fs.label.eq_ignore_ascii_case(&needle))
+                    .then(|| last.to_ascii_lowercase())
+                })?;
+            t.filters.iter().find(|f| f.key == slug)?
+        }
+    };
+    // Map the slug back to the enum key. Several labels map to more than one filter key; the
+    // one in this tab's own label namespace wins, then a key that is not a deprecated alias,
+    // then the lowest enum index. Mobile's live key is itself `_DEPRECATED`, so the namespace
+    // has to decide first.
+    let slug = f.key.to_ascii_lowercase();
     spec::FILTERS
         .iter()
         .filter(|fs| {
-            fs.label_key.eq_ignore_ascii_case(&with_filter)
-                || fs.label_key.eq_ignore_ascii_case(&with_rule)
-                || fs.label_key.eq_ignore_ascii_case(&bare)
+            fs.tab == tab
+                && (fs
+                    .label_key
+                    .to_ascii_lowercase()
+                    .ends_with(&format!(".{slug}"))
+                    || fs.filter_key.eq_ignore_ascii_case(&f.key))
         })
         .min_by_key(|fs| {
-            let own = fs.label_key.to_ascii_lowercase();
-            let own_tab = own.starts_with(&format!("tab.{tab}."));
-            // Order of preference: the tab's own label namespace, then a key that is not a
-            // deprecated alias, then the lowest enum index. Mobile's live key is itself
-            // `_DEPRECATED` in the enum, so the namespace has to come first; Validation has
-            // three keys on one label, where the plain name must beat the two aliases.
+            let own_tab = fs
+                .label_key
+                .to_ascii_lowercase()
+                .starts_with(&format!("tab.{tab}."));
             let deprecated = fs.filter_key.contains("DEPRECATED");
             (!own_tab, deprecated, fs.idx)
         })
         .map(|fs| fs.filter_key.clone())
+        .or(Some(f.key.clone()))
 }
 
 /// Pages in a tab + filter.

@@ -1838,14 +1838,6 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         push(&mut out, "MOBILE_VIEWPORT_NOT_SET", page.viewport.is_none());
         push(
             &mut out,
-            "MOBILE_CONTENT_NOT_SIZED_CORRECTLY",
-            page.viewport
-                .as_deref()
-                .map(|v| !v.replace(' ', "").contains("width=device-width"))
-                .unwrap_or(true),
-        );
-        push(
-            &mut out,
             "MOBILE_UNSUPPORTED_PLUGINS",
             page.has_object_embed,
         );
@@ -1865,6 +1857,16 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
                 &mut out,
                 "MOBILE_ILLEGIBLE_FONT_SIZE",
                 audit("font-size").map(|v| v > 0.0).unwrap_or(false),
+            );
+            // `content-width`: "Pages with content that is smaller or larger than the viewport
+            // width ... Lighthouse flags pages whose width isn't equal to the width of the
+            // viewport." The value is how many elements are too wide, so 0 is the pass. Deriving
+            // it from the viewport meta made it fire on every page that simply lacked a viewport,
+            // together with MOBILE_VIEWPORT_NOT_SET - two issues for one cause.
+            push(
+                &mut out,
+                "MOBILE_CONTENT_NOT_SIZED_CORRECTLY",
+                audit("content-width").map(|v| v > 0.0).unwrap_or(false),
             );
             if let Some(score) = audit("viewport") {
                 if score == 0.0 {

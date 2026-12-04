@@ -576,3 +576,38 @@ fn sitemap_issue_filters_select_pages_not_sitemap_files() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Every filter a tab advertises resolves, whether it is named by its key or by its label.
+///
+/// `--export-tabs "page_titles:TITLE_DUPLICATE"` used to be refused with "'TITLE_DUPLICATE' is
+/// not a filter of the 'Page Titles' tab": the label key was derived from the filter *name*, and
+/// that filter's label key is `tab.page_titles.filter.duplicate`. A filter the tab itself lists
+/// must never fail to resolve.
+#[test]
+fn every_tab_filter_resolves_by_key_and_by_label() {
+    let mut bad: Vec<String> = Vec::new();
+    for tab in sfcore::spec::TABS.iter() {
+        for f in &tab.filters {
+            if sfcore::exports::find_filter_key(&tab.name, &f.key).is_none() {
+                bad.push(format!("{} / key {}", tab.name, f.key));
+            }
+            // A label carrying a placeholder ("Over {0} Characters") is not a filter name a
+            // caller can use; the key is.
+            if !f.label.contains("{0}")
+                && sfcore::exports::find_filter_key(&tab.name, &f.label).is_none()
+            {
+                bad.push(format!("{} / label {:?}", tab.name, f.label));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "filters that do not resolve: {bad:?}");
+}
+
+/// The exact case a user hits: the filter key shown by `sf spec filters --tab page_titles`.
+#[test]
+fn the_duplicate_title_filter_resolves_by_its_key() {
+    assert_eq!(
+        sfcore::exports::find_filter_key("page_titles", "TITLE_DUPLICATE"),
+        Some("TITLE_DUPLICATE".to_string())
+    );
+}
