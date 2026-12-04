@@ -683,6 +683,18 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     cut, and the same page now fetches and tags only `bg.png`. Untagging by reverting to the
     blanket scan fails with "/font.woff2 is not a background image".
 
+89. **Eight structural filters could never select a page.** The Directives, Canonicals, Hreflang
+    and Pagination tabs each list a *presence* filter beside their issue filters - `Index`,
+    `Follow`, `Contains Canonical`, `Self Referencing`, `Contains hreflang`,
+    `Contains Pagination`, `First Page`, `Paginated 2+ Pages`. They are `STAT` filters, so the
+    analyser never tagged a page with them and each export came back empty even when the crawl had
+    exactly what they name: measured on a page with a self canonical, an hreflang annotation and a
+    `rel=next`, all eight returned nothing while `DIRECTIVES_NOINDEX` and friends worked. Each is
+    derived now from the fields the issue filters beside it already read (`meta_robots`/`X-Robots-Tag`
+    for Index and Follow, the canonical list for the two canonical filters, `hreflang`, and
+    `rel_next`/`rel_prev`). The regression asserts the exact page set for all eight, and disabling
+    any single one fails naming that key ("assertion `left == right` failed: PAGINATION_FIRST_PAGE").
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

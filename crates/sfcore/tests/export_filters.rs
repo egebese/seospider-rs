@@ -1175,3 +1175,84 @@ fn only_background_declarations_name_a_background_image() {
         "one style block and one inline element declare a background: {found:?}"
     );
 }
+
+/// The presence filters the Directives, Canonicals, Hreflang and Pagination tabs list beside
+/// their issue filters must select the pages that carry the thing they name.
+///
+/// They are STAT filters, so no issue tagged a page with them and every one of these eight
+/// returned an empty export even when the crawl had exactly what it names: `Index`, `Follow`,
+/// `Contains Canonical`, `Self Referencing`, `Contains hreflang`, `Contains Pagination`,
+/// `First Page`, `Paginated 2+ Pages`.
+#[test]
+fn the_structural_presence_filters_select_their_pages() {
+    use sfcore::model::{ContentKind, Crawl, HreflangEntry, Indexability, Page};
+
+    let page = |address: &str| {
+        let mut p = Page::new(address);
+        p.kind = ContentKind::Html;
+        p.is_internal = true;
+        p.status_code = 200;
+        p.indexability = Indexability::Indexable;
+        p
+    };
+
+    // Self canonical, hreflang and a `next`: the first page of a series.
+    let mut first = page("https://example.com/a");
+    first.canonical_html = vec!["https://example.com/a".into()];
+    first.hreflang = vec![HreflangEntry {
+        lang: "de".into(),
+        url: "https://example.com/de".into(),
+        source: "HTML".into(),
+    }];
+    first.rel_next = vec!["https://example.com/b".into()];
+
+    // A canonical elsewhere and a `prev`: page two of the series.
+    let mut second = page("https://example.com/b");
+    second.canonical_html = vec!["https://example.com/b".into()];
+    second.rel_prev = vec!["https://example.com/a".into()];
+
+    // A canonical that points away from the page.
+    let mut pointing_away = page("https://example.com/c");
+    pointing_away.canonical_html = vec!["https://example.com/d".into()];
+
+    // A page that forbids following.
+    let mut nofollow = page("https://example.com/d");
+    nofollow.meta_robots = vec!["nofollow".into()];
+
+    let mut crawl = Crawl {
+        pages: vec![first, second, pointing_away, nofollow],
+        ..Crawl::default()
+    };
+    let cfg = sfcore::config::SpiderConfig::default();
+    sfcore::issues::analyze(&mut crawl, &cfg);
+
+    let selected = |key: &str| {
+        let tab = sfcore::spec::filter(key)
+            .map(|f| f.tab.clone())
+            .expect("filter");
+        let mut names: Vec<String> = sfcore::exports::rows_for_filter(&crawl, &tab, Some(key))
+            .iter()
+            .map(|p| p.address.rsplit('/').next().unwrap_or("").to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    let expect = |key: &str, want: &[&str]| {
+        let mut want: Vec<String> = want.iter().map(|s| (*s).to_string()).collect();
+        want.sort();
+        assert_eq!(selected(key), want, "{key}");
+    };
+
+    // `/d` forbids following, so it is an Index page but not a Follow page.
+    expect("DIRECTIVES_INDEX", &["a", "b", "c", "d"]);
+    expect("DIRECTIVES_FOLLOW", &["a", "b", "c"]);
+    expect("DIRECTIVES_NOFOLLOW", &["d"]);
+
+    expect("CANONICALS_CONTAINS_CANONICAL", &["a", "b", "c"]);
+    expect("CANONICALS_SELF_REFERENCING", &["a", "b"]);
+    expect("HREFLANG_CONTAINS_HREFLANG", &["a"]);
+
+    expect("PAGINATION_CONTAINS_PAGINATION", &["a", "b"]);
+    expect("PAGINATION_FIRST_PAGE", &["a"]);
+    expect("PAGINATION_PAGINATED_2_PLUS", &["b"]);
+}

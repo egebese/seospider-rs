@@ -1031,6 +1031,20 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
                 .unwrap_or(false),
         );
         push(&mut out, "CANONICALS_MISSING", all_canonicals.is_empty());
+        // STAT filters the tab lists next to "Missing" and "Multiple": the presence of a
+        // canonical, and one that points at the page itself. Neither was ever produced.
+        push(
+            &mut out,
+            "CANONICALS_CONTAINS_CANONICAL",
+            !all_canonicals.is_empty(),
+        );
+        push(
+            &mut out,
+            "CANONICALS_SELF_REFERENCING",
+            all_canonicals.iter().any(|c| {
+                resolve_against(&page.address, c).as_deref() == Some(page.address.as_str())
+            }),
+        );
         push(&mut out, "CANONICALS_MULTIPLE", all_canonicals.len() > 1);
         push(&mut out, "CANONICALS_MULTIPLE_CONFLICTING", {
             let set: BTreeSet<&String> = all_canonicals.iter().copied().collect();
@@ -1191,6 +1205,23 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             }
         }
         push(&mut out, "PAGINATION_SEQUENCE_ERROR", sequence_error);
+        // The Pagination tab's three presence filters. "First Page" is a page of a series with a
+        // next and no previous; "Paginated 2+" is any page that names a previous one.
+        push(
+            &mut out,
+            "PAGINATION_CONTAINS_PAGINATION",
+            !page.rel_next.is_empty() || !page.rel_prev.is_empty(),
+        );
+        push(
+            &mut out,
+            "PAGINATION_FIRST_PAGE",
+            !page.rel_next.is_empty() && page.rel_prev.is_empty(),
+        );
+        push(
+            &mut out,
+            "PAGINATION_PAGINATED_2_PLUS",
+            !page.rel_prev.is_empty(),
+        );
     }
 
     // ---------- directives ----------
@@ -1210,6 +1241,19 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         push(&mut out, "DIRECTIVES_NOYDIR", has("noydir"));
         push(&mut out, "DIRECTIVES_NOIMAGEINDEX", has("noimageindex"));
         push(&mut out, "DIRECTIVES_NOTRANSLATE", has("notranslate"));
+        // The Directives tab's "Index" and "Follow" filters are the presence side of the two
+        // issues above: they are STAT filters, so nothing tagged them and the tab could never
+        // select a page that simply allows indexing. `none` is shorthand for both directives.
+        push(
+            &mut out,
+            "DIRECTIVES_INDEX",
+            !has("noindex") && !has("none"),
+        );
+        push(
+            &mut out,
+            "DIRECTIVES_FOLLOW",
+            !has("nofollow") && !has("none"),
+        );
         // `DIRECTIVES_REFRESH` is a stat filter with no registry entry: it reports the stored
         // meta refresh, which `storeMetaRefresh` decides whether to keep.
         push(&mut out, "DIRECTIVES_REFRESH", page.meta_refresh.is_some());
@@ -1230,6 +1274,13 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     // ---------- hreflang ----------
     if marketing {
         let self_target = Some(page.address.clone());
+        // "Contains hreflang" is the presence side of the issue below; nothing produced it, so
+        // the filter could never select the pages that do carry annotations.
+        push(
+            &mut out,
+            "HREFLANG_CONTAINS_HREFLANG",
+            !page.hreflang.is_empty(),
+        );
         push(
             &mut out,
             "HREFLANG_MISSING_SELF_REFERENCE",
