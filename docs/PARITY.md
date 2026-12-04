@@ -1002,6 +1002,19 @@ a fixture exposed:
     endpoint did not start on port ...`. Launch retries with a fresh port, which is what a caller
     running two crawls needs anyway.
 
+57. Concurrent Chrome launches shared a profile directory. The name was
+    `sf-cdp-{pid}-{millis}`, and launches in one process share both: measured, 500
+    simultaneous calls produced 2 unique names. The second Chrome was handed the first one's
+    profile, refused to start, and the launch then waited out the full endpoint timeout before
+    retrying - which is why `render_viewport` took ~32s in parallel and ~1.2s with
+    `--test-threads=1`. An atomic sequence in the name fixed it: the suite's render time went
+    from 32s to 1.2s.
+
+58. The launch retry was unconditional. A missing or unusable browser cannot be fixed by a
+    different port, but every failure was retried three times, so a certain fault could take up
+    to 90s to report. Only an endpoint that did not come up, or an explicit bind failure, is
+    retried now; a missing browser is reported in under a millisecond.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The

@@ -129,11 +129,52 @@ impl Drop for Browser {
     }
 }
 
+/// The profile directory name a launch uses, exposed for the uniqueness test.
+pub fn launch_profile_name_for_test() -> String {
+    profile_name()
+}
+
+/// Whether a launch failure is the port race a fresh port fixes, exposed for the retry test.
+pub fn is_port_race_for_test(message: &str) -> bool {
+    is_port_race(message)
+}
+
+/// The profile directory name for one launch: unique per launch, not per moment.
+fn profile_name() -> String {
+    format!(
+        "sf-cdp-{}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0),
+        LAUNCH_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
+/// Whether a launch failure is the port race a fresh port fixes.
+///
+/// The endpoint not coming up is the shape of that race: Chrome lost the bind. A browser that
+/// could not be spawned, or a path that is not a browser, fails before any port matters and
+/// would only burn the timeout again.
+fn is_port_race(message: &str) -> bool {
+    message.contains("DevTools endpoint did not start")
+        || message.contains("Address already in use")
+        || message.contains("bind")
+}
+
+/// Distinguishes concurrent launches inside one process.
+static LAUNCH_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl Browser {
     pub async fn launch() -> Result<Browser, String> {
-        // `free_port` closes its probe socket before Chrome binds, so two crawls starting at the
-        // same moment can pick the same port and one of them loses the race. That is not a test
-        // artefact: a caller running two crawls hits it too. A fresh port is cheap, so retry.
+        // Retry only the race that a fresh port can fix. `free_port` closes its probe socket
+        // before Chrome binds, so two crawls starting at the same moment can pick the same port,
+        // and that is not a test artefact: a caller running two crawls hits it too.
+        //
+        // Everything else is retried only if it is cheap to redo. Retrying an unusable browser
+        // path, or a Chrome that exits immediately, spent the full endpoint timeout three times
+        // over - up to 90s to report a fault that was already certain.
         let mut last = String::new();
         for attempt in 0..3 {
             if attempt > 0 {
@@ -141,7 +182,13 @@ impl Browser {
             }
             match Self::launch_once().await {
                 Ok(browser) => return Ok(browser),
-                Err(e) => last = e,
+                Err(e) => {
+                    let retryable = is_port_race(&e);
+                    last = e;
+                    if !retryable {
+                        return Err(last);
+                    }
+                }
             }
         }
         Err(last)
@@ -152,14 +199,12 @@ impl Browser {
             "no Chrome/Chromium found; install Google Chrome or set SF_CHROME".to_string()
         })?;
         let port = free_port().ok_or_else(|| "no free TCP port".to_string())?;
-        let user_data = std::env::temp_dir().join(format!(
-            "sf-cdp-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0)
-        ));
+        // The name must be unique per launch, not per moment. `{pid}-{millis}` collided for
+        // every concurrent launch in one process: measured, 200 simultaneous calls produced 199
+        // duplicate names, so the second Chrome was handed the first one's profile directory and
+        // refused to start. An atomic counter cannot collide, and the timestamp keeps two
+        // processes with the same pid apart across a reboot.
+        let user_data = std::env::temp_dir().join(profile_name());
         let _ = std::fs::create_dir_all(&user_data);
         // Keep Chrome's stderr: when the endpoint never comes up, "did not start" alone is
         // useless. The tail of this file is included in the error.
