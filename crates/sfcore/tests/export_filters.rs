@@ -1115,3 +1115,63 @@ fn every_images_issue_filter_can_select_an_image_url() {
         "the row shows the display width of the embedding that matched"
     );
 }
+
+/// Only `background` / `background-image` declarations name a background image.
+///
+/// Every `url()` in a stylesheet was being read as one, so `@font-face src:url(font.woff2)`,
+/// `cursor:url(pointer.cur)`, `list-style-image` and `mask-image` all landed in the Images tab
+/// and were flagged `Background Images` - and, worse, requested as image links.
+#[test]
+fn only_background_declarations_name_a_background_image() {
+    let html = r#"<!doctype html><html><head><style>
+      @font-face { font-family: x; src: url('/font.woff2') format('woff2'); }
+      .cursor { cursor: url('/pointer.cur'), auto; }
+      .bullet { list-style-image: url('/bullet.png'); }
+      .mask { mask-image: url('/mask.png'); }
+      .colour { background-color: #fff; background-repeat: no-repeat; }
+      .hero { background-image: url('/bg.png'); }
+      .multi { background: url('/a.png') no-repeat, url('/b.png'); }
+      .data { background-image: url(data:image/png;base64,AAAA); }
+    </style></head><body>
+    <div style="background-image:url('/inline.png')"></div>
+    <div style="cursor:url('/inline-cursor.cur')"></div>
+    </body></html>"#;
+    let base = url::Url::parse("https://example.com/").unwrap();
+    let cfg = sfcore::config::SpiderConfig::default();
+    let ex = sfcore::extract::parse(html, &base, &cfg);
+    let found: Vec<&str> = ex
+        .background_image_urls
+        .iter()
+        .map(String::as_str)
+        .collect();
+
+    for expected in [
+        "/bg.png",
+        "/a.png",
+        "/b.png",
+        "/inline.png",
+        "data:image/png;base64,AAAA",
+    ] {
+        assert!(
+            found.contains(&expected),
+            "a background declaration must yield {expected}: {found:?}"
+        );
+    }
+    for rejected in [
+        "/font.woff2",
+        "/pointer.cur",
+        "/bullet.png",
+        "/mask.png",
+        "/inline-cursor.cur",
+    ] {
+        assert!(
+            !found.contains(&rejected),
+            "{rejected} is not a background image: {found:?}"
+        );
+    }
+    // Only the elements and blocks that actually declare a background count.
+    assert_eq!(
+        ex.background_images, 2,
+        "one style block and one inline element declare a background: {found:?}"
+    );
+}

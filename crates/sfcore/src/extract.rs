@@ -804,22 +804,34 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
         .is_some();
     ex.has_amp_boilerplate = html.contains("amp-boilerplate");
     ex.has_object_embed = doc.select(&sel("object, embed")).next().is_some();
-    ex.background_images = doc.select(&sel("[style*='background']")).count() as u32
-        + html.matches("background-image").count() as u32;
     // "Background Images" is a filter on the image URL, so the addresses matter, not the count.
+    //
+    // Only `background` / `background-image` declarations count. A stylesheet's `url()` is also
+    // used by `@font-face src`, `cursor`, `list-style-image` and `mask`; taking every `url(...)`
+    // put a font file in the Images tab and flagged it as a background image.
     let mut seen_bg: std::collections::BTreeSet<String> = Default::default();
+    let mut background_declarations: u32 = 0;
     for el in doc.select(&sel("[style]")) {
         if let Some(style) = el.value().attr("style") {
-            for url in css_urls(style) {
+            let urls = css_background_urls(style);
+            if !urls.is_empty() {
+                background_declarations += 1;
+            }
+            for url in urls {
                 seen_bg.insert(url);
             }
         }
     }
     for el in doc.select(&sel("style")) {
-        for url in css_urls(&el.inner_html()) {
+        let urls = css_background_urls(&el.inner_html());
+        if !urls.is_empty() {
+            background_declarations += 1;
+        }
+        for url in urls {
             seen_bg.insert(url);
         }
     }
+    ex.background_images = background_declarations;
     ex.background_image_urls = seen_bg.into_iter().collect();
     // A background image is requested like any other image, so it is an image link. Without this
     // the URL was never fetched, and `Background Images` - a filter on the resource - had no
@@ -1055,6 +1067,70 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
 }
 
 /// Every `url(...)` target in a CSS fragment, with quotes and whitespace trimmed.
+/// The `url(...)` targets of `background` / `background-image` declarations only.
+///
+/// The declaration decides, not the presence of a `url()`: `@font-face src:url(font.woff2)` is a
+/// font, `cursor:url(x.cur)` a pointer and `list-style-image:url(bullet.png)` a marker. Reading
+/// every `url(...)` as a background image put those in the Images tab and tagged them as
+/// Background Images.
+fn css_background_urls(css: &str) -> Vec<String> {
+    let lower = css.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i + "background".len() <= b.len() {
+        let Some(pos) = lower[i..].find("background") else {
+            break;
+        };
+        let at = i + pos;
+        // A declaration begins after `{`, `;`, `}` or at the start of an inline style value.
+        let mut prev = at;
+        while prev > 0 && b[prev - 1].is_ascii_whitespace() {
+            prev -= 1;
+        }
+        if prev > 0 && !matches!(b[prev - 1], b'{' | b';' | b'}') {
+            i = at + "background".len();
+            continue;
+        }
+        let mut j = at + "background".len();
+        while j < b.len() && b[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if lower[j..].starts_with("-image") {
+            j += "-image".len();
+            while j < b.len() && b[j].is_ascii_whitespace() {
+                j += 1;
+            }
+        }
+        if j >= b.len() || b[j] != b':' {
+            // `background-color`, `background-repeat` and friends name no URL.
+            i = at + "background".len();
+            continue;
+        }
+        let value_start = j + 1;
+        // The value ends at `;` or `}` outside parentheses, so `url(data:image/png;base64,..)`
+        // is not cut in half.
+        let mut k = value_start;
+        let mut depth = 0i32;
+        while k < b.len() {
+            match b[k] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                b';' | b'}' if depth <= 0 => break,
+                _ => {}
+            }
+            k += 1;
+        }
+        for url in css_urls(&css[value_start..k]) {
+            if !out.contains(&url) {
+                out.push(url);
+            }
+        }
+        i = k.max(at + "background".len());
+    }
+    out
+}
+
 fn css_urls(css: &str) -> Vec<String> {
     let mut out = Vec::new();
     let lower = css.to_ascii_lowercase();

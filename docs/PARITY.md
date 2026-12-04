@@ -671,6 +671,18 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     the tab's eight issue filters from `spec/filters.json` and requires each to select a row,
     failing with "Images filters that select no image URL: [...]" when any of the four is untagged.
 
+88. **Every `url()` in a stylesheet was treated as a background image.** `css_urls` scanned the
+    whole `<style>` block and every `style` attribute, so `@font-face src:url(font.woff2)`,
+    `cursor:url(pointer.cur)`, `list-style-image` and `mask-image` all became background images -
+    and, because background images are emitted as image links so the resource is fetched, the font
+    and the cursor file were *requested as images* and listed in the Images tab. Measured on a page
+    with one `@font-face`, one `list-style-image` and one `background-image`: the crawl fetched
+    `font.woff2`, `bullet.png` and `bg.png` and tagged all three `Background Images`. The
+    declaration now decides: `css_background_urls` reads only `background` / `background-image`
+    values, ends them at a `;` or `}` outside parentheses so `url(data:image/png;base64,..)` is not
+    cut, and the same page now fetches and tags only `bg.png`. Untagging by reverting to the
+    blanket scan fails with "/font.woff2 is not a background image".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
