@@ -605,6 +605,20 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     stays silent without a PageSpeed row. Reverting fails with "without a content-width
     measurement the sizing issue must stay silent".
 
+83. **The Images tab listed pages, not images, and merged every alt into one cell.** `rows_for`
+    filtered only by issue tag, never by whether the page belonged to the tab, so
+    `images:Missing Alt Text` returned the *document* that embedded the image - one row per page,
+    with the Alt Text cell holding every alt on that page joined by " | " - while the image URL,
+    which is the row the original lists, was never selected. `alt=""` and no `alt` attribute were
+    also collapsed: the findings were computed per document, so both appeared as the same page.
+    Rows now respect the tab's population, every embedded image is tagged on its own URL
+    (`IMAGES_MISSING_ALT_TEXT` for `alt=""`, `IMAGES_MISSING_ALT_ATTRIBUTE` for no attribute,
+    plus title and size findings), and an Images row carries that image's own alt and dimensions.
+    Measured on a three-image fixture: `Missing Alt Attribute` returns `absent.png`,
+    `Missing Alt Text` returns `empty.png`, and `good.png` lists its own description. Removing
+    the population check or reading the page-level alt fails the test with "the HTML page must
+    not be an Images row" and "the image's own alt, not the page's concatenation".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

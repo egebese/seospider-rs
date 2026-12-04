@@ -3,7 +3,7 @@
 
 use crate::config::SpiderConfig;
 use crate::content;
-use crate::model::{ContentKind, Crawl, Indexability, Page};
+use crate::model::{ContentKind, Crawl, ImageRow, Indexability, Page};
 use crate::spec;
 use crate::urls;
 use std::collections::{BTreeMap, BTreeSet};
@@ -168,22 +168,18 @@ pub fn find_filter_key(tab: &str, filter_label: &str) -> Option<String> {
 
 /// Pages in a tab + filter.
 pub fn rows_for<'a>(crawl: &'a Crawl, tab: &str, filter_key: Option<&str>) -> Vec<&'a Page> {
-    let key = filter_key;
     crawl
         .pages
         .iter()
         .filter(|p| {
-            if tab == "internal" || tab == "external" {
-                let want_internal = tab == "internal";
-                if p.is_internal != want_internal {
-                    return false;
-                }
-                return match key {
-                    Some(k) => p.issues.iter().any(|i| i == k),
-                    None => true,
-                };
+            // A tab only shows the population it accepts. Without this the Images tab exported
+            // the page that carries the images - `images:Missing Alt Text` returned the HTML
+            // document, with an Alt Text cell holding every alt on it joined by " | " - while
+            // the image URL itself, which is the row the original lists, was never selected.
+            if !tab_accepts(tab, p) {
+                return false;
             }
-            match key {
+            match filter_key {
                 Some(k) => p.issues.iter().any(|i| i == k),
                 None => true,
             }
@@ -241,6 +237,8 @@ fn tab_accepts(tab: &str, page: &crate::model::Page) -> bool {
         | "amp" | "structured_data" | "validation" => {
             page.is_internal && page.kind == ContentKind::Html
         }
+        // An Image row is an image URL; its alt, size and title come from the document that
+        // embedded it.
         "images" => page.kind == ContentKind::Image,
         "sitemaps" => true,
         _ => true,
@@ -503,6 +501,11 @@ pub fn columns_for_tab(tab: &str, cfg: &SpiderConfig) -> Vec<String> {
 }
 
 pub fn cell(page: &Page, column: &str) -> String {
+    cell_for_row(page, column, None)
+}
+
+/// As `cell`, for a row that represents one embedded image rather than the page.
+pub fn cell_for_row(page: &Page, column: &str, row_image: Option<&ImageRow>) -> String {
     let c = column.trim();
     match c {
         "Address" => page.address.clone(),
@@ -723,30 +726,44 @@ pub fn cell(page: &Page, column: &str) -> String {
         "URL Length" => page.address.chars().count().to_string(),
         "Pretty URL" => bool_label(urls::is_pretty(&page.address)),
         "Ugly URL" => bool_label(!urls::is_pretty(&page.address)),
-        "Alt Text" => page
-            .images
-            .iter()
-            .filter_map(|i| i.alt.clone())
-            .collect::<Vec<_>>()
-            .join(" | "),
-        "Image Title" => page
-            .images
-            .iter()
-            .filter_map(|i| i.title.clone())
-            .collect::<Vec<_>>()
-            .join(" | "),
-        "Width" => page
-            .images
-            .first()
-            .and_then(|i| i.width)
-            .map(|w| w.to_string())
-            .unwrap_or_default(),
-        "Height" => page
-            .images
-            .first()
-            .and_then(|i| i.height)
-            .map(|h| h.to_string())
-            .unwrap_or_default(),
+        // An Images-tab row is one image, so its alt and dimensions are that image's. On any
+        // other tab these cells describe the page and join every image's values.
+        "Alt Text" => match row_image {
+            Some(img) => img.alt.clone().unwrap_or_default(),
+            None => page
+                .images
+                .iter()
+                .filter_map(|i| i.alt.clone())
+                .collect::<Vec<_>>()
+                .join(" | "),
+        },
+        "Image Title" => match row_image {
+            Some(img) => img.title.clone().unwrap_or_default(),
+            None => page
+                .images
+                .iter()
+                .filter_map(|i| i.title.clone())
+                .collect::<Vec<_>>()
+                .join(" | "),
+        },
+        "Width" => match row_image {
+            Some(img) => img.width.map(|w| w.to_string()).unwrap_or_default(),
+            None => page
+                .images
+                .first()
+                .and_then(|i| i.width)
+                .map(|w| w.to_string())
+                .unwrap_or_default(),
+        },
+        "Height" => match row_image {
+            Some(img) => img.height.map(|h| h.to_string()).unwrap_or_default(),
+            None => page
+                .images
+                .first()
+                .and_then(|i| i.height)
+                .map(|h| h.to_string())
+                .unwrap_or_default(),
+        },
         "Display Dimensions (WxH)" => page
             .images
             .first()
@@ -1275,11 +1292,44 @@ pub fn tab_rows(
         return Ok((stem, columns, rows));
     }
     let pages = rows_for_filter(crawl, &tab, filter_key.as_deref());
+    // The Images tab lists image URLs, and one URL can be embedded by several pages with
+    // different alt text, so its row carries the values from the embedding that matched.
+    if tab == "images" {
+        let rows: Vec<Vec<String>> = pages
+            .iter()
+            .filter(|p| p.kind == ContentKind::Image)
+            .map(|p| {
+                let embedding = image_row_for(crawl, p);
+                columns
+                    .iter()
+                    .map(|c| cell_for_row(p, c, embedding.as_ref()))
+                    .collect()
+            })
+            .collect();
+        return Ok((stem, columns, rows));
+    }
     let rows: Vec<Vec<String>> = pages
         .iter()
         .map(|p| columns.iter().map(|c| cell(p, c)).collect())
         .collect();
     Ok((stem, columns, rows))
+}
+
+/// The embedded-image row that points at `image`, from the first internal document that uses it.
+fn image_row_for(crawl: &Crawl, image: &Page) -> Option<ImageRow> {
+    for page in &crawl.pages {
+        if !page.is_internal || page.kind != crate::model::ContentKind::Html {
+            continue;
+        }
+        let base = url::Url::parse(&page.address).ok()?;
+        for img in &page.images {
+            let resolved = crate::urls::resolve(&base, &img.src, false)?;
+            if crate::urls::normalize(&resolved) == image.address {
+                return Some(img.clone());
+            }
+        }
+    }
+    None
 }
 
 pub fn export_tab(
@@ -1336,6 +1386,20 @@ pub fn export_tab(
                         | "Link Score" => "0".to_string(),
                         _ => String::new(),
                     })
+                    .collect()
+            })
+            .collect()
+    } else if tab == "images" {
+        // One row per image URL, carrying the values from the embedding that matched it.
+        let pages = rows_for_filter(crawl, &tab, filter_key.as_deref());
+        pages
+            .iter()
+            .filter(|p| p.kind == ContentKind::Image)
+            .map(|p| {
+                let embedding = image_row_for(crawl, p);
+                columns
+                    .iter()
+                    .map(|c| cell_for_row(p, c, embedding.as_ref()))
                     .collect()
             })
             .collect()

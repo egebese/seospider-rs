@@ -611,3 +611,165 @@ fn the_duplicate_title_filter_resolves_by_its_key() {
         Some("TITLE_DUPLICATE".to_string())
     );
 }
+
+/// The Images tab lists image URLs, and `alt=""` is a different finding from no `alt`.
+///
+/// Rows used to come from the page carrying the image, so `Images: Missing Alt Text` exported
+/// the HTML document with every alt joined by " | " - and the image URL, the row the original
+/// lists, was never selected at all.
+#[test]
+fn the_images_tab_lists_image_urls_with_their_own_alt() {
+    use sfcore::model::{ContentKind, Crawl, ImageRow, Page};
+    let mut page = Page::new("https://example.com/");
+    page.kind = ContentKind::Html;
+    page.is_internal = true;
+    page.status_code = 200;
+    page.images = vec![
+        ImageRow {
+            page: "https://example.com/".into(),
+            src: "/absent.png".into(),
+            alt: None,
+            ..ImageRow::default()
+        },
+        ImageRow {
+            page: "https://example.com/".into(),
+            src: "/empty.png".into(),
+            alt: Some(String::new()),
+            ..ImageRow::default()
+        },
+        ImageRow {
+            page: "https://example.com/".into(),
+            src: "/good.png".into(),
+            alt: Some("a description".into()),
+            ..ImageRow::default()
+        },
+    ];
+    let image = |path: &str, tags: &[&str]| {
+        let mut p = Page::new(&format!("https://example.com{path}"));
+        p.kind = ContentKind::Image;
+        p.is_internal = true;
+        p.status_code = 200;
+        p.issues = tags.iter().map(|t| (*t).to_string()).collect();
+        p
+    };
+    let crawl = Crawl {
+        pages: vec![
+            page,
+            image("/absent.png", &["IMAGES_MISSING_ALT_ATTRIBUTE"]),
+            image("/empty.png", &["IMAGES_MISSING_ALT_TEXT"]),
+            image("/good.png", &[]),
+        ],
+        ..Crawl::default()
+    };
+    let cfg = sfcore::config::SpiderConfig::default();
+
+    let (_stem, _, rows) =
+        sfcore::exports::tab_rows(&crawl, &cfg, "Images", "Missing Alt Attribute")
+            .expect("images tab");
+    assert_eq!(rows.len(), 1, "one image lacks the attribute: {rows:?}");
+    assert!(
+        rows[0][0].ends_with("/absent.png"),
+        "the row is the image URL, not the page: {rows:?}"
+    );
+
+    let (_stem, _, rows) =
+        sfcore::exports::tab_rows(&crawl, &cfg, "Images", "Missing Alt Text").expect("images tab");
+    assert_eq!(rows.len(), 1, "one image has empty alt text: {rows:?}");
+    assert!(
+        rows[0][0].ends_with("/empty.png"),
+        "alt=\"\" is the empty-alt finding: {rows:?}"
+    );
+
+    // The alt column on an image row is that image's alt, not the page's joined list.
+    let (_stem, columns, rows) =
+        sfcore::exports::tab_rows(&crawl, &cfg, "Images", "All").expect("images tab");
+    let alt_at = columns
+        .iter()
+        .position(|c| c == "Alt Text")
+        .expect("Alt Text column");
+    let good = rows
+        .iter()
+        .find(|r| r[0].ends_with("/good.png"))
+        .expect("good.png listed");
+    assert_eq!(
+        good[alt_at], "a description",
+        "the image's own alt, not the page's concatenation"
+    );
+    let absent = rows
+        .iter()
+        .find(|r| r[0].ends_with("/absent.png"))
+        .expect("absent.png listed");
+    assert_eq!(absent[alt_at], "", "no attribute means no alt value");
+
+    // The population check: the page that embeds the images is not an Images-tab row. Without
+    // it the All filter also lists every HTML page, and an issue filter lists the document that
+    // carries the offending image instead of the image.
+    assert!(
+        !rows.iter().any(|r| r[0] == "https://example.com/"),
+        "the HTML page must not be an Images row: {rows:?}"
+    );
+    let page_with_image = {
+        let mut p = Page::new("https://example.com/other");
+        p.kind = ContentKind::Html;
+        p.is_internal = true;
+        p.issues = vec!["IMAGES_MISSING_ALT_TEXT".into()];
+        p
+    };
+    let with_page = Crawl {
+        pages: crawl
+            .pages
+            .iter()
+            .cloned()
+            .chain([page_with_image])
+            .collect(),
+        ..Crawl::default()
+    };
+    let (_stem, _, rows) =
+        sfcore::exports::tab_rows(&with_page, &cfg, "Images", "Missing Alt Text")
+            .expect("images tab");
+    assert_eq!(
+        rows.len(),
+        1,
+        "a document tagged with the issue is not an image row: {rows:?}"
+    );
+    assert!(
+        rows[0][0].ends_with("/empty.png"),
+        "the row is the image, not the document that embeds it: {rows:?}"
+    );
+
+    // The gate that makes this true for every tab: a tab only shows the population it accepts.
+    // An image URL carrying a title finding is not a Page Titles row, and an external page is not
+    // an Internal row.
+    let mut img_with_title = Page::new("https://example.com/logo.png");
+    img_with_title.kind = ContentKind::Image;
+    img_with_title.is_internal = true;
+    img_with_title.issues = vec!["TITLE_MISSING".into()];
+    let mut external = Page::new("https://other.example/x");
+    external.kind = ContentKind::Html;
+    external.is_internal = false;
+    external.issues = vec!["TITLE_MISSING".into()];
+    let mixed = Crawl {
+        pages: vec![img_with_title, external],
+        ..Crawl::default()
+    };
+    let (_stem, _, titles) =
+        sfcore::exports::tab_rows(&mixed, &cfg, "Page Titles", "Missing").expect("page titles");
+    assert!(
+        titles.is_empty(),
+        "neither an image nor an external page is a Page Titles row: {titles:?}"
+    );
+    let (_stem, _, internal) =
+        sfcore::exports::tab_rows(&mixed, &cfg, "Internal", "All").expect("internal");
+    // The Internal tab lists every internal URL, resources included; the external page is not
+    // one of them.
+    assert!(
+        !internal
+            .iter()
+            .any(|r| r[0].starts_with("https://other.example/")),
+        "the external page must not appear on the Internal tab: {internal:?}"
+    );
+    assert!(
+        internal.iter().any(|r| r[0].ends_with("/logo.png")),
+        "an internal resource is an Internal-tab row: {internal:?}"
+    );
+}

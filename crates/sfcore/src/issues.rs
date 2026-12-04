@@ -73,7 +73,73 @@ pub fn analyze(crawl: &mut Crawl, cfg: &SpiderConfig) {
         page.issues = issues;
         page.issue_priority_top = highest_priority(&page.issues);
     }
+    tag_image_urls(crawl);
     crawl.recompute_inlink_percentages();
+}
+
+/// Carry the alt, size and title findings onto the image URLs themselves.
+///
+/// The Images tab lists image URLs - its columns are Width, Height, Alt Text, Image Size - but
+/// the findings are computed from the markup of the document that embeds them, so they were
+/// tagged onto the HTML page and the tab had no row carrying them. `images:Missing Alt Text`
+/// returned the document (one Alt Text cell joined with " | " for every image on it) instead of
+/// the image, and the image URL showed nothing.
+fn tag_image_urls(crawl: &mut Crawl) {
+    use crate::model::ContentKind;
+    let mut by_src: std::collections::HashMap<String, Vec<String>> = Default::default();
+    for page in &crawl.pages {
+        if !page.is_internal || page.kind != ContentKind::Html {
+            continue;
+        }
+        let mut found: Vec<String> = Vec::new();
+        for img in &page.images {
+            // Resolve against the document so a relative `src` matches the crawled URL.
+            let Some(base) = url::Url::parse(&page.address).ok() else {
+                continue;
+            };
+            let Some(resolved) = crate::urls::resolve(&base, &img.src, false) else {
+                continue;
+            };
+            let target = crate::urls::normalize(&resolved);
+            let mut tags: Vec<String> = Vec::new();
+            match img.alt.as_deref() {
+                // `alt=""` is the deliberate "decorative image" and is a different finding from
+                // an image with no alt attribute at all.
+                None => tags.push("IMAGES_MISSING_ALT_ATTRIBUTE".into()),
+                Some("") => tags.push("IMAGES_MISSING_ALT_TEXT".into()),
+                Some(_) => {}
+            }
+            if img.title.as_deref().unwrap_or("").is_empty() {
+                tags.push("IMAGES_MISSING_IMAGE_TITLE".into());
+            }
+            if img.width.is_none() || img.height.is_none() {
+                tags.push("IMAGES_MISSING_SIZE_ATTRIBUTES".into());
+            }
+            if !tags.is_empty() {
+                found.extend(tags.iter().cloned());
+                by_src.entry(target).or_default().extend(tags);
+            }
+        }
+        // The document keeps its own broad tags: `IMAGES_MISSING_ALT_TEXT` on a page means "this
+        // page has at least one image without alt text", which the Internal tab exports.
+        let _ = &found;
+    }
+    for page in &mut crawl.pages {
+        if page.kind != ContentKind::Image {
+            continue;
+        }
+        let Some(tags) = by_src.get(&page.address) else {
+            continue;
+        };
+        for tag in tags {
+            if !page.issues.contains(tag) {
+                page.issues.push(tag.clone());
+            }
+        }
+        page.issues.sort();
+        page.issues.dedup();
+        page.issue_priority_top = highest_priority(&page.issues);
+    }
 }
 
 /// `HIGH` / `MEDIUM` (priority) and `ISSUE` / `WARNING` / `OPPORTUNITY` (type) are filters
