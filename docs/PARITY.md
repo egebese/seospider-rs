@@ -712,6 +712,21 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     export uses. The regression builds two extractors and two searches and asserts the exact page
     set per slot; removing either loop fails naming its key.
 
+92. **The three custom rule sets were never configurable.** The distribution keeps them beside
+    `crawlConfig` in their own objects - `customExtractionConfig.filters`,
+    `customSearchConfig.searches`, `customJavaScriptConfig.jsSnippets` - but `merge_config_file`
+    read only `crawlConfig`, so a profile's custom extraction, search and JavaScript rules were
+    silently dropped, and a profile that configured *only* custom rules was refused as "not a
+    crawl config file". Three further mismatches sat behind that: a CSS selector is `CSSPATH` (not
+    our invented `css`), a search rule names its pattern `query` and its kind `mode` (`TEXT` or
+    `REGEX`), and a snippet's body is `javascript` with `type` deciding whether it produces a
+    column. With those fixed, Custom JavaScript extraction is **implemented** rather than absent:
+    the snippets run against the live page over DevTools, `seoSpider.data(...)` fills the column
+    and `seoSpider.error(...)` reports a failure, an ACTION snippet gets no column, and unnamed
+    snippets are numbered so two of them cannot overwrite one cell. Verified end to end in Chrome:
+    `3`, the page title, a `window` value the served HTML does not contain, and
+    `ERROR: deliberate failure`.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
@@ -800,10 +815,10 @@ a fixture exposed:
   Spelling & Grammar report exist and read the page fields, but nothing fills them in this port,
   so they stay empty rather than reporting a clean page. `spellingAndGrammarMode` is accepted and
   has no effect until a service is wired.
-- Custom JavaScript extraction is not implemented: it needs the rendered page and a DevTools
-  script run, which this port does not do yet. `CUSTOM_JAVASCRIPT_N` is therefore never produced,
-  and the `Custom JS` columns stay empty. The config and the columns exist so the surface matches,
-  but no value is invented for them.
+- Custom JavaScript snippets run over DevTools in RENDER mode only; a STANDARD crawl has no
+  page to evaluate them against, so their columns stay empty there. `seoSpider.saveText` and
+  `saveUrls` are accepted and do nothing: writing files from a snippet needs a policy this port
+  does not have.
 - `spec/mcp_tools.json` carries every tool's name and description but not its input schema: the
   distribution builds each schema from a `%s` template filled at run time, sometimes from
   expressions rather than literals, so a general extractor would guess. The argument names were

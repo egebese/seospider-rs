@@ -426,16 +426,21 @@ pub fn columns_for_tab(tab: &str, cfg: &SpiderConfig) -> Vec<String> {
         "custom_search" => {
             for cs in &cfg.custom_search {
                 cols.push(if cs.name.is_empty() {
-                    cs.term.clone()
+                    cs.query.clone()
                 } else {
                     cs.name.clone()
                 });
             }
         }
         "custom_javascript" => {
-            for cj in &cfg.custom_javascript {
+            // Only EXTRACTION snippets give a page a column; an ACTION snippet acts on the page
+            // and has none.
+            for (i, cj) in cfg.custom_javascript.iter().enumerate() {
+                if cj.kind != crate::config::SnippetType::Extraction {
+                    continue;
+                }
                 cols.push(if cj.name.is_empty() {
-                    "Custom JS".into()
+                    format!("Custom JS {}", i + 1)
                 } else {
                     cj.name.clone()
                 });

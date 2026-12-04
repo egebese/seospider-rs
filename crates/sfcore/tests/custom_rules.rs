@@ -1,0 +1,163 @@
+//! The three custom rule sets the distribution keeps beside `crawlConfig`.
+//!
+//! They live in their own config objects (`customExtractionConfig.filters`,
+//! `customSearchConfig.searches`, `customJavaScriptConfig.jsSnippets`), not as flat crawl keys, so
+//! reading only `crawlConfig` left every rule silently unconfigured: no error, no values.
+
+use sfcore::config::{SearchMode, SearchScope, SnippetType, SpiderConfig};
+
+fn profile(json: &str) -> SpiderConfig {
+    let value: serde_json::Value = serde_json::from_str(json).expect("json");
+    let mut cfg = SpiderConfig::default();
+    cfg.merge_config_file("profile.json", &value)
+        .expect("merge");
+    cfg
+}
+
+#[test]
+fn the_three_custom_sections_load_from_a_profile() {
+    let cfg = profile(
+        r#"{
+      "configVersion": "25.2.0",
+      "crawlConfig": {"crawlerMode": "RENDER"},
+      "customExtractionConfig": {"filters": [
+        {"name": "Price", "extractionType": "CSSPATH", "expression": ".price"},
+        {"name": "Bad", "extractionType": "XPATH", "expression": "//h1"}
+      ]},
+      "customSearchConfig": {"searches": [
+        {"name": "Hrefs", "mode": "REGEX", "query": "href=", "scope": "HTML"},
+        {"name": "Plain", "mode": "TEXT", "query": "sale", "caseSensitiveTextSearch": true}
+      ]},
+      "customJavaScriptConfig": {"jsSnippets": [
+        {"type": "EXTRACTION", "javascript": "return document.title;"},
+        {"type": "ACTION", "javascript": "document.body.click();"}
+      ]}
+    }"#,
+    );
+    assert_eq!(cfg.crawler_mode, sfcore::config::CrawlerMode::Render);
+    assert_eq!(cfg.custom_extraction.len(), 2, "both extractors");
+    assert_eq!(cfg.custom_extraction[0].name, "Price");
+    assert_eq!(
+        cfg.custom_extraction[0].extraction_type,
+        sfcore::config::ExtractionType::CssPath,
+        "the distribution spells a CSS selector CSSPATH"
+    );
+    assert_eq!(
+        cfg.custom_extraction[1].extraction_type,
+        sfcore::config::ExtractionType::Xpath
+    );
+
+    assert_eq!(cfg.custom_search.len(), 2);
+    assert_eq!(
+        cfg.custom_search[0].query, "href=",
+        "the pattern is `query`"
+    );
+    assert_eq!(cfg.custom_search[0].mode, SearchMode::Regex);
+    assert_eq!(cfg.custom_search[0].scope, SearchScope::Html);
+    assert_eq!(cfg.custom_search[1].mode, SearchMode::Text);
+    assert!(cfg.custom_search[1].case_sensitive);
+
+    assert_eq!(cfg.custom_javascript.len(), 2);
+    assert_eq!(cfg.custom_javascript[0].kind, SnippetType::Extraction);
+    assert_eq!(
+        cfg.custom_javascript[0].javascript,
+        "return document.title;"
+    );
+    assert!(cfg.custom_javascript[0].enabled);
+    assert_eq!(cfg.custom_javascript[1].kind, SnippetType::Action);
+}
+
+/// A profile that configures only custom rules is still a profile.
+#[test]
+fn a_profile_with_only_custom_sections_is_accepted() {
+    let cfg = profile(
+        r#"{"customSearchConfig": {"searches": [{"name": "X", "mode": "TEXT", "query": "a"}]}}"#,
+    );
+    assert_eq!(cfg.custom_search.len(), 1);
+    assert_eq!(cfg.custom_search[0].query, "a");
+}
+
+/// A snippet without a name still gets its own column, and an action gets none.
+#[test]
+fn unnamed_snippets_get_numbered_columns_and_actions_get_none() {
+    let cfg = profile(
+        r#"{"customJavaScriptConfig": {"jsSnippets": [
+          {"type": "EXTRACTION", "javascript": "return 1;"},
+          {"type": "ACTION", "javascript": "void 0;"},
+          {"type": "EXTRACTION", "javascript": "return 2;"}
+        ]}}"#,
+    );
+    let columns = sfcore::exports::columns_for_tab("custom_javascript", &cfg);
+    assert!(
+        columns.iter().any(|c| c == "Custom JS 1"),
+        "the first snippet's column: {columns:?}"
+    );
+    assert!(
+        columns.iter().any(|c| c == "Custom JS 3"),
+        "the third slot keeps its number: {columns:?}"
+    );
+    assert!(
+        !columns.iter().any(|c| c.starts_with("Custom JS 2")),
+        "an ACTION snippet has no column: {columns:?}"
+    );
+}
+
+/// The custom JavaScript extractors run against the live page, and `seoSpider` works.
+///
+/// This is the only proof that the tab produces real values: the snippets are executed in Chrome
+/// and their results must be the page's own, including the error channel the distribution's API
+/// provides. Skipped only when no browser is installed.
+#[tokio::test]
+async fn custom_javascript_extractors_return_the_pages_own_values() {
+    if sfcore::cdp::find_chrome().is_none() {
+        eprintln!("SKIPPED custom_rules: no Chrome/Chromium found (set SF_CHROME)");
+        return;
+    }
+    let body = r#"<!doctype html><html><head><title>Custom JS fixture title</title></head><body>
+<a href="/a">1</a><a href="/b">2</a><a href="/c">3</a>
+<script>window.__marker = 'runtime-value';</script>
+</body></html>"#;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = axum::Router::new().fallback(move |_r: axum::extract::Request| async move {
+        axum::response::Response::builder()
+            .header("content-type", "text/html")
+            .body(axum::body::Body::from(body))
+            .unwrap()
+    });
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let cfg = profile(
+        r#"{"customJavaScriptConfig": {"jsSnippets": [
+          {"type": "EXTRACTION", "javascript": "return seoSpider.data(document.querySelectorAll('a').length);"},
+          {"type": "EXTRACTION", "javascript": "return document.title;"},
+          {"type": "EXTRACTION", "javascript": "return seoSpider.data(window.__marker);"},
+          {"type": "EXTRACTION", "javascript": "seoSpider.error('deliberate failure');"},
+          {"type": "ACTION", "javascript": "document.body.dataset.acted = 'yes';"}
+        ]}}"#,
+    );
+    let url = format!("http://{addr}/");
+    let rendered = sfcore::render::render(&cfg, &url, None).await;
+    assert!(
+        rendered.error.is_none(),
+        "the render itself failed: {:?}",
+        rendered.error
+    );
+
+    let got = |k: &str| rendered.custom_js.get(k).cloned().unwrap_or_default();
+    assert_eq!(got("Custom JS 1"), "3", "seoSpider.data carried the count");
+    assert_eq!(got("Custom JS 2"), "Custom JS fixture title");
+    assert_eq!(got("Custom JS 3"), "runtime-value");
+    assert_eq!(
+        got("Custom JS 4"),
+        "ERROR: deliberate failure",
+        "seoSpider.error is reported, not swallowed"
+    );
+    assert!(
+        !rendered.custom_js.contains_key("Custom JS 5"),
+        "an ACTION snippet has no column: {:?}",
+        rendered.custom_js.keys().collect::<Vec<_>>()
+    );
+}

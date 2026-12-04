@@ -19,6 +19,61 @@ pub struct RenderResult {
     pub debug: Vec<String>,
     pub screenshot: Option<Vec<u8>>,
     pub error: Option<String>,
+    /// One value per configured custom JavaScript extractor, keyed by the column it belongs to.
+    ///
+    /// The Spider's Custom JavaScript tab runs a snippet per URL and reports what it returns;
+    /// there is no way to produce those values without executing them, so they are read from the
+    /// live page rather than invented.
+    pub custom_js: std::collections::BTreeMap<String, String>,
+}
+
+/// Wrap a configured snippet so Chrome evaluates exactly what the user typed.
+///
+/// The snippet arrives as a JSON string literal, so no character in it needs escaping here. It is
+/// tried as an expression first (`document.title`, `document.querySelectorAll('a').length`) and
+/// as a function body second, which is what a snippet containing `return` needs.
+fn custom_js_expression(code: &str) -> String {
+    let src = serde_json::to_string(code).unwrap_or_else(|_| "\"\"".to_string());
+    // The distribution's snippets record their result through a small API rather than returning
+    // it: `seoSpider.data(value)` for the column, `seoSpider.error(message)` for a failure. That
+    // object is provided here, on `window` as well as in scope, so a snippet written either way
+    // produces the same column.
+    format!(
+        r#"(function(){{
+  var __data = [], __errors = [];
+  var seoSpider = {{
+    data: function(){{ for (var i = 0; i < arguments.length; i++) __data.push(arguments[i]); }},
+    error: function(m){{ __errors.push(String(m)); }},
+    saveText: function(){{}}, saveUrls: function(){{}}, loadScript: function(){{}}
+  }};
+  var prev = window.__seoSpider;
+  window.__seoSpider = seoSpider;
+  var s = {src};
+  try {{
+    var r = new Function('seoSpider', s)(seoSpider);
+    if (r !== undefined && r !== null) {{ return r; }}
+  }} catch (e) {{
+    if (!__errors.length) {{ __errors.push((e && e.message) || String(e)); }}
+  }} finally {{
+    if (prev === undefined) {{ delete window.__seoSpider; }} else {{ window.__seoSpider = prev; }}
+  }}
+  if (__errors.length) {{ return 'ERROR: ' + __errors.join('; '); }}
+  if (!__data.length) {{ return ''; }}
+  return __data.length === 1 ? __data[0] : JSON.stringify(__data);
+}})()"#
+    )
+}
+
+/// A CDP result as the text a column shows: strings as-is, numbers and booleans plainly, and
+/// anything structured as JSON.
+fn cdp_value_to_string(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::Null => String::new(),
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Bool(b) => b.to_string(),
+        serde_json::Value::Number(n) => n.to_string(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
 }
 
 /// Candidate browser binaries, in preference order.
@@ -170,6 +225,65 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
         });
         return result;
     }
+    // `--dump-dom` serialises the page and exits; it cannot evaluate a snippet. The custom
+    // JavaScript extractors need a live page, so they run in a second DevTools visit. Doing
+    // nothing here left the Custom JavaScript columns empty with no error, which reads like a
+    // clean result.
+    let extractors: Vec<&crate::config::CustomJavascript> = cfg
+        .custom_javascript
+        .iter()
+        .filter(|cj| {
+            cj.enabled
+                && cj.kind == crate::config::SnippetType::Extraction
+                && !cj.javascript.trim().is_empty()
+        })
+        .take(100)
+        .collect();
+    if !extractors.is_empty() {
+        match crate::cdp::Browser::launch().await {
+            Ok(browser) => {
+                match browser.open(url).await {
+                    Ok(mut target) => {
+                        if let Err(e) = target.goto(url, 0).await {
+                            result
+                                .errors
+                                .push(format!("custom JavaScript: navigation failed: {e}"));
+                        } else {
+                            for (slot, cj) in extractors.iter().enumerate() {
+                                let column = if cj.name.is_empty() {
+                                    format!("Custom JS {}", slot + 1)
+                                } else {
+                                    cj.name.clone()
+                                };
+                                let value = match target
+                                    .evaluate(&custom_js_expression(&cj.javascript))
+                                    .await
+                                {
+                                    Ok(v) => cdp_value_to_string(&v),
+                                    Err(e) => {
+                                        result
+                                            .errors
+                                            .push(format!("custom JavaScript '{column}': {e}"));
+                                        String::new()
+                                    }
+                                };
+                                result.custom_js.insert(column, value);
+                            }
+                        }
+                        target.close().await;
+                    }
+                    Err(e) => result
+                        .errors
+                        .push(format!("custom JavaScript: could not open a target: {e}")),
+                }
+                //  kills its child on drop; there is nothing else to close.
+            }
+            Err(e) => result
+                .errors
+                .push(format!("custom JavaScript: no browser: {e}")),
+        }
+    }
+
     if !cfg.enable_console_log {
         return result;
     }

@@ -1358,12 +1358,12 @@ fn the_custom_slot_filters_select_the_pages_their_slot_matched() {
         custom_search: vec![
             CustomSearch {
                 name: "mentions-sale".into(),
-                term: "sale".into(),
+                query: "sale".into(),
                 ..Default::default()
             },
             CustomSearch {
                 name: String::new(),
-                term: "clearance".into(),
+                query: "clearance".into(),
                 ..Default::default()
             },
         ],

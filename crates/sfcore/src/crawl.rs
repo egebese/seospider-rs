@@ -283,6 +283,11 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                         // can store it and hash it; without this the Markdown and
                                         // the `extractHashValue` MD5 both used the served bytes.
                                         ex.rendered_html = Some(rendered.html.clone());
+                                        // The custom JavaScript extractors ran against the live
+                                        // page; their values belong to this page's columns.
+                                        for (k, v) in &rendered.custom_js {
+                                            ex.custom_js.insert(k.clone(), v.clone());
+                                        }
                                         if cfg.store_rendered_html {
                                             ex.text = rex.text.clone();
                                         }
@@ -430,7 +435,7 @@ fn apply_custom(cfg: &SpiderConfig, html: &str, ex: &mut Extraction) {
     // custom extraction: CSS selectors or regexes over the served HTML
     for ce in &cfg.custom_extraction {
         let value = match ce.extraction_type {
-            crate::config::ExtractionType::Css => {
+            crate::config::ExtractionType::CssPath => {
                 if let Ok(selector) = scraper::Selector::parse(&ce.expression) {
                     let doc = scraper::Html::parse_document(html);
                     let mut out = Vec::new();
@@ -474,24 +479,31 @@ fn apply_custom(cfg: &SpiderConfig, html: &str, ex: &mut Extraction) {
         );
     }
     for cs in &cfg.custom_search {
-        if cs.term.is_empty() {
+        if cs.query.is_empty() {
             continue;
         }
-        let count = if cs.is_regex {
-            regex::Regex::new(&cs.term)
-                .map(|re| re.find_iter(&ex.text).count() as u32)
+        // `scope` decides what is searched. HTML is the page source the crawler fetched,
+        // PAGE_TEXT the visible text; the default was the visible text for every rule, so a rule
+        // written against the markup counted nothing.
+        let haystack: &str = match cs.scope {
+            crate::config::SearchScope::Html => html,
+            _ => &ex.text,
+        };
+        let count = if cs.mode == crate::config::SearchMode::Regex {
+            regex::Regex::new(&cs.query)
+                .map(|re| re.find_iter(haystack).count() as u32)
                 .unwrap_or(0)
         } else if cs.case_sensitive {
-            ex.text.matches(&cs.term).count() as u32
+            haystack.matches(&cs.query).count() as u32
         } else {
-            ex.text
+            haystack
                 .to_ascii_lowercase()
-                .matches(&cs.term.to_ascii_lowercase())
+                .matches(&cs.query.to_ascii_lowercase())
                 .count() as u32
         };
         ex.custom_search.insert(
             if cs.name.is_empty() {
-                cs.term.clone()
+                cs.query.clone()
             } else {
                 cs.name.clone()
             },

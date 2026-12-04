@@ -66,9 +66,14 @@ pub enum StorageMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ExtractionType {
+    /// The distribution calls a CSS selector `CSSPATH`; `css` was an invented spelling, so a
+    /// configuration file written for the original failed to parse as one.
     #[default]
-    Css,
+    #[serde(rename = "CSSPATH", alias = "css", alias = "CSS")]
+    CssPath,
+    #[serde(rename = "XPATH")]
     Xpath,
+    #[serde(rename = "REGEX")]
     Regex,
 }
 
@@ -94,7 +99,7 @@ impl Default for CustomExtraction {
     fn default() -> Self {
         Self {
             name: String::new(),
-            extraction_type: ExtractionType::Css,
+            extraction_type: ExtractionType::CssPath,
             expression: String::new(),
             extractor: ExtractorSource::Html,
             extract_text: true,
@@ -107,24 +112,84 @@ impl Default for CustomExtraction {
 #[derive(Default)]
 pub struct CustomSearch {
     pub name: String,
-    pub term: String,
-    pub is_regex: bool,
+    /// The pattern. The distribution calls it `query`; `term` is the older spelling here.
+    #[serde(alias = "term")]
+    pub query: String,
+    /// `mode` in the distribution: `REGEX` or `TEXT`.
+    #[serde(alias = "isRegex")]
+    pub mode: SearchMode,
+    /// What the query is matched against: the page source (`HTML`, the default), the visible
+    /// text (`PAGE_TEXT`), or one of the narrower scopes.
+    #[serde(default)]
+    pub scope: SearchScope,
+    /// `caseSensitiveTextSearch` in the distribution: only the TEXT mode uses it.
+    #[serde(alias = "caseSensitiveTextSearch", default)]
     pub case_sensitive: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SearchScope {
+    #[default]
+    #[serde(rename = "HTML")]
+    Html,
+    #[serde(rename = "PAGE_TEXT")]
+    PageText,
+    #[serde(rename = "PAGE_TEXT_NO_ANCHORS")]
+    PageTextNoAnchors,
+    #[serde(rename = "HTML_HEAD")]
+    HtmlHead,
+    #[serde(rename = "HTML_BODY")]
+    HtmlBody,
+    #[serde(rename = "XPATH")]
+    XPath,
+    #[serde(rename = "CONTENT_AREA")]
+    ContentArea,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SearchMode {
+    #[default]
+    #[serde(rename = "TEXT")]
+    Text,
+    #[serde(rename = "REGEX")]
+    Regex,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CustomJavascript {
+    /// The column name. The distribution derives it from the snippet itself, so it may be empty.
+    #[serde(default)]
     pub name: String,
-    pub code: String,
+    /// `javascript` in the distribution: the body of a plain function run in the page.
+    #[serde(alias = "code")]
+    pub javascript: String,
+    /// `EXTRACTION` gives the page a value in a column; `ACTION` only acts on the page.
+    #[serde(rename = "type", default)]
+    pub kind: SnippetType,
+    #[serde(default = "yes")]
     pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SnippetType {
+    #[default]
+    #[serde(rename = "EXTRACTION")]
+    Extraction,
+    #[serde(rename = "ACTION")]
+    Action,
 }
 
 impl Default for CustomJavascript {
     fn default() -> Self {
         Self {
             name: String::new(),
-            code: String::new(),
+            javascript: String::new(),
+            kind: SnippetType::Extraction,
             enabled: true,
         }
     }
@@ -926,7 +991,37 @@ impl SpiderConfig {
         let Some(map) = value.as_object() else {
             return Err(Self::invalid_config_error(name));
         };
-        let state = map.contains_key("crawlConfig") || map.contains_key("configVersion");
+        // A profile written by the original has a `configVersion` and one object per section.
+        // Keying the shape off `crawlConfig` alone refused a file that configured only custom
+        // rules, and then read none of them.
+        const SECTIONS: [&str; 4] = [
+            "crawlConfig",
+            "customExtractionConfig",
+            "customSearchConfig",
+            "customJavaScriptConfig",
+        ];
+        let state = map.contains_key("configVersion")
+            || SECTIONS.iter().any(|s| map.contains_key(*s))
+            || map.contains_key("internalUrlConfig");
+        // The three custom rule sets are siblings of `crawlConfig`, each in its own object with
+        // its own list key. They are not flat crawl settings, and reading only `crawlConfig` left
+        // every custom extraction, search and JavaScript rule silently unconfigured.
+        let custom_list = |object: &str, key: &str| -> Option<serde_json::Value> {
+            map.get(object)
+                .and_then(|o| o.get(key))
+                .filter(|v| v.is_array())
+                .cloned()
+        };
+        let mut custom: Vec<(&str, serde_json::Value)> = Vec::new();
+        if let Some(v) = custom_list("customExtractionConfig", "filters") {
+            custom.push(("customExtraction", v));
+        }
+        if let Some(v) = custom_list("customSearchConfig", "searches") {
+            custom.push(("customSearch", v));
+        }
+        if let Some(v) = custom_list("customJavaScriptConfig", "jsSnippets") {
+            custom.push(("customJavascript", v));
+        }
         let mut flat = serde_json::Map::new();
         if state {
             if let Some(crawl) = map
@@ -947,7 +1042,7 @@ impl SpiderConfig {
                     flat.insert("crawlAllSubdomains".into(), v.clone());
                 }
             }
-            if flat.is_empty() {
+            if flat.is_empty() && custom.is_empty() {
                 return Err(Self::invalid_config_error(name));
             }
         } else {
@@ -961,7 +1056,13 @@ impl SpiderConfig {
                 flat.insert(k.clone(), v.clone());
             }
         }
-        self.merge_json(&serde_json::Value::Object(flat))
+        let mut flat = serde_json::Value::Object(flat);
+        if let serde_json::Value::Object(map) = &mut flat {
+            for (key, value) in custom {
+                map.insert(key.to_string(), value);
+            }
+        }
+        self.merge_json(&flat)
     }
 
     /// The JSON names of every setting, as this configuration serialises them.

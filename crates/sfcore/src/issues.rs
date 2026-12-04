@@ -1035,9 +1035,27 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             push(&mut out, &format!("CUSTOM_EXTRACTOR_{}", i + 1), true);
         }
     }
+    for (i, cj) in cfg.custom_javascript.iter().enumerate().take(100) {
+        if cj.kind != crate::config::SnippetType::Extraction {
+            continue;
+        }
+        let column = if cj.name.is_empty() {
+            format!("Custom JS {}", i + 1)
+        } else {
+            cj.name.clone()
+        };
+        let column = column.as_str();
+        let filled = page
+            .custom_js
+            .get(column)
+            .is_some_and(|v| !v.trim().is_empty());
+        if filled {
+            push(&mut out, &format!("CUSTOM_JAVASCRIPT_{}", i + 1), true);
+        }
+    }
     for (i, cs) in cfg.custom_search.iter().enumerate().take(100) {
         let column = if cs.name.is_empty() {
-            &cs.term
+            &cs.query
         } else {
             &cs.name
         };
