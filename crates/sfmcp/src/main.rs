@@ -514,8 +514,6 @@ impl Server {
                 let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
                 let cfg = state.cfg.clone();
                 let tab = exports::tab_from_title(&element).unwrap_or(element.clone());
-                let filter_key = exports::find_filter_key(&tab, &filter);
-                let pages = exports::rows_for(crawl, &tab, filter_key.as_deref());
                 let fields: Vec<String> = args
                     .get("data_fields")
                     .and_then(|v| v.as_array())
@@ -525,11 +523,24 @@ impl Server {
                             .collect()
                     })
                     .unwrap_or_else(|| exports::columns_for_tab(&tab, &cfg));
+                // Through `tab_rows`, so the tab decides what a row is: the Sitemaps tab mixes
+                // sitemap files with the URLs inside them, and `rows_for` only ever produced
+                // pages, so the file filters exported nothing and `All` exported pages.
+                let (_, columns, rows) = exports::tab_rows(crawl, &cfg, &tab, &filter)?;
+                let positions: Vec<Option<usize>> = fields
+                    .iter()
+                    .map(|f| columns.iter().position(|c| c == f))
+                    .collect();
                 let mut out = String::new();
-                for p in pages.iter() {
+                for row in rows.iter() {
                     let mut obj = serde_json::Map::new();
-                    for f in &fields {
-                        obj.insert(f.clone(), Value::String(exports::cell(p, f)));
+                    for (field, pos) in fields.iter().zip(&positions) {
+                        obj.insert(
+                            field.clone(),
+                            Value::String(
+                                pos.and_then(|i| row.get(i)).cloned().unwrap_or_default(),
+                            ),
+                        );
                     }
                     out.push_str(&serde_json::to_string(&obj).unwrap_or_default());
                     out.push('\n');
@@ -538,7 +549,7 @@ impl Server {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
                 std::fs::write(&path, out).map_err(|e| e.to_string())?;
-                Ok(json!({"exported": path.display().to_string(), "rows": pages.len()}))
+                Ok(json!({"exported": path.display().to_string(), "rows": rows.len()}))
             }
             "sf_list_bulk_exports" => Ok(json!(exports::bulk_export_names()
                 .iter()

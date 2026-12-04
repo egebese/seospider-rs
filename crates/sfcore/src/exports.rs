@@ -1232,6 +1232,62 @@ pub fn write_rows(
 }
 
 /// Columns + rows for one tab/filter, without writing a file (used by Sheets export).
+/// One row of the Sitemaps tab for a sitemap *file*.
+///
+/// Both `tab_rows` and `export_tab` reach this: they used to carry their own copy, and the one
+/// behind the MCP and sheets paths filled five columns while the CSV path filled ten, so the same
+/// tab exported different data depending on who asked.
+fn sitemap_cells(sm: &crate::model::SitemapRow, columns: &[String]) -> Vec<String> {
+    columns
+        .iter()
+        .map(|c| match c.as_str() {
+            "Address" => sm.url.clone(),
+            "Status Code" => sm.status_code.to_string(),
+            "Status" => crate::fetch::reason_phrase(sm.status_code.max(0) as u16),
+            "Content Type" => if sm.is_index {
+                "Sitemap Index"
+            } else {
+                "XML Sitemap"
+            }
+            .to_string(),
+            "Indexability" => if sm.status_code == 200 {
+                "Indexable"
+            } else {
+                "Non-Indexable"
+            }
+            .to_string(),
+            "Sitemap URLs" => sm.urls_count.to_string(),
+            "Sitemap Images" => sm.images_count.to_string(),
+            "Sitemap Size" => sm.size_bytes.to_string(),
+            "Sitemap Type" => if sm.is_index { "Index" } else { "URL Set" }.to_string(),
+            "Unique Inlinks" | "Unique Outlinks" | "Crawl Depth" | "Folder Depth"
+            | "Link Score" => "0".to_string(),
+            _ => String::new(),
+        })
+        .collect()
+}
+
+/// The sitemap file rows a Sitemaps filter selects.
+fn sitemap_file_rows(
+    crawl: &Crawl,
+    filter_key: Option<&str>,
+    columns: &[String],
+) -> Vec<Vec<String>> {
+    // The two limit filters are about the file: "XML Sitemap with over 50k URLs" selects the
+    // sitemap that is over the limit, not every sitemap and not a page.
+    let wanted = |sm: &crate::model::SitemapRow| match filter_key {
+        Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50K_URLS") => sm.over_url_limit,
+        Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50_MB") => sm.over_size_limit,
+        _ => true,
+    };
+    crawl
+        .sitemaps
+        .iter()
+        .filter(|sm| wanted(sm))
+        .map(|sm| sitemap_cells(sm, columns))
+        .collect()
+}
+
 /// The Sitemaps filters that select sitemap *files* rather than pages.
 ///
 /// Routing by `stat` got this wrong in both directions: `SITEMAPS_URLS_IN_SITEMAP` is a `STAT`
@@ -1294,31 +1350,7 @@ pub fn tab_rows(
         .map(sitemap_filter_selects_pages)
         .unwrap_or(false);
     if tab == "sitemaps" && !sitemap_filter_selects_pages {
-        // The two limit filters are about the file: "XML Sitemap with over 50k URLs" selects the
-        // sitemap that is over the limit, not every sitemap and not a page.
-        let wanted = |sm: &crate::model::SitemapRow| match filter_key.as_deref() {
-            Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50K_URLS") => sm.over_url_limit,
-            Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50_MB") => sm.over_size_limit,
-            _ => true,
-        };
-        let rows: Vec<Vec<String>> = crawl
-            .sitemaps
-            .iter()
-            .filter(|sm| wanted(sm))
-            .map(|sm| {
-                columns
-                    .iter()
-                    .map(|c| match c.as_str() {
-                        "Address" => sm.url.clone(),
-                        "Status Code" => sm.status_code.to_string(),
-                        "Sitemap URLs" => sm.urls_count.to_string(),
-                        "Sitemap Images" => sm.images_count.to_string(),
-                        "Sitemap Size" => sm.size_bytes.to_string(),
-                        _ => String::new(),
-                    })
-                    .collect()
-            })
-            .collect();
+        let rows = sitemap_file_rows(crawl, filter_key.as_deref(), &columns);
         return Ok((stem, columns, rows));
     }
     let pages = rows_for_filter(crawl, &tab, filter_key.as_deref());
@@ -1415,45 +1447,7 @@ pub fn export_tab(
         .map(sitemap_filter_selects_pages)
         .unwrap_or(false);
     let rows: Vec<Vec<String>> = if tab == "sitemaps" && !sitemap_filter_selects_pages {
-        let wanted = |sm: &crate::model::SitemapRow| match filter_key.as_deref() {
-            Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50K_URLS") => sm.over_url_limit,
-            Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50_MB") => sm.over_size_limit,
-            _ => true,
-        };
-        crawl
-            .sitemaps
-            .iter()
-            .filter(|sm| wanted(sm))
-            .map(|sm| {
-                columns
-                    .iter()
-                    .map(|c| match c.as_str() {
-                        "Address" => sm.url.clone(),
-                        "Status Code" => sm.status_code.to_string(),
-                        "Status" => crate::fetch::reason_phrase(sm.status_code.max(0) as u16),
-                        "Content Type" => if sm.is_index {
-                            "Sitemap Index"
-                        } else {
-                            "XML Sitemap"
-                        }
-                        .to_string(),
-                        "Indexability" => if sm.status_code == 200 {
-                            "Indexable"
-                        } else {
-                            "Non-Indexable"
-                        }
-                        .to_string(),
-                        "Sitemap URLs" => sm.urls_count.to_string(),
-                        "Sitemap Images" => sm.images_count.to_string(),
-                        "Sitemap Size" => sm.size_bytes.to_string(),
-                        "Sitemap Type" => if sm.is_index { "Index" } else { "URL Set" }.to_string(),
-                        "Unique Inlinks" | "Unique Outlinks" | "Crawl Depth" | "Folder Depth"
-                        | "Link Score" => "0".to_string(),
-                        _ => String::new(),
-                    })
-                    .collect()
-            })
-            .collect()
+        sitemap_file_rows(crawl, filter_key.as_deref(), &columns)
     } else if tab == "images" {
         // One row per image URL, carrying the values from the embedding that matched it.
         let pages = rows_for_filter(crawl, &tab, filter_key.as_deref());

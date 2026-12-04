@@ -844,7 +844,10 @@ a fixture exposed:
     two limit filters apply their own predicate. Measured on a fixture whose sitemap lists two
     of three pages: `URLs in Sitemap` went from `sitemap.xml` to `index.html`,
     `sitemap-only.html`, and the two limit filters went from "every file" to the file that is
-    actually over the limit.
+    actually over the limit. The MCP exporter and the CSV path also built sitemap rows with
+    separate copies of the same mapping, and the MCP one filled five columns against the other's
+    ten; both reach `sitemap_file_rows` now. `sf_export_seo_element_urls` goes through
+    `tab_rows`, so the tab decides what a row is for MCP too.
 
 ## Deliberate differences
 

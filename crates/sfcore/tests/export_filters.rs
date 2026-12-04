@@ -1538,4 +1538,22 @@ fn the_sitemaps_tab_routes_each_filter_to_its_own_kind_of_row() {
         vec!["big.xml".to_string()],
         "only the file over the size limit"
     );
+
+    // The CSV path and the MCP/sheets path used to build sitemap rows separately, and the one
+    // behind MCP filled five columns against the other's ten. They share a builder now, and this
+    // pins the columns it must fill.
+    let (_, columns, rows) =
+        sfcore::exports::tab_rows(&crawl, &cfg, "Sitemaps", "All").expect("sitemaps tab");
+    let at = |name: &str| columns.iter().position(|c| c == name).expect(name);
+    let small = rows
+        .iter()
+        .find(|r| r[at("Address")].ends_with("small.xml"))
+        .expect("the small sitemap");
+    for column in ["Content Type", "Status Code", "Status", "Indexability"] {
+        assert!(
+            !small[at(column)].is_empty(),
+            "{column} is empty in a sitemap file row: {small:?}"
+        );
+    }
+    assert_eq!(small[at("Status Code")], "200");
 }

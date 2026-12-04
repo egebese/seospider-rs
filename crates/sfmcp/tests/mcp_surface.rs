@@ -316,13 +316,22 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
     };
     crawl.meta.name = "fixture".into();
     crawl.meta.start_urls = vec!["https://example.com/a".into()];
+    crawl.sitemaps = vec![sfcore::model::SitemapRow {
+        url: "https://example.com/sitemap.xml".into(),
+        status_code: 200,
+        urls_count: 2,
+        size_bytes: 512,
+        ..sfcore::model::SitemapRow::default()
+    }];
 
     let mut store = sfcore::store::Store::open_default().expect("open store");
     let id = store.save_crawl(&crawl, None).expect("save crawl");
     assert!(id > 0, "the crawl must be stored");
 
     let port = free_port();
-    let mut server = Server::start(port).await;
+    // Exports are confined to the allowed directory, so the server gets the fixture's own temp
+    // directory rather than the working directory.
+    let mut server = Server::start_in(port, &home).await;
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::Client::new();
     server.wait_ready(&client, &base).await;
@@ -376,6 +385,37 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
     assert!(
         body.contains("12.5") && body.contains("A+"),
         "the carbon values did not survive the store round trip: {body}"
+    );
+
+    // The Sitemaps tab mixes sitemap files with the URLs inside them. This tool used to build
+    // its rows with `rows_for`, which only ever produces pages, so `All` exported pages instead
+    // of the sitemap file and the file-only filters exported nothing.
+    let export_path = home.join("sitemaps.ndjson");
+    let exported = call(
+        "sf_export_seo_element_urls".into(),
+        serde_json::json!({
+            "seo_element": "Sitemaps",
+            "filter_name": "All",
+            "output_path": export_path.to_string_lossy(),
+        }),
+    )
+    .await;
+    let body = exported["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert_eq!(
+        exported["result"]["isError"], false,
+        "export failed: {body}"
+    );
+    let written = std::fs::read_to_string(&export_path).expect("read the ndjson export");
+    assert!(
+        written.contains("https://example.com/sitemap.xml")
+            && written.contains("\"Status Code\":\"200\""),
+        "the sitemap file row did not come through the export: {written}"
+    );
+    assert!(
+        !written.contains("https://example.com/a\""),
+        "a page leaked into the sitemap file list: {written}"
     );
 
     drop(store);
