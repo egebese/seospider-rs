@@ -325,6 +325,8 @@ pub struct Page {
     pub sd_google_warnings: Vec<String>,
     pub sd_microdata: Vec<(String, Vec<String>)>,
     pub sd_google_features: Vec<String>,
+    /// Whether the page carried RDFa (`typeof`).
+    pub sd_rdfa: bool,
     // content
     pub word_count: Option<u32>,
     pub text_ratio: Option<f64>,
@@ -502,6 +504,7 @@ impl Page {
             sd_google_warnings: Vec::new(),
             sd_microdata: Vec::new(),
             sd_google_features: Vec::new(),
+            sd_rdfa: false,
             word_count: None,
             text_ratio: None,
             readability: None,

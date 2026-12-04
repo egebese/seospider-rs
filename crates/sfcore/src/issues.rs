@@ -749,6 +749,8 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         );
         if marketing {
             push(&mut out, "SECURITY_MIXED_CONTENT", page.mixed_content);
+            // "HTTPS" is the presence side of the SECURITY_HTTP issue.
+            push(&mut out, "SECURITY_HTTPS", page.is_https);
             push(
                 &mut out,
                 "SECURITY_FORM_URL_INSECURE",
@@ -1533,6 +1535,11 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             || page.address.contains("-amp?");
         if is_amp {
             push(&mut out, "AMP_NON_200", page.status_code != 200);
+            push(
+                &mut out,
+                "AMP_NON_INDEXABLE",
+                page.indexability == Indexability::NonIndexable,
+            );
             push(&mut out, "AMP_MISSING_AMP_TAG", !page.html_amp_attr);
             push(&mut out, "AMP_MISSING_DOCTYPE", !page.doctype_ok);
             push(&mut out, "AMP_MISSING_HEAD", page.missing_head);
@@ -1646,6 +1653,30 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             &mut out,
             "STRUCTURED_DATA_GOOGLE_VALIDATION_WARNINGS",
             !page.sd_google_warnings.is_empty(),
+        );
+        // The tab's presence filters, beside the issue filters above. They are STAT filters, so
+        // nothing tagged a page with them and each export came back empty on a crawl full of
+        // structured data.
+        push(
+            &mut out,
+            "STRUCTURED_DATA_CONTAINS_STRUCTURED_DATA",
+            !page.structured_data_types.is_empty(),
+        );
+        push(
+            &mut out,
+            "STRUCTURED_DATA_MICRODATA_URLS",
+            !page.sd_microdata.is_empty(),
+        );
+        push(
+            &mut out,
+            "STRUCTURED_DATA_JSONLD_URLS",
+            !page.structured_data_raw.is_empty(),
+        );
+        push(&mut out, "STRUCTURED_DATA_RDFA_URLS", page.sd_rdfa);
+        push(
+            &mut out,
+            "STRUCTURED_DATA_GOOGLE_FEATURE_DETECTED",
+            !page.sd_google_features.is_empty(),
         );
     }
 
@@ -2333,6 +2364,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     // ---------- sitemaps ----------
     if page.is_internal && marketing && !ctx.sitemap_counts.is_empty() {
         push(&mut out, "SITEMAPS_NOT_IN_SITEMAP", !page.in_sitemap);
+        push(&mut out, "SITEMAPS_URLS_IN_SITEMAP", page.in_sitemap);
         push(
             &mut out,
             "SITEMAPS_NON_INDEXABLE_URL_IN_SITEMAP",

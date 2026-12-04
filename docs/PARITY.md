@@ -695,6 +695,15 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `rel_next`/`rel_prev`). The regression asserts the exact page set for all eight, and disabling
     any single one fails naming that key ("assertion `left == right` failed: PAGINATION_FIRST_PAGE").
 
+90. **Eight more presence filters were never produced.** The same class as the entry above, found
+    by enumerating every `STAT` filter whose tab shows an issue list: `STRUCTURED_DATA_CONTAINS_
+    STRUCTURED_DATA`, `_MICRODATA_URLS`, `_JSONLD_URLS`, `_RDFA_URLS`, `_GOOGLE_FEATURE_DETECTED`,
+    `SECURITY_HTTPS`, `AMP_NON_INDEXABLE` and `SITEMAPS_URLS_IN_SITEMAP`. All eight returned
+    nothing on a crawl carrying exactly what they name. RDFa needed a field of its own - its types
+    join the shared type list, so the format could not be told apart - which the extraction now
+    records. Each of the eight is asserted against an exact page set, and disabling any one fails
+    naming that key.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

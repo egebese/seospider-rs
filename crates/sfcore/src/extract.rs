@@ -101,6 +101,9 @@ pub struct Extraction {
     pub social: SocialMeta,
     pub structured_data_types: Vec<String>,
     pub structured_data_raw: Vec<String>,
+    /// Whether any RDFa (`typeof`) was found. Its types join `structured_data_types`, so the
+    /// format filter cannot be derived from the type list.
+    pub sd_rdfa: bool,
     pub sd_parse_errors: u32,
     pub sd_google_features: Vec<String>,
     pub links: Vec<ExtractedLink>,
@@ -957,6 +960,7 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
     if cfg.extract_rdfa {
         for el in doc.select(&S_TYPEOF) {
             if let Some(t) = attr(&el, "typeof") {
+                ex.sd_rdfa = true;
                 push_sd_type(&t, &mut ex.structured_data_types);
             }
         }

@@ -1256,3 +1256,78 @@ fn the_structural_presence_filters_select_their_pages() {
     expect("PAGINATION_FIRST_PAGE", &["a"]);
     expect("PAGINATION_PAGINATED_2_PLUS", &["b"]);
 }
+
+/// The remaining presence filters: structured-data formats, HTTPS, AMP and sitemap membership.
+///
+/// Same class as the eight above - STAT filters that nothing tagged, so the export was empty on
+/// a crawl that carried exactly what they name.
+#[test]
+fn the_structured_data_and_security_presence_filters_select_their_pages() {
+    use sfcore::model::{ContentKind, Crawl, Indexability, Page};
+
+    let page = |address: &str| {
+        let mut p = Page::new(address);
+        p.kind = ContentKind::Html;
+        p.is_internal = true;
+        p.status_code = 200;
+        p.indexability = Indexability::Indexable;
+        p
+    };
+
+    let mut jsonld = page("https://example.com/jsonld");
+    jsonld.structured_data_raw = vec![r#"{"@type":"Product"}"#.into()];
+    jsonld.structured_data_types = vec!["Product".into()];
+    jsonld.sd_google_features = vec!["Product".into()];
+
+    let mut micro = page("https://example.com/micro");
+    micro.sd_microdata = vec![("Thing".into(), vec!["name".into()])];
+    micro.structured_data_types = vec!["Thing".into()];
+    micro.in_sitemap = true;
+    micro.sitemap_count = 1;
+
+    let mut rdfa = page("https://example.com/rdfa");
+    rdfa.sd_rdfa = true;
+    rdfa.structured_data_types = vec!["Person".into()];
+
+    // Declares AMP by path and is not indexable.
+    let mut amp = page("http://example.com/amp/x");
+    amp.indexability = Indexability::NonIndexable;
+
+    let mut crawl = Crawl {
+        pages: vec![jsonld, micro, rdfa, amp],
+        ..Crawl::default()
+    };
+    let cfg = sfcore::config::SpiderConfig::default();
+    sfcore::issues::analyze(&mut crawl, &cfg);
+
+    let selected = |key: &str| {
+        let tab = sfcore::spec::filter(key)
+            .map(|f| f.tab.clone())
+            .expect("filter");
+        let mut names: Vec<String> = sfcore::exports::rows_for_filter(&crawl, &tab, Some(key))
+            .iter()
+            .map(|p| p.address.rsplit('/').next().unwrap_or("").to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    let expect = |key: &str, want: &[&str]| {
+        let mut want: Vec<String> = want.iter().map(|s| (*s).to_string()).collect();
+        want.sort();
+        assert_eq!(selected(key), want, "{key}");
+    };
+
+    expect(
+        "STRUCTURED_DATA_CONTAINS_STRUCTURED_DATA",
+        &["jsonld", "micro", "rdfa"],
+    );
+    expect("STRUCTURED_DATA_JSONLD_URLS", &["jsonld"]);
+    expect("STRUCTURED_DATA_MICRODATA_URLS", &["micro"]);
+    expect("STRUCTURED_DATA_RDFA_URLS", &["rdfa"]);
+    expect("STRUCTURED_DATA_GOOGLE_FEATURE_DETECTED", &["jsonld"]);
+
+    // All three https pages; the AMP one is http.
+    expect("SECURITY_HTTPS", &["jsonld", "micro", "rdfa"]);
+    expect("AMP_NON_INDEXABLE", &["x"]);
+    expect("SITEMAPS_URLS_IN_SITEMAP", &["micro"]);
+}

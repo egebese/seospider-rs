@@ -1493,6 +1493,7 @@ fn apply_extraction(
     page.structured_data_raw = ex.structured_data_raw.clone();
     page.sd_parse_errors = ex.sd_parse_errors;
     page.sd_microdata = ex.microdata.clone();
+    page.sd_rdfa = ex.sd_rdfa;
     let sd = crate::sd_validate::evaluate(&ex.structured_data_raw, &ex.microdata);
     page.sd_schema_errors = sd.schema_errors;
     page.sd_schema_warnings = sd.schema_warnings;
