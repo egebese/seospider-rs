@@ -1243,3 +1243,35 @@ fn the_flat_form_still_loads() {
         .unwrap();
     assert_eq!(cfg.crawler_mode, sfcore::config::CrawlerMode::Ajax);
 }
+
+/// `storeHreflang` is "The Hreflang tab needs it": there is no separate extract switch in the
+/// distribution's configuration, and inventing one left the documented key gating only link rows.
+#[tokio::test]
+async fn store_hreflang_decides_whether_the_hreflang_annotations_are_kept() {
+    let site: Site = vec![(
+        "/",
+        "text/html",
+        format!(
+            "{HEAD}<link rel=\"alternate\" hreflang=\"de\" href=\"/de\"></head><body>hi</body></html>"
+        )
+        .into_bytes(),
+    )];
+    let hreflang = |c: &Crawl| {
+        c.pages
+            .iter()
+            .find(|p| p.address.ends_with('/'))
+            .map(|p| p.hreflang.len())
+            .unwrap_or(0)
+    };
+    let (on, _) = crawl_with(site.clone(), |c| c.store_hreflang = true).await;
+    let (off, _) = crawl_with(site, |c| c.store_hreflang = false).await;
+    assert!(
+        hreflang(&on) >= 1,
+        "with storeHreflang on the annotation is kept"
+    );
+    assert_eq!(
+        hreflang(&off),
+        0,
+        "with storeHreflang off the Hreflang tab has nothing to show"
+    );
+}

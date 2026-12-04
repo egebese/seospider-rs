@@ -1420,7 +1420,9 @@ fn apply_extraction(
     page.canonical_is_relative = ex.canonical_relative;
     page.canonical_outside_head = ex.canonical_outside_head;
     page.canonical_invalid_attributes = ex.canonical_invalid_attributes;
-    if cfg.extract_hreflang {
+    // `storeHreflang`: "The Hreflang tab needs it". There is no separate extract switch in the
+    // distribution's configuration; the key that fills the tab is this one.
+    if cfg.store_hreflang {
         page.hreflang = ex.hreflang.clone();
     }
     page.amphtml = ex.amphtml.clone();

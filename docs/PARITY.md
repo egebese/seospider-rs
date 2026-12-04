@@ -578,6 +578,15 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     with the distribution's message, and a profile with an invalid `crawlerMode` fails at the
     loader rather than being ignored.
 
+80. **Two "extract" switches existed only here.** `extractCanonicals` and `extractHreflang` are
+    not keys of the distribution's configuration - it has `crawlCanonicals`/`storeCanonicals` and
+    `crawlHreflang`/`storeHreflang`, and `storeHreflang` is documented as "The Hreflang tab needs
+    it". `extract_canonicals` was read nowhere at all, and `extract_hreflang` was the only thing
+    filling `page.hreflang`, so the documented key controlled the link rows but not the tab they
+    are read from. Both invented switches are gone; `storeHreflang` fills the field, and the test
+    fails with "with storeHreflang off the Hreflang tab has nothing to show" if the gate is
+    removed.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
