@@ -632,6 +632,24 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `resolve_path` within the next few lines; it immediately found a second case,
     `sf_crawl_from_list`'s `list_mode_file`, which the crawl core reads from disk itself.
 
+85. **A failed render was reported as a successful one.** Chrome ran in a container that cannot
+    initialise its sandbox, because `SF_CHROME_NO_SANDBOX` was honoured only on the DevTools path
+    and not on the one-shot `--dump-dom` render this mode uses. Chrome exited with no DOM, and
+    `render()` returned an empty result with **no error**, so RENDER mode hashed the served bytes
+    and left the page looking rendered - "gated = faked" in its worst form, where the failure was
+    invisible in every export. Three faults, all now fixed: the sandbox switch is one function
+    read by both browser paths, an empty render is an error carrying Chrome's stderr tail, and the
+    error is written to the page's JS errors from outside the "we got markup" branch (the only
+    branch that used to report it, and the one that cannot run when there is no markup). Measured
+    in CI before: `render_mode_hashes_the_rendered_html` failed inside 1.27 s with the served
+    bytes' own hash.
+
+86. **CI installed Chrome after the test step.** The RENDER-mode tests need a real browser, so on
+    a clean runner they failed rather than skipped - the push build for `6cca82c` failed while the
+    `workflow_dispatch` run of the same commit passed, because that one found a cached Chrome. The
+    setup step now runs before the tests and the test step pins `SF_CHROME` and
+    `SF_CHROME_NO_SANDBOX`, so the lookup cannot silently fall back.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

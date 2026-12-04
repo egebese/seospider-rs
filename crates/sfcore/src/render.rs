@@ -101,6 +101,12 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
         .arg(format!("--user-agent={}", cfg.user_agent))
         .args(wait_mode_args(cfg))
         .arg("--run-all-compositor-stages-before-draw");
+    // The same switch the DevTools path uses. A container cannot initialise Chrome's sandbox,
+    // so without this the render produced nothing and RENDER mode fell back to the served
+    // bytes - silently, which is the fault this project calls "gated = faked".
+    if crate::cdp::no_sandbox_requested() {
+        cmd.arg("--no-sandbox");
+    }
     // `flattenShadowDomHtml` has no effect on this path: measured against Chrome, `--dump-dom`
     // already serialises open shadow roots whether or not the key is set
     // (`--dump-dom-includes-shadow-tree` is not a real switch and is ignored). The key therefore
@@ -140,6 +146,30 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
         html,
         ..Default::default()
     };
+    // Chrome exiting without a DOM is a failed render, not an empty page. Reporting nothing made
+    // RENDER mode look like it had rendered: the page kept the served bytes' hash and carried no
+    // JS error, so "rendered" and "never rendered" were indistinguishable in the exports.
+    if result.html.trim().is_empty() {
+        let tail: String = stderr
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .rev()
+            .take(3)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join(" | ");
+        result.error = Some(if tail.is_empty() {
+            format!(
+                "browser produced no markup (exit {:?})",
+                output.status.code()
+            )
+        } else {
+            format!("browser produced no markup: {tail}")
+        });
+        return result;
+    }
     if !cfg.enable_console_log {
         return result;
     }

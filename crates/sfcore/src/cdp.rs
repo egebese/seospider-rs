@@ -129,7 +129,7 @@ impl Browser {
         // useless. The tail of this file is included in the error.
         let stderr_path = user_data.join("chrome-stderr.log");
         let stderr_file = std::fs::File::create(&stderr_path).ok();
-        let no_sandbox = env_truthy(std::env::var("SF_CHROME_NO_SANDBOX").ok().as_deref());
+        let no_sandbox = no_sandbox_requested();
         if no_sandbox {
             eprintln!(
                 "warning: Chrome sandbox disabled by SF_CHROME_NO_SANDBOX; use this only in a \
@@ -533,6 +533,15 @@ pub async fn read_text(path: &Path) -> Result<String, String> {
 }
 
 /// Treat an environment value as an explicit boolean opt-in.
+/// Whether `SF_CHROME_NO_SANDBOX` asks for Chrome's sandbox to be turned off.
+///
+/// Both browser paths read it: the DevTools one and the one-shot `--dump-dom` render. It was
+/// only consulted on the CDP path, so a container that cannot initialise the sandbox rendered
+/// nothing on the other path - and RENDER mode fell back to the served bytes.
+pub fn no_sandbox_requested() -> bool {
+    env_truthy(std::env::var("SF_CHROME_NO_SANDBOX").ok().as_deref())
+}
+
 fn env_truthy(value: Option<&str>) -> bool {
     matches!(
         value.map(str::trim),

@@ -239,6 +239,14 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                     if cfg.flatten_iframes && !rendered.html.is_empty() {
                                         rendered.html = render::flatten_iframes(&rendered.html, 1);
                                     }
+                                    // A render that produced nothing is not a clean page. The
+                                    // error is reported outside the "we got markup" branch,
+                                    // because that is exactly the case where there is none.
+                                    if let Some(e) = rendered.error.clone() {
+                                        let mut js = ex.js.clone().unwrap_or_default();
+                                        js.errors.push(format!("render: {e}"));
+                                        ex.set_js(js);
+                                    }
                                     if !rendered.html.is_empty() {
                                         let rendered_base =
                                             Url::parse(&task.url).ok().unwrap_or(base.clone());
@@ -270,6 +278,7 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                                 js.screenshot = Some(base64_encode(&bytes));
                                             }
                                         }
+
                                         // Keep the rendered markup on the extraction so the page
                                         // can store it and hash it; without this the Markdown and
                                         // the `extractHashValue` MD5 both used the served bytes.
