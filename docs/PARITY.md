@@ -567,6 +567,17 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     away while the crawl still writes every export. Removing the one-line mapping makes the new
     CLI test fail with `--headless must be silent about the files it writes`.
 
+79. **`sf_crawl` did not take the arguments the original documents.** The distribution builds each
+    MCP tool's input schema from a `%s` template, so the spec extractor recorded no properties at
+    all and nothing compared them. Reconstructing one tool's schema shows `sf_crawl` takes
+    `crawl_url`, `config_path`, `auth_config_path`, `project_name` and `crawl_name`; this port
+    advertised `url` and `config`, and silently ignored `config_path` - an agent written against
+    the original would have had its crawl configuration dropped. Both crawl tools now accept the
+    documented names (`url` stays as an alias), `config_path` goes through the same reader as
+    `--config`, and the test proves the file is read *and* applied: a non-config file is refused
+    with the distribution's message, and a profile with an invalid `crawlerMode` fails at the
+    loader rather than being ignored.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

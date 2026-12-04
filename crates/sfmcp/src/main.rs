@@ -127,6 +127,30 @@ impl Server {
         Ok(canonical)
     }
 
+    /// Apply the original's `config_path` / `auth_config_path` arguments to a configuration.
+    ///
+    /// `sf_crawl` and `sf_crawl_from_list` document both: a crawl config saved from
+    /// "Configuration > Profiles" (`config_path`) and the credentials export (`auth_config_path`).
+    fn apply_file_args(cfg: &mut SpiderConfig, args: &Value) -> Result<(), String> {
+        if let Some(path) = args.get("config_path").and_then(Value::as_str) {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+            let value: Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+            cfg.merge_config_file(path, &value)?;
+        }
+        if let Some(path) = args.get("auth_config_path").and_then(Value::as_str) {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+            let value: Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+            cfg.merge_json(&value)?;
+        }
+        if let Some(name) = args.get("project_name").and_then(Value::as_str) {
+            cfg.project_name = name.to_string();
+        }
+        if let Some(name) = args.get("crawl_name").and_then(Value::as_str) {
+            cfg.task_name = name.to_string();
+        }
+        Ok(())
+    }
+
     async fn call(&self, name: &str, args: &Value) -> RpcResult {
         let arg = |k: &str| {
             args.get(k).and_then(|v| {
@@ -221,6 +245,7 @@ impl Server {
                 if let Some(cfg_json) = args.get("config") {
                     state.cfg.merge_json(cfg_json)?;
                 }
+                Self::apply_file_args(&mut state.cfg, args)?;
                 let mut cfg = state.cfg.clone();
                 cfg.start_urls = vec![url.clone()];
                 state.progress = ProgressState {
@@ -258,6 +283,7 @@ impl Server {
                     return Err("provide list_mode_urls or list_mode_file".into());
                 }
                 let mut state = self.state.lock().await;
+                Self::apply_file_args(&mut state.cfg, args)?;
                 let mut cfg = state.cfg.clone();
                 cfg.list_mode_urls = urls.clone();
                 cfg.list_mode_file = file.clone().unwrap_or_default();
@@ -996,8 +1022,8 @@ fn tools_spec() -> Vec<Value> {
         .collect();
     // refine the schemas the extraction could not infer, and add the extras
     let overrides: &[(&str, &str, Value)] = &[
-        ("sf_crawl", "Start a SPIDER crawl of one URL. Returns as soon as the crawl starts; poll sf_crawl_progress.", json!({"url": {"type": "string"}, "config": {"type": "object"}})),
-        ("sf_crawl_from_list", "Crawl URLs from a list file or inline array.", json!({"list_mode_file": {"type": "string"}, "list_mode_urls": {"type": "array", "items": {"type": "string"}}})),
+        ("sf_crawl", "Start a SPIDER crawl of one URL. Returns as soon as the crawl starts; poll sf_crawl_progress.", json!({"crawl_url": {"type": "string"}, "config_path": {"type": "string", "description": "A crawl config file saved from Configuration > Profiles."}, "auth_config_path": {"type": "string", "description": "An auth config file exported from Configuration > Authentication."}, "project_name": {"type": "string"}, "crawl_name": {"type": "string"}, "url": {"type": "string", "description": "Alias for crawl_url."}, "config": {"type": "object", "description": "Inline configuration; merged before config_path."}})),
+        ("sf_crawl_from_list", "Crawl URLs from a list file or inline array.", json!({"list_mode_file": {"type": "string"}, "list_mode_urls": {"type": "array", "items": {"type": "string"}}, "config_path": {"type": "string"}, "auth_config_path": {"type": "string"}, "project_name": {"type": "string"}, "crawl_name": {"type": "string"}})),
         ("sf_crawl_progress", "Progress of the running crawl; poll until crawlRunning is false.", json!({})),
         ("sf_load_crawl", "Load a crawl by Database Id or file path.", json!({"database_id": {"type": "integer"}, "path": {"type": "string"}})),
         ("sf_export_crawl", "Export the loaded crawl as a tab export.", json!({"output_path": {"type": "string"}, "tab": {"type": "string"}, "filter": {"type": "string"}, "mode": {"type": "string", "enum": ["csv", "xlsx", "json", "ndjson", "html"]}})),

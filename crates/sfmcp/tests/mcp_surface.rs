@@ -653,3 +653,64 @@ async fn sf_load_crawl_cannot_read_a_path_outside_the_allowed_directory() {
     let _ = child.wait().await;
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// `sf_crawl` takes the arguments the original documents: `crawl_url`, `config_path`,
+/// `auth_config_path`, `project_name`, `crawl_name`.
+///
+/// `config_path` is checked twice: once with a file that is not a crawl config, which must be
+/// refused with the distribution's message, and once with a profile whose value is invalid for
+/// the field it names, which can only fail if the file's contents actually reach the loader.
+#[tokio::test]
+async fn sf_crawl_reads_the_origins_crawl_arguments() {
+    let _serial = HOME_LOCK.lock().await;
+    let dir = std::env::temp_dir().join(format!("sf-mcp-args-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let junk = dir.join("notes.json");
+    std::fs::write(&junk, r#"{"hello":1}"#).expect("write");
+    let profile = dir.join("profile.json");
+    std::fs::write(&profile, r#"{"crawlConfig":{"crawlerMode":"NOPE"}}"#).expect("write");
+
+    let port = free_port();
+    let mut server = Server::start(port).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    server.wait_ready(&client, &base).await;
+
+    let crawl = |id: u32, args: Value| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
+               "params":{"name":"sf_crawl","arguments":args}})
+    };
+
+    let refused = rpc(
+        &client,
+        &base,
+        crawl(
+            1,
+            json!({"crawl_url":"http://127.0.0.1:9/","config_path":junk}),
+        ),
+    )
+    .await
+    .to_string();
+    assert!(
+        refused.contains("isn't a crawl config file"),
+        "config_path must be read, and a non-config file refused: {refused}"
+    );
+
+    let applied = rpc(
+        &client,
+        &base,
+        crawl(
+            2,
+            json!({"crawl_url":"http://127.0.0.1:9/","config_path":profile}),
+        ),
+    )
+    .await
+    .to_string();
+    assert!(
+        applied.contains("unknown variant"),
+        "the profile's crawlConfig must reach the loader, not just the file: {applied}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
