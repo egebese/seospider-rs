@@ -900,10 +900,16 @@ async fn finish(
             }
         }
     }
-    // analytics pass after enrichment
+    // A second pass over the enriched crawl, for the connector data a fetch could not know.
+    // It honours `autoAnalyse` like the pass inside the crawl: running it unconditionally made
+    // the setting meaningless for every CLI crawl.
     let mut base_cfg = cfg.clone();
     base_cfg.issue_overrides = cfg.issue_overrides.clone();
-    sfcore::issues::analyze(&mut crawl, &base_cfg);
+    if base_cfg.crawl_analysis {
+        sfcore::issues::analyze(&mut crawl, &base_cfg);
+    } else {
+        sfcore::issues::analyze_pages_only(&mut crawl, &base_cfg);
+    }
 
     let out_dir = cfg.output_dir(&crawl.meta.name);
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;

@@ -753,6 +753,11 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     and canonical-chain findings stay empty until analysis runs, which is exactly how the setting
     is described. Two fixtures that need those findings now ask for the analysis explicitly.
 
+    The CLI ran a *second* analysis pass unconditionally after connector enrichment, which made
+    the setting meaningless for every command-line crawl regardless of the core fix: measured,
+    `linkScore` was 0.08 with and without it. That pass honours the flag now, and the CLI test
+    asserts `0.0` by default and a positive score with `duplicateConfig.autoAnalyse` set.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

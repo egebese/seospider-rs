@@ -319,3 +319,53 @@ fn headless_runs_in_silent_mode_and_still_exports() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `autoAnalyse` decides whether a CLI crawl produces the cross-page findings.
+///
+/// The CLI ran a second analysis pass unconditionally after enrichment, so the setting was
+/// meaningless for every command-line crawl: the link score and the duplicate groups were always
+/// there whatever the profile said.
+#[test]
+fn auto_analyse_governs_the_cli_analysis_pass() {
+    let base = serve_one_page();
+    let dir = std::env::temp_dir().join(format!("sf-autoanalyse-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let profile = dir.join("analysis.json");
+    std::fs::write(&profile, r#"{"duplicateConfig":{"autoAnalyse":true}}"#).expect("write");
+
+    // Save into a folder each time and read the link score out of the crawl file.
+    let read_score = |folder: &std::path::Path| -> f64 {
+        let crawl = sfcore::store::resolve_crawl(&folder.join("crawl.json.gz").to_string_lossy())
+            .expect("load crawl");
+        crawl.pages.first().map(|p| p.link_score).unwrap_or(-1.0)
+    };
+
+    let off = dir.join("off");
+    let mut cmd = Command::new(binary());
+    cmd.arg("--output-folder")
+        .arg(&off)
+        .arg("--save-crawl")
+        .arg("crawl")
+        .arg(&base);
+    assert!(cmd.output().expect("run").status.success());
+    assert_eq!(read_score(&off), 0.0, "no analysis by default");
+
+    let on = dir.join("on");
+    let mut cmd = Command::new(binary());
+    cmd.arg("--config")
+        .arg(&profile)
+        .arg("--output-folder")
+        .arg(&on)
+        .arg("--save-crawl")
+        .arg("crawl")
+        .arg(&base);
+    assert!(cmd.output().expect("run").status.success());
+    assert!(
+        read_score(&on) > 0.0,
+        "autoAnalyse on scores the links: {}",
+        read_score(&on)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
