@@ -25,6 +25,13 @@ pub struct RenderResult {
     /// there is no way to produce those values without executing them, so they are read from the
     /// live page rather than invented.
     pub custom_js: std::collections::BTreeMap<String, String>,
+    /// The viewport the engine ends up with, read back from the browser after any resize.
+    ///
+    /// This is what the page laid itself out in. A page's own script runs during the load, which
+    /// is *before* `resizeToContent`, so the rendered markup cannot show the resized height - only
+    /// this can. Without it there was no way to tell a resized render from an un-resized one, and
+    /// a test that screenshots must not resize could not exist.
+    pub viewport: Option<Viewport>,
 }
 
 /// Wrap a configured snippet so Chrome evaluates exactly what the user typed.
@@ -203,7 +210,16 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
     };
     let html = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    let _ = std::fs::remove_dir_all(&user_data);
+    // Chrome closes its profile handles just after it exits, and removing the tree while it is
+    // still finishing leaves a partly deleted directory behind - that is where the stray
+    // `sf-render-*` trees came from. Retry briefly instead of giving up on the first failure.
+    for attempt in 0..10 {
+        match std::fs::remove_dir_all(&user_data) {
+            Ok(()) => break,
+            Err(_) if attempt < 9 => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(_) => break,
+        }
+    }
     let mut result = RenderResult {
         html,
         ..Default::default()
@@ -494,8 +510,10 @@ pub async fn render_over_devtools(
     if cfg.render_window.resize_to_content {
         let _ = resize_to_content_with(&mut target, &configured, configured.width).await;
     }
+    let actual_viewport = read_viewport(&mut target).await;
     let mut result = RenderResult {
         html: target.html().await,
+        viewport: actual_viewport,
         ..Default::default()
     };
     if let Some(path) = screenshot_to {
@@ -571,6 +589,32 @@ pub async fn apply_viewport(
         )
         .await?;
     Ok(())
+}
+
+/// Read back the viewport the engine is using.
+///
+/// `Page.getLayoutMetrics` reports it from the renderer's point of view, so it reflects an
+/// emulation override whether the override came from the configured size or from a resize.
+pub async fn read_viewport(target: &mut crate::cdp::Target) -> Option<Viewport> {
+    let metrics = target
+        .send("Page.getLayoutMetrics", serde_json::json!({}))
+        .await
+        .ok()?;
+    let css = metrics.get("cssVisualViewport")?;
+    let width = css.get("clientWidth")?.as_f64()? as u32;
+    let height = css.get("clientHeight")?.as_f64()? as u32;
+    let scale = metrics
+        .get("cssVisualViewport")
+        .and_then(|v| v.get("scale"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0) as f32;
+    Some(Viewport {
+        width,
+        height,
+        device_scale_factor: scale,
+        mobile: false,
+        touch: false,
+    })
 }
 
 /// Resize the viewport to the document's full height, as `resizeToContent` asks.

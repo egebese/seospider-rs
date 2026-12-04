@@ -7,7 +7,6 @@
 //! 500x645 reported `inner=756x469` while the emulation itself had worked.
 
 use sfcore::config::SpiderConfig;
-use sfcore::crawl::{self, CrawlMode};
 
 /// A one-page site, served on an ephemeral port.
 async fn serve(body: &'static str) -> String {
@@ -77,51 +76,69 @@ fn the_screenshot_switch_does_not_change_the_viewport() {
     );
 }
 
-/// The rendered page reports the configured viewport, with screenshots on and off.
+/// A screenshot must not change the viewport, and only `resizeToContent` may.
+///
+/// The rendered markup cannot show this: a page's own script runs during the load, which is before
+/// `resizeToContent`, so the HTML reports the pre-resize metrics even when the engine resized. The
+/// engine's viewport is read back from the browser instead. Measured: screenshots on and off both
+/// report the configured 500x645 on a 4,000 px page, and `resizeToContent` reports 500x4016.
 #[tokio::test]
-async fn the_rendered_page_reports_the_configured_viewport() {
+async fn a_screenshot_does_not_change_the_viewport() {
     if sfcore::render::find_browser().is_none() {
         eprintln!("SKIPPED: no Chrome/Chromium binary");
         return;
     }
-    // A page that records the metrics its own script saw, which is only right when the viewport
-    // is applied before navigation.
-    const PROBE: &str = "<!doctype html><html><head><title>Viewport probe</title>\
-                <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>\
-                <body><p id=\"o\">pending</p><script>\
-                document.getElementById('o').textContent='inner='+innerWidth+'x'+innerHeight\
-                +' dpr='+devicePixelRatio;</script></body></html>";
-    let url = serve(PROBE).await;
+    const TALL: &str = "<!doctype html><html><head><title>Tall probe</title></head>                        <body><div style=\"height:4000px\">tall</div></body></html>";
+    let url = serve(TALL).await;
 
-    for screenshots in [false, true] {
-        let mut cfg = SpiderConfig {
-            start_urls: vec![url.clone()],
-            threads: 1,
-            crawler_mode: sfcore::config::CrawlerMode::Render,
-            enable_screenshots: screenshots,
-            ..SpiderConfig::default()
-        };
-        cfg.render_window.width = 500;
-        cfg.render_window.height = 645;
-        cfg.render_window.scaling_factor = 1.0;
-        cfg.render_window.mobile = false;
-        cfg.render_window.resize_to_content = false;
+    let engine_viewport = |resize: bool, screenshot: bool| {
+        let url = url.clone();
+        async move {
+            let mut cfg = SpiderConfig {
+                crawler_mode: sfcore::config::CrawlerMode::Render,
+                enable_screenshots: screenshot,
+                ..SpiderConfig::default()
+            };
+            cfg.render_window.width = 500;
+            cfg.render_window.height = 645;
+            cfg.render_window.scaling_factor = 1.0;
+            cfg.render_window.mobile = false;
+            cfg.render_window.touch = false;
+            cfg.render_window.resize_to_content = resize;
+            let dir = sfcore::tempdir::TempDir::new("viewport-shot");
+            let path = if screenshot {
+                Some(dir.join("shot.png"))
+            } else {
+                None
+            };
+            let result = sfcore::render::render_over_devtools(&cfg, &url, path.as_deref()).await;
+            assert!(result.error.is_none(), "render failed: {:?}", result.error);
+            let viewport = result.viewport.expect("the engine viewport is reported");
+            (viewport.width, viewport.height, result.screenshot.is_some())
+        }
+    };
 
-        let crawl = crawl::run(cfg, CrawlMode::Spider, None).await;
-        let page = crawl.pages.first().expect("a page");
-        let rendered = page.rendered_html.as_deref().unwrap_or_default();
-        assert!(
-            rendered.contains("inner=500x645"),
-            "screenshots={screenshots}: the page saw a different viewport: {}",
-            rendered.chars().take(200).collect::<String>()
-        );
-        assert_eq!(
-            page.js
-                .as_ref()
-                .map(|j| j.screenshot.is_some())
-                .unwrap_or(false),
-            screenshots,
-            "the screenshot presence does not follow the switch"
-        );
-    }
+    let without = engine_viewport(false, false).await;
+    let with = engine_viewport(false, true).await;
+    let resized = engine_viewport(true, true).await;
+
+    assert_eq!(
+        (without.0, without.1),
+        (500, 645),
+        "the configured viewport was not applied: {without:?}"
+    );
+    assert_eq!(
+        (with.0, with.1),
+        (500, 645),
+        "taking a screenshot changed the viewport: {with:?}"
+    );
+    assert!(with.2, "no screenshot was captured");
+    assert!(
+        resized.1 > 3_000,
+        "resizeToContent did not grow the viewport: {resized:?}"
+    );
+    assert_eq!(
+        resized.0, 500,
+        "resizeToContent must keep the configured width: {resized:?}"
+    );
 }

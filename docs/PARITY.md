@@ -955,6 +955,17 @@ a fixture exposed:
     `deviceScaleFactor` - so a crawl's metrics depended on which path it happened to take.
     RENDER now has one path, DevTools, so the viewport means the same thing everywhere.
 
+50. No test could tell a resized render from an un-resized one, because the rendered markup
+    cannot show the resize: a page's own script runs during the load, which is before
+    `resizeToContent`. `RenderResult` now reports the viewport read back from the browser, and the
+    screenshot test asserts the configured 500x645 is unchanged with screenshots on and off while
+    `resizeToContent` grows a 4,000 px page to 500x4016. Injecting "a screenshot implies a resize"
+    fails it with `(500, 4016, true)`.
+
+51. The one-shot `--dump-dom` path had the same profile-directory race as the CDP path: it
+    removed the tree while Chrome was still closing into it, leaving an `sf-render-*` directory
+    behind. It retries the removal briefly now.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The
