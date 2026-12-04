@@ -869,6 +869,12 @@ a fixture exposed:
     carries the tabs it belongs to, computed with the same rule the exports use, and the explorer
     filters on that.
 
+36. The URL detail panel listed the tab-filter tag store as findings. `page.issues` carries
+    `INTERNAL_ALL`, `RESPONSE_CODE_ALL`, `URL_ALL`, and the severity words `HIGH`, `ISSUE` and
+    `OPPORTUNITY` that the type filters select on, so one image page reported thirteen problems
+    where it had four. The panel filters to registered issues now, the same rule
+    `Crawl::issue_counts` has always used.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The

@@ -220,6 +220,19 @@ struct Row {
     issues: Vec<String>,
 }
 
+/// The page's findings, without the tab-population tags.
+///
+/// `page.issues` doubles as the tab-filter tag store, so it carries `INTERNAL_ALL`,
+/// `RESPONSE_CODE_ALL` and `URL_ALL`; the detail panel listed all thirteen of them as issues.
+/// `Crawl::issue_counts` has always filtered to registered issues, and this is the same rule.
+fn real_issues(page: &sfcore::model::Page) -> Vec<String> {
+    page.issues
+        .iter()
+        .filter(|key| sfcore::spec::issue(key).is_some())
+        .cloned()
+        .collect()
+}
+
 async fn api_tab(State(state): State<Shared>, Query(q): Query<TabQuery>) -> Response {
     let guard = match state.lock() {
         Ok(g) => g,
@@ -318,7 +331,7 @@ async fn api_tab(State(state): State<Shared>, Query(q): Query<TabQuery>) -> Resp
             crawl_depth: p.crawl_depth,
             title: p.titles.first().cloned(),
             word_count: p.word_count,
-            issues: p.issues.clone(),
+            issues: real_issues(p),
             content_kind: p.kind.label().to_string(),
             unique_inlinks: p.unique_inlinks,
         })
@@ -370,7 +383,7 @@ async fn api_page(State(state): State<Shared>, Query(q): Query<PageQuery>) -> Re
         "unique_outlinks": page.unique_outlinks,
         "external_outlinks": page.external_outlinks,
         "link_score": page.link_score,
-        "issues": page.issues,
+        "issues": real_issues(page),
         "images": page.images.iter().map(|i| serde_json::json!({
             "src": i.src, "alt": i.alt, "width": i.width, "height": i.height
         })).collect::<Vec<_>>(),

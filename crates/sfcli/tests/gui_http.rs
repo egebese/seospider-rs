@@ -565,3 +565,97 @@ async fn every_tab_counter_matches_the_rows_its_filter_shows() {
     let _ = std::fs::remove_dir_all(&dir);
     drop(state);
 }
+
+/// The detail panel lists findings, not the tab-population tags that share the same store.
+///
+/// `page.issues` carries `INTERNAL_ALL`, `RESPONSE_CODE_ALL` and `URL_ALL` so the tab filters can
+/// fall back to a whole tab; the panel counted them as issues, so one image page reported
+/// thirteen problems where it had four.
+#[tokio::test]
+async fn the_detail_panel_hides_the_tab_population_tags() {
+    use sfcore::model::{ContentKind, Crawl, Discovery, ImageRow, Indexability, Page};
+
+    let (state, base) = start().await;
+
+    let page = |address: &str, kind: ContentKind, content_type: &str| Page {
+        address: address.to_string(),
+        content_type: Some(content_type.to_string()),
+        status_code: 200,
+        status: "OK".into(),
+        kind,
+        discovery: Discovery::Link,
+        is_internal: true,
+        indexability: Indexability::Indexable,
+        titles: vec!["A title long enough to be analysed".into()],
+        ..Page::default()
+    };
+    let mut html = page("https://example.com/", ContentKind::Html, "text/html");
+    html.images = vec![ImageRow {
+        src: "https://example.com/x.png".into(),
+        alt: Some(String::new()),
+        ..ImageRow::default()
+    }];
+    let mut crawl = Crawl {
+        pages: vec![
+            html,
+            page("https://example.com/x.png", ContentKind::Image, "image/png"),
+        ],
+        ..Crawl::default()
+    };
+    crawl.meta.name = "gui".into();
+    crawl.meta.start_urls = vec!["https://example.com/".into()];
+    sfcore::issues::analyze(&mut crawl, &sfcore::config::SpiderConfig::default());
+
+    let dir = std::env::temp_dir().join(format!("sf-gui-issues-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let file = dir.join("crawl.json.gz");
+    sfcore::store::save_crawl_file(&crawl, &file).expect("save crawl");
+
+    let opened = post_json(
+        &format!("{base}/api/open"),
+        &serde_json::json!({ "path": file.to_string_lossy() }).to_string(),
+    )
+    .await
+    .expect("open request");
+    assert!(opened.contains("\"loaded\":true"), "open failed: {opened}");
+
+    let issues_of = |url: &str| {
+        let base = base.clone();
+        let url = url.to_string();
+        async move {
+            let encoded = url.replace(':', "%3A").replace('/', "%2F");
+            let detail = json_of(
+                &reqwest_like_get(&format!("{base}/api/page?url={encoded}"))
+                    .await
+                    .expect("page detail"),
+            );
+            detail["issues"]
+                .as_array()
+                .expect("issues")
+                .iter()
+                .filter_map(|i| i.as_str().map(String::from))
+                .collect::<Vec<String>>()
+        }
+    };
+
+    // The HTML page carries the population tags; none of them may surface as a finding.
+    let html_issues = issues_of("https://example.com/").await;
+    assert!(
+        !html_issues.iter().any(|i| i.ends_with("_ALL")),
+        "a tab-population tag leaked into the panel: {html_issues:?}"
+    );
+    assert!(
+        html_issues.iter().all(|i| sfcore::spec::issue(i).is_some()),
+        "the panel listed something that is not a registered issue: {html_issues:?}"
+    );
+
+    // A real finding on the image page must survive the filter.
+    let image_issues = issues_of("https://example.com/x.png").await;
+    assert!(
+        image_issues.contains(&"IMAGES_MISSING_ALT_TEXT".to_string()),
+        "the image's own finding was lost: {image_issues:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(state);
+}
