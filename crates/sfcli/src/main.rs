@@ -117,7 +117,7 @@ struct Args {
     // ---- crawl behaviour ----
     #[arg(
         long = "headless",
-        help = "Run without a UI (always true in this port)"
+        help = "Run in silent mode without a user interface"
     )]
     headless: bool,
     #[arg(long = "render", help = "JavaScript rendering (headless Chrome)")]
@@ -384,7 +384,10 @@ fn open_browser(url: &str) {
 
 #[tokio::main]
 async fn main() {
-    let args = Args::parse_from(expand_arg_file(std::env::args().collect()));
+    let mut args = Args::parse_from(expand_arg_file(std::env::args().collect()));
+    // `cli.headless`: "Run in silent mode without a user interface". There is no window to hide
+    // here, so the silent half of that contract is what the flag means.
+    args.quiet |= args.headless;
     if let Err(e) = run(args).await {
         eprintln!("error: {e}");
         std::process::exit(1);

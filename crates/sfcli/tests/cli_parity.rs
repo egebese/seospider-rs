@@ -245,3 +245,77 @@ fn skip_empty_removes_only_exports_without_rows() {
     let _ = std::fs::remove_dir_all("/tmp/sf-skip-empty-on");
     let _ = std::fs::remove_dir_all("/tmp/sf-skip-empty-keep");
 }
+
+/// A one-page site on a background thread, so the test needs no runtime.
+fn serve_one_page() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf);
+            let body = "<!doctype html><html><head><title>A title for the silent mode \
+                        fixture</title></head><body><h1>Heading</h1><p>enough words to be a \
+                        page</p><a href=\"/b.html\">b</a></body></html>";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    format!("http://{addr}/")
+}
+
+/// `cli.headless`: "Run in silent mode without a user interface". The port has no window, so the
+/// silent half is the contract: the work still happens, the per-file chatter does not.
+#[test]
+fn headless_runs_in_silent_mode_and_still_exports() {
+    let base = serve_one_page();
+    let dir = std::env::temp_dir().join(format!("sf-headless-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let quiet_dir = dir.join("headless");
+    let loud_dir = dir.join("normal");
+
+    let run = |out: &std::path::Path, headless: bool| {
+        let mut cmd = Command::new(binary());
+        if headless {
+            cmd.arg("--headless");
+        }
+        cmd.arg("--output-folder")
+            .arg(out)
+            .arg("--export-tabs")
+            .arg("internal")
+            .arg("--export-format")
+            .arg("csv")
+            .arg("crawl")
+            .arg(&base);
+        let out = cmd.output().expect("run sf");
+        (
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            out.status.success(),
+        )
+    };
+
+    let (loud, ok) = run(&loud_dir, false);
+    assert!(ok, "the normal run must succeed");
+    assert!(
+        loud.contains("exported "),
+        "without --headless the export is announced: {loud}"
+    );
+
+    let (quiet, ok) = run(&quiet_dir, true);
+    assert!(ok, "the headless run must still succeed: {quiet}");
+    assert!(
+        !quiet.contains("exported "),
+        "--headless must be silent about the files it writes: {quiet}"
+    );
+    assert!(
+        quiet_dir.join("internal_all.csv").exists(),
+        "--headless must still write the export, it only silences the output"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -559,6 +559,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     profile with `extractH1: false` leaves the H1 column empty where the default run shows the
     heading.
 
+78. **`--headless` was parsed and never read.** `cli.headless` is "Run in silent mode without a
+    user interface". An audit of the arguments nothing reads outside their declaration found it;
+    the help text even said "always true in this port", which was not the reason - the value was
+    simply discarded. There is no window to hide here, so the silent half of the contract is
+    what it now means: `--headless` implies `--quiet`, and the per-file "exported ..." lines go
+    away while the crawl still writes every export. Removing the one-line mapping makes the new
+    CLI test fail with `--headless must be silent about the files it writes`.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
