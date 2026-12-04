@@ -619,6 +619,16 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     the population check or reading the page-level alt fails the test with "the HTML page must
     not be an Images row" and "the image's own alt, not the page's concatenation".
 
+84. **`config_path` and `auth_config_path` bypassed `--allowed-directory`.** The two arguments
+    the crawl tools take were read straight from the caller's string, while every other path this
+    server touches goes through `resolve_path`. A client could therefore name any JSON file on the
+    machine and read its values back through `sf_get_config_spider`: measured with a file outside
+    the permitted directory, `threads` went 5 -> 7 and `maxTitleLengthChars` 60 -> 11, and the
+    crawl was accepted. Both paths are resolved now, `sf_crawl` and `sf_crawl_from_list` refuse
+    with "path '...' is outside the allowed directory ...", the configuration is unchanged after
+    a refusal, and a file inside the directory still applies. Restoring the direct read fails the
+    test with "sf_crawl accepted a path outside the allowed directory".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

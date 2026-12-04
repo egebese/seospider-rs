@@ -131,15 +131,22 @@ impl Server {
     ///
     /// `sf_crawl` and `sf_crawl_from_list` document both: a crawl config saved from
     /// "Configuration > Profiles" (`config_path`) and the credentials export (`auth_config_path`).
-    fn apply_file_args(cfg: &mut SpiderConfig, args: &Value) -> Result<(), String> {
+    fn apply_file_args(&self, cfg: &mut SpiderConfig, args: &Value) -> Result<(), String> {
+        // Both paths are caller supplied, so they go through `resolve_path` like every other
+        // path this server reads. Reading them directly let a client name any JSON file on the
+        // machine and then read its values back through `sf_get_config_spider`.
         if let Some(path) = args.get("config_path").and_then(Value::as_str) {
-            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-            let value: Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
-            cfg.merge_config_file(path, &value)?;
+            let resolved = self.resolve_path(path)?;
+            let name = resolved.display().to_string();
+            let text = std::fs::read_to_string(&resolved).map_err(|e| format!("{name}: {e}"))?;
+            let value: Value = serde_json::from_str(&text).map_err(|e| format!("{name}: {e}"))?;
+            cfg.merge_config_file(&name, &value)?;
         }
         if let Some(path) = args.get("auth_config_path").and_then(Value::as_str) {
-            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-            let value: Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+            let resolved = self.resolve_path(path)?;
+            let name = resolved.display().to_string();
+            let text = std::fs::read_to_string(&resolved).map_err(|e| format!("{name}: {e}"))?;
+            let value: Value = serde_json::from_str(&text).map_err(|e| format!("{name}: {e}"))?;
             cfg.merge_json(&value)?;
         }
         if let Some(name) = args.get("project_name").and_then(Value::as_str) {
@@ -245,7 +252,7 @@ impl Server {
                 if let Some(cfg_json) = args.get("config") {
                     state.cfg.merge_json(cfg_json)?;
                 }
-                Self::apply_file_args(&mut state.cfg, args)?;
+                self.apply_file_args(&mut state.cfg, args)?;
                 let mut cfg = state.cfg.clone();
                 cfg.start_urls = vec![url.clone()];
                 state.progress = ProgressState {
@@ -283,7 +290,7 @@ impl Server {
                     return Err("provide list_mode_urls or list_mode_file".into());
                 }
                 let mut state = self.state.lock().await;
-                Self::apply_file_args(&mut state.cfg, args)?;
+                self.apply_file_args(&mut state.cfg, args)?;
                 let mut cfg = state.cfg.clone();
                 cfg.list_mode_urls = urls.clone();
                 cfg.list_mode_file = file.clone().unwrap_or_default();

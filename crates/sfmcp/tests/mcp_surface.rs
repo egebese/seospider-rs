@@ -62,6 +62,25 @@ impl Server {
     }
 
     /// Wait for `/health`, so a slow start cannot masquerade as a failure.
+    /// Start the server with `--allowed-directory dir`.
+    async fn start_in(port: u16, dir: &std::path::Path) -> Server {
+        let child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sf-mcp"))
+            .args([
+                "--transport",
+                "http",
+                "--port",
+                &port.to_string(),
+                "--allowed-directory",
+                &dir.to_string_lossy(),
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("spawn sf-mcp");
+        Server { child }
+    }
+
     async fn wait_ready(&mut self, client: &reqwest::Client, base: &str) {
         for _ in 0..200 {
             if let Ok(r) = client.get(format!("{base}/health")).send().await {
@@ -672,7 +691,9 @@ async fn sf_crawl_reads_the_origins_crawl_arguments() {
     std::fs::write(&profile, r#"{"crawlConfig":{"crawlerMode":"NOPE"}}"#).expect("write");
 
     let port = free_port();
-    let mut server = Server::start(port).await;
+    // The files live inside the server's allowed directory: this test is about the arguments
+    // being read and applied, while the directory gate has its own test.
+    let mut server = Server::start_in(port, &dir).await;
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::Client::new();
     server.wait_ready(&client, &base).await;
@@ -713,4 +734,155 @@ async fn sf_crawl_reads_the_origins_crawl_arguments() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `config_path` and `auth_config_path` are caller-supplied paths, so they must obey
+/// `--allowed-directory` like every other file this server reads.
+///
+/// They were read directly, which let a client name any JSON file on the machine; the values
+/// then came back through `sf_get_config_spider`. Measured before the fix: `threads` went 5 -> 7
+/// and `maxTitleLengthChars` 60 -> 11 from a file outside the permitted directory.
+#[tokio::test]
+async fn the_crawl_file_arguments_cannot_read_outside_the_allowed_directory() {
+    let _serial = HOME_LOCK.lock().await;
+    let base = std::env::temp_dir().join(format!("sf-mcp-fileargs-{}", std::process::id()));
+    let inside = base.join("inside");
+    let outside = base.join("outside");
+    for d in [&inside, &outside] {
+        let _ = std::fs::remove_dir_all(d);
+        std::fs::create_dir_all(d).expect("mkdir");
+    }
+    std::fs::write(
+        outside.join("secret.json"),
+        r#"{"crawlConfig":{"threads":7,"maxTitleLengthChars":11}}"#,
+    )
+    .expect("write secret");
+    std::fs::write(inside.join("ok.json"), r#"{"crawlConfig":{"threads":3}}"#)
+        .expect("write inside");
+    let home = base.join("home");
+    std::fs::create_dir_all(&home).expect("mkdir");
+
+    let port = free_port();
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sf-mcp"))
+        .args([
+            "--transport",
+            "http",
+            "--port",
+            &port.to_string(),
+            "--allowed-directory",
+            &inside.to_string_lossy(),
+        ])
+        .env("SEO_SPIDER_HOME", home.to_string_lossy().to_string())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("spawn sf-mcp");
+
+    let base_url = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    let mut ready = false;
+    for _ in 0..200 {
+        if let Ok(r) = client.get(format!("{base_url}/health")).send().await {
+            if r.status().is_success() {
+                ready = true;
+                break;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(ready, "sf-mcp never answered /health");
+
+    let call = |name: String, args: serde_json::Value, id: u32| {
+        let client = client.clone();
+        let base_url = base_url.clone();
+        async move {
+            let body = serde_json::json!({
+                "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": {"name": name, "arguments": args}
+            });
+            let resp = client
+                .post(format!("{base_url}/mcp"))
+                .json(&body)
+                .send()
+                .await
+                .expect("post")
+                .json::<Value>()
+                .await
+                .expect("json");
+            let text = resp
+                .pointer("/result/content/0/text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let is_error = resp
+                .pointer("/result/isError")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            (text, is_error)
+        }
+    };
+
+    let secret = outside.join("secret.json").to_string_lossy().to_string();
+    let attempts: Vec<(&str, Value)> = vec![
+        (
+            "sf_crawl",
+            json!({"crawl_url": "http://127.0.0.1:9/", "config_path": secret}),
+        ),
+        (
+            "sf_crawl",
+            json!({"crawl_url": "http://127.0.0.1:9/", "auth_config_path": secret}),
+        ),
+        (
+            "sf_crawl_from_list",
+            json!({"list_mode_urls": ["http://127.0.0.1:9/"], "config_path": secret}),
+        ),
+        (
+            "sf_crawl_from_list",
+            json!({"list_mode_urls": ["http://127.0.0.1:9/"], "auth_config_path": secret}),
+        ),
+    ];
+    for (id, (tool, args)) in attempts.into_iter().enumerate() {
+        let (text, is_error) = call(tool.to_string(), args, id as u32 + 1).await;
+        assert!(
+            is_error,
+            "{tool} accepted a path outside the allowed directory: {text}"
+        );
+        assert!(
+            text.contains("outside the allowed directory"),
+            "{tool} must refuse with the directory message, got: {text}"
+        );
+    }
+
+    // None of that may have changed the configuration.
+    let (text, _) = call("sf_get_config_spider".to_string(), json!({}), 10).await;
+    let cfg: Value = serde_json::from_str(&text).expect("config json");
+    assert_eq!(
+        cfg.get("threads").and_then(Value::as_i64),
+        Some(5),
+        "a refused file must not change the configuration: {cfg}"
+    );
+
+    // A file inside the directory still loads, with its values applied.
+    let ok = inside.join("ok.json").to_string_lossy().to_string();
+    let (text, is_error) = call(
+        "sf_crawl".to_string(),
+        json!({"crawl_url": "http://127.0.0.1:9/", "config_path": ok}),
+        20,
+    )
+    .await;
+    assert!(
+        !is_error,
+        "a config inside the allowed directory must be accepted: {text}"
+    );
+    let (text, _) = call("sf_get_config_spider".to_string(), json!({}), 21).await;
+    let cfg: Value = serde_json::from_str(&text).expect("config json");
+    assert_eq!(
+        cfg.get("threads").and_then(Value::as_i64),
+        Some(3),
+        "the permitted file's values must apply: {cfg}"
+    );
+
+    let _ = child.start_kill();
+    let _ = std::fs::remove_dir_all(&base);
 }
