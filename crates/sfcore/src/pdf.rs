@@ -157,8 +157,7 @@ pub fn links(bytes: &[u8], with_text: bool) -> Vec<PdfLink> {
         let text = page_text.as_ref().and_then(|by_page| {
             let annot = object_number_at(bytes, span_start)?;
             let rect = rect_of(span)?;
-            let runs = by_page.get(&annot)?;
-            text_in_rect(runs, rect)
+            text_in_rect(by_page.runs_for(annot)?, rect)
         });
         if !out.iter().any(|l| l.target == target) {
             out.push(PdfLink { target, text });
@@ -492,8 +491,27 @@ fn rect_of(dict: &[u8]) -> Option<(f64, f64, f64, f64)> {
 /// Each page is decoded once and its budget charged once, however many links the page carries.
 /// The earlier shape decoded the page inside the per-link call, so a page with twenty links spent
 /// its stream's size twenty times and the later links lost their text.
-fn page_texts(bytes: &[u8]) -> std::collections::HashMap<u32, Vec<TextRun>> {
-    let mut by_annot: std::collections::HashMap<u32, Vec<TextRun>> = Default::default();
+/// Text runs for every page that carries link annotations.
+///
+/// The runs are stored once per page and annotations point at their page by index: cloning the
+/// vector per annotation made memory `O(annotations x runs)`, so a page with 400 links and 20,000
+/// runs reached 562 MB against a 32 MiB decode cap.
+struct PageText {
+    pages: Vec<Vec<TextRun>>,
+    by_annot: std::collections::HashMap<u32, usize>,
+}
+
+impl PageText {
+    fn runs_for(&self, annot: u32) -> Option<&[TextRun]> {
+        self.pages
+            .get(*self.by_annot.get(&annot)?)
+            .map(Vec::as_slice)
+    }
+}
+
+fn page_texts(bytes: &[u8]) -> PageText {
+    let mut by_annot: std::collections::HashMap<u32, usize> = Default::default();
+    let mut pages: Vec<Vec<TextRun>> = Vec::new();
     let mut budget = MAX_DOCUMENT_BYTES;
     let mut search = 0usize;
     while let Some(i) = find(&bytes[search..], b"/Type /Page") {
@@ -534,12 +552,14 @@ fn page_texts(bytes: &[u8]) -> std::collections::HashMap<u32, Vec<TextRun>> {
             }
             None => Vec::new(),
         };
+        let index = pages.len();
+        pages.push(runs);
         for n in annots {
-            by_annot.insert(n, runs.clone());
+            by_annot.insert(n, index);
         }
         search = at;
     }
-    by_annot
+    PageText { pages, by_annot }
 }
 
 /// The text drawn inside `rect`, from this page's runs.
@@ -1158,5 +1178,114 @@ fn decode_hex(b: &[u8]) -> String {
         String::from_utf16_lossy(&units).trim().to_string()
     } else {
         String::from_utf8_lossy(&bytes).trim().to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One content stream, `runs` text operators, `links` link annotations on the same page.
+    fn one_page(links: usize, runs: usize) -> Vec<u8> {
+        let mut content = String::from("BT /F1 10 Tf ");
+        for i in 0..runs {
+            content.push_str(&format!("72 {} Td (run {i}) Tj ", 700 - (i % 600)));
+        }
+        content.push_str("ET");
+        let annots: Vec<String> = (0..links).map(|i| format!("{} 0 R", 5 + i)).collect();
+        let mut objs: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [{}] >>",
+                annots.join(" ")
+            )
+            .into_bytes(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            )
+            .into_bytes(),
+        ];
+        for i in 0..links {
+            objs.push(
+                format!(
+                    "<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://x/{i}) >> \
+                     /Rect [60 690 400 720] >>"
+                )
+                .into_bytes(),
+            );
+        }
+        let mut body = b"%PDF-1.7\n".to_vec();
+        for (n, o) in objs.iter().enumerate() {
+            body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+            body.extend_from_slice(o);
+            body.extend_from_slice(b"\nendobj\n");
+        }
+        body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+        body
+    }
+
+    /// Every annotation on a page shares that page's runs.
+    ///
+    /// Asserts the *storage*, not just that text came back: cloning the vector per annotation made
+    /// memory `O(annotations x runs)`, and 400 links over 20,000 runs peaked at 562 MB against a
+    /// 32 MiB decode cap.
+    #[test]
+    fn annotations_share_their_page_runs() {
+        let links = 300;
+        let runs = 500;
+        let body = one_page(links, runs);
+        let text = page_texts(&body);
+        assert_eq!(text.pages.len(), 1, "the single page must be decoded once");
+        assert_eq!(
+            text.by_annot.len(),
+            links,
+            "every annotation must be indexed"
+        );
+        assert_eq!(
+            text.pages[0].len(),
+            runs,
+            "the page's runs must be stored once, not per annotation"
+        );
+        let first = text.runs_for(5).expect("annotation 5 resolves");
+        for n in 5..5 + links as u32 {
+            let slice = text.runs_for(n).expect("each annotation resolves");
+            assert!(
+                std::ptr::eq(slice.as_ptr(), first.as_ptr()) && slice.len() == first.len(),
+                "annotation {n} points at its own copy of the page's runs"
+            );
+        }
+    }
+
+    /// Two pages keep separate runs, so sharing is per page and not global.
+    #[test]
+    fn two_pages_do_not_share_runs() {
+        let mut body = one_page(2, 10);
+        // A second page with its own stream and two links, appended before the trailer.
+        let cut = body
+            .windows(7)
+            .rposition(|w| w == b"trailer")
+            .expect("trailer");
+        // Object numbers above the first page's (which uses 1-4 plus one per link), so no collision.
+        let mut extra = String::from("40 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 43 0 R ");
+        extra.push_str("/Annots [41 0 R 42 0 R] >>\nendobj\n");
+        extra.push_str("41 0 obj\n<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://y/41) >> /Rect [60 690 400 720] >>\nendobj\n");
+        extra.push_str("42 0 obj\n<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://y/42) >> /Rect [60 690 400 720] >>\nendobj\n");
+        let content = "BT /F1 10 Tf 72 700 Td (second page) Tj ET";
+        extra.push_str(&format!(
+            "43 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n",
+            content.len()
+        ));
+        body.splice(cut..cut, extra.into_bytes());
+        let text = page_texts(&body);
+        assert_eq!(text.pages.len(), 2, "both pages decode");
+        let a = text.runs_for(5).expect("page one annotation");
+        let b = text.runs_for(41).expect("page two annotation");
+        assert!(
+            !std::ptr::eq(a.as_ptr(), b.as_ptr()),
+            "different pages must not share runs"
+        );
+        assert_eq!(b.len(), 1, "the second page has one run");
     }
 }

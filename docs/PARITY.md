@@ -510,6 +510,16 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     against `c2e5ad0d...` for the same document. Reverting fails with "RENDER hashed the served
     bytes, so a page JavaScript rewrites compares equal to its unrendered self".
 
+75. **The page-text cache stored one copy of the runs per annotation.** Decoding once per page
+    fixed the budget and the time, but the runs were then cloned into the map for every link
+    annotation, so memory was O(annotations x runs) and the 32 MiB decode cap bounded nothing.
+    Measured on one page with 20,000 text runs: 562 MB peak RSS at 400 links, 146 MB at 100, 22 MB
+    at 10 - linear in link count, and 453 ms. The runs are now stored once per page and each
+    annotation holds an index: 12 MB at 400 links, flat across 10/100/400, 333 ms. The regression
+    test asserts the storage itself (`pages.len() == 1`, every annotation resolving to the same
+    slice); cloning per annotation fails with "the single page must be decoded once: left 300,
+    right 1".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
