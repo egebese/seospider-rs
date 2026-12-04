@@ -161,3 +161,47 @@ async fn custom_javascript_extractors_return_the_pages_own_values() {
         rendered.custom_js.keys().collect::<Vec<_>>()
     );
 }
+
+/// `performanceConfig` and `duplicateConfig` are sections of their own, not crawl keys.
+///
+/// A profile that set a rate limit or a duplicate threshold was read as if it had said nothing,
+/// so the crawl ran at the defaults. The rate is a decimal: 2.5 requests per second is a rate a
+/// profile can ask for, and rounding it to 2 would silently change the throttle.
+#[test]
+fn the_performance_and_duplicate_sections_apply() {
+    let cfg = profile(
+        r#"{
+      "configVersion": "25.2.0",
+      "crawlConfig": {"threads": 3},
+      "performanceConfig": {
+        "limitPerformance": true,
+        "urlRequestsPerSecond": 2.5,
+        "autoThrottleEnabled": false
+      },
+      "duplicateConfig": {"similarityThreshold": 92, "autoAnalyse": false}
+    }"#,
+    );
+    assert_eq!(cfg.threads, 3, "crawlConfig still applies");
+    assert_eq!(
+        cfg.urls_per_second, 2.5,
+        "the rate is a decimal, not rounded"
+    );
+    assert!(!cfg.auto_throttle_enabled);
+    assert_eq!(cfg.near_duplicate_threshold, 92);
+    assert!(!cfg.crawl_analysis, "autoAnalyse is the analysis switch");
+}
+
+/// A `crawlConfig` entry wins over the same setting in a section.
+#[test]
+fn an_explicit_crawl_setting_beats_the_section() {
+    let cfg = profile(
+        r#"{
+      "crawlConfig": {"urlsPerSecond": 9},
+      "performanceConfig": {"urlRequestsPerSecond": 1}
+    }"#,
+    );
+    assert_eq!(
+        cfg.urls_per_second, 9.0,
+        "the explicit crawl setting is the one the user made"
+    );
+}

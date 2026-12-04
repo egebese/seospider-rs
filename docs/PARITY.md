@@ -727,6 +727,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     `3`, the page title, a `window` value the served HTML does not contain, and
     `ERROR: deliberate failure`.
 
+93. **`performanceConfig` and `duplicateConfig` were read as nothing.** They are profile sections of
+    their own, so a profile that set a rate limit or a duplicate threshold was treated as if it had
+    said nothing and the crawl ran at the defaults. Both are read now, with the distribution's own
+    key names mapped onto ours (`urlRequestsPerSecond`, `similarityThreshold`, `autoAnalyse`), and
+    an explicit `crawlConfig` value still wins over the section. The rate became a decimal: the
+    original stores 2.5 requests per second, and this port's `u32` made the whole profile fail to
+    load.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

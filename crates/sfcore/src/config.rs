@@ -425,7 +425,9 @@ pub struct SpiderConfig {
     pub response_timeout_in_seconds: u32,
     pub connection_failure_retries: u32,
     pub five_xx_response_retries: u32,
-    pub urls_per_second: u32,
+    /// `urlRequestsPerSecond` in the distribution, which is a decimal: 2.5 per second is a
+    /// rate, and rounding it to 2 would change the throttle a profile asked for.
+    pub urls_per_second: f64,
     pub auto_throttle_enabled: bool,
     pub rate_limit_retries: u32,
 
@@ -653,7 +655,7 @@ impl Default for SpiderConfig {
             response_timeout_in_seconds: 20,
             connection_failure_retries: 2,
             five_xx_response_retries: 2,
-            urls_per_second: 0,
+            urls_per_second: 0.0,
             auto_throttle_enabled: false,
             rate_limit_retries: 3,
 
@@ -994,15 +996,19 @@ impl SpiderConfig {
         // A profile written by the original has a `configVersion` and one object per section.
         // Keying the shape off `crawlConfig` alone refused a file that configured only custom
         // rules, and then read none of them.
-        const SECTIONS: [&str; 4] = [
+        const SECTIONS: [&str; 6] = [
             "crawlConfig",
             "customExtractionConfig",
             "customSearchConfig",
             "customJavaScriptConfig",
+            "performanceConfig",
+            "duplicateConfig",
         ];
         let state = map.contains_key("configVersion")
             || SECTIONS.iter().any(|s| map.contains_key(*s))
-            || map.contains_key("internalUrlConfig");
+            || map.contains_key("internalUrlConfig")
+            || map.contains_key("performanceConfig")
+            || map.contains_key("duplicateConfig");
         // The three custom rule sets are siblings of `crawlConfig`, each in its own object with
         // its own list key. They are not flat crawl settings, and reading only `crawlConfig` left
         // every custom extraction, search and JavaScript rule silently unconfigured.
@@ -1012,6 +1018,35 @@ impl SpiderConfig {
                 .filter(|v| v.is_array())
                 .cloned()
         };
+        // Two more sections the original keeps apart from `crawlConfig`: the performance knobs
+        // (`urlRequestsPerSecond`, `autoThrottleEnabled`, ...) and the duplicate settings
+        // (`similarityThreshold`, `autoAnalyse`, ...). Reading only `crawlConfig` meant a profile
+        // that set a rate limit silently crawled at the default speed.
+        let mut section: serde_json::Map<String, serde_json::Value> = Default::default();
+        if let Some(perf) = map.get("performanceConfig").and_then(|v| v.as_object()) {
+            for (k, v) in perf {
+                // `limitPerformance` needs no field here: a rate of zero already means "no
+                // limit", which is the same statement. Inventing a second switch for it would
+                // let the two disagree.
+                let ours = match k.as_str() {
+                    "urlRequestsPerSecond" => "urlsPerSecond",
+                    "limitPerformance" => continue,
+                    other => other,
+                };
+                section.insert(ours.to_string(), v.clone());
+            }
+        }
+        if let Some(dup) = map.get("duplicateConfig").and_then(|v| v.as_object()) {
+            for (k, v) in dup {
+                let ours = match k.as_str() {
+                    "similarityThreshold" => "nearDuplicateThreshold",
+                    "autoAnalyse" => "crawlAnalysis",
+                    other => other,
+                };
+                section.insert(ours.to_string(), v.clone());
+            }
+        }
+
         let mut custom: Vec<(&str, serde_json::Value)> = Vec::new();
         if let Some(v) = custom_list("customExtractionConfig", "filters") {
             custom.push(("customExtraction", v));
@@ -1055,6 +1090,11 @@ impl SpiderConfig {
             for (k, v) in map {
                 flat.insert(k.clone(), v.clone());
             }
+        }
+        // Section values are merged under the flat crawl keys, without overriding an explicit
+        // `crawlConfig` entry for the same setting.
+        for (k, v) in section {
+            flat.entry(k).or_insert(v);
         }
         let mut flat = serde_json::Value::Object(flat);
         if let serde_json::Value::Object(map) = &mut flat {

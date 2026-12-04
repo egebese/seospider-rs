@@ -43,12 +43,12 @@ impl FetchResult {
 /// Token bucket shared by all workers to honour `urlsPerSecond`.
 #[derive(Debug)]
 struct RateLimiter {
-    per_second: u32,
+    per_second: f64,
     next_at: Mutex<Instant>,
 }
 
 impl RateLimiter {
-    fn new(per_second: u32) -> Self {
+    fn new(per_second: f64) -> Self {
         Self {
             per_second,
             next_at: Mutex::new(Instant::now()),
@@ -56,10 +56,10 @@ impl RateLimiter {
     }
 
     async fn acquire(&self) {
-        if self.per_second == 0 {
+        if self.per_second <= 0.0 {
             return;
         }
-        let interval = Duration::from_secs_f64(1.0 / self.per_second as f64);
+        let interval = Duration::from_secs_f64(1.0 / self.per_second);
         let wait = {
             let mut next = self.next_at.lock().unwrap();
             let now = Instant::now();
