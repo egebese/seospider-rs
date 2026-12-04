@@ -1125,7 +1125,8 @@ a fixture exposed:
       extracted content area — using the rendered DOM's title, meta description, content area and
       `lang` attribute whenever `RENDER` mode succeeds, independently of `storeRenderedHtml` —
       populating `page.spelling_errors`, `page.grammar_errors`, `page.total_language_errors` and
-      structured `page.language_errors` (`Title` / `Meta Description` / `Content` sources), firing
+      structured `page.language_errors` (`Title` / `Meta Description` / `Content` sources, capped
+      page-wide at `MAX_LANGUAGE_ERRORS = 400` in source order matching `id1274404172`), firing
       `CONTENT_LANGUAGE_ERRORS_MISSPELT` and `CONTENT_LANGUAGE_ERRORS_GRAMMAR`, and populating the
       Content tab columns, `all_spelling_errors` / `all_grammar_errors` bulk exports and
       `language_error` / `language_error_summary` reports.

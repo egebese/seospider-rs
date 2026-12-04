@@ -1055,3 +1055,259 @@ document.getElementById("copy").textContent = "This artical describes a apple.";
     );
     assert!(sources.contains(&"Content"), "missing Content: {sources:?}");
 }
+
+#[tokio::test]
+async fn languagetool_caps_page_errors_at_max_preserving_source_order() {
+    use sfcore::spelling::MAX_LANGUAGE_ERRORS;
+
+    fn make_segment_and_matches(
+        prefix: &str,
+        tokens: &[(String, bool, Option<&str>)],
+    ) -> (String, Vec<serde_json::Value>) {
+        let mut text = String::new();
+        let mut matches = Vec::new();
+        for (idx, (word, is_spelling, custom_rule)) in tokens.iter().enumerate() {
+            if idx > 0 {
+                text.push(' ');
+            }
+            let offset = text.chars().count();
+            text.push_str(word);
+            let length = word.chars().count();
+            let rule = if *is_spelling {
+                serde_json::json!({
+                    "id": custom_rule.unwrap_or("MORFOLOGIK_RULE_EN_US"),
+                    "issueType": "misspelling",
+                    "category": { "id": "TYPOS" }
+                })
+            } else {
+                serde_json::json!({
+                    "id": custom_rule.unwrap_or("EN_A_VS_AN"),
+                    "issueType": "grammar",
+                    "category": { "id": "GRAMMAR" }
+                })
+            };
+            matches.push(serde_json::json!({
+                "message": format!("{prefix} issue {idx}"),
+                "offset": offset,
+                "length": length,
+                "replacements": [{ "value": format!("fix_{word}") }],
+                "rule": rule
+            }));
+        }
+        (text, matches)
+    }
+
+    // 1. Cross-segment cap: 5 Title (plus 1 ignored) + 5 Meta Description (plus 1 disabled rule)
+    //    + 450 Content (plus 10 ignored at front) -> capped at 400 total in Title -> Meta -> Content order.
+    let title_tokens = vec![
+        ("ignoreme".to_string(), true, None),
+        ("title0".to_string(), true, None),
+        ("title1".to_string(), false, None),
+        ("title2".to_string(), true, None),
+        ("title3".to_string(), false, None),
+        ("title4".to_string(), true, None),
+    ];
+    let meta_tokens = vec![
+        (
+            "disabledmeta".to_string(),
+            false,
+            Some("SOME_DISABLED_RULE"),
+        ),
+        ("meta0".to_string(), true, None),
+        ("meta1".to_string(), true, None),
+        ("meta2".to_string(), false, None),
+        ("meta3".to_string(), true, None),
+        ("meta4".to_string(), true, None),
+    ];
+    let mut content_tokens = Vec::with_capacity(460);
+    for _ in 0..10 {
+        content_tokens.push(("ignoreme".to_string(), true, None));
+    }
+    for i in 0..450 {
+        content_tokens.push((format!("content{i}"), i % 2 == 0, None));
+    }
+
+    let (title_text, title_matches) = make_segment_and_matches("title", &title_tokens);
+    let (meta_text, meta_matches) = make_segment_and_matches("meta", &meta_tokens);
+    let (content_text, content_matches) = make_segment_and_matches("content", &content_tokens);
+
+    let title_key = title_text.clone();
+    let meta_key = meta_text.clone();
+    let content_key = content_text.clone();
+    let requests: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let requests_cl = requests.clone();
+
+    let lt_app = Router::new().route(
+        "/v2/check",
+        post(move |Form(params): Form<HashMap<String, String>>| {
+            let requests_cl = requests_cl.clone();
+            let title_key = title_key.clone();
+            let meta_key = meta_key.clone();
+            let content_key = content_key.clone();
+            let title_matches = title_matches.clone();
+            let meta_matches = meta_matches.clone();
+            let content_matches = content_matches.clone();
+            async move {
+                let text = params.get("text").cloned().unwrap_or_default();
+                requests_cl.lock().unwrap().push(text.clone());
+                let matches = if text == title_key {
+                    title_matches
+                } else if text == meta_key {
+                    meta_matches
+                } else if text == content_key {
+                    content_matches
+                } else {
+                    Vec::new()
+                };
+                Json(serde_json::json!({ "matches": matches }))
+            }
+        }),
+    );
+    let lt_url = serve(lt_app).await;
+
+    let mut cfg = SpiderConfig::default();
+    cfg.language_tool_config.spell_check_enabled = true;
+    cfg.language_tool_config.grammar_check_enabled = true;
+    cfg.language_tool_config
+        .ignore_words
+        .ignore_words
+        .insert("en-US".into(), "ignoreme".into());
+    cfg.language_tool_config
+        .disabled_grammar_rules
+        .insert("en-US".into(), vec!["SOME_DISABLED_RULE".into()]);
+
+    let outcome = sfcore::spelling::check_page_with_endpoint(
+        &[title_text],
+        &[meta_text],
+        &content_text,
+        Some("en-US"),
+        &cfg,
+        Some(&lt_url),
+    )
+    .await
+    .expect("LanguageTool request succeeds");
+
+    assert_eq!(outcome.errors.len(), MAX_LANGUAGE_ERRORS);
+    assert_eq!(
+        (outcome.spelling_errors + outcome.grammar_errors) as usize,
+        MAX_LANGUAGE_ERRORS
+    );
+    // Title: 3 spelling + 2 grammar; Meta: 4 spelling + 1 grammar;
+    // Content (first 390 non-ignored, alternating starting with spelling): 195 spelling + 195 grammar.
+    assert_eq!(outcome.spelling_errors, 3 + 4 + 195);
+    assert_eq!(outcome.grammar_errors, 2 + 1 + 195);
+
+    // Source order strictly preserved: Title (0..5), Meta Description (5..10), Content (10..400).
+    assert!(outcome.errors[0..5].iter().all(|e| e.source == "Title"));
+    assert!(outcome.errors[5..10]
+        .iter()
+        .all(|e| e.source == "Meta Description"));
+    assert!(outcome.errors[10..400]
+        .iter()
+        .all(|e| e.source == "Content"));
+    assert_eq!(outcome.errors[0].text, "title0");
+    assert_eq!(outcome.errors[4].text, "title4");
+    assert_eq!(outcome.errors[5].text, "meta0");
+    assert_eq!(outcome.errors[9].text, "meta4");
+    assert_eq!(outcome.errors[10].text, "content0");
+    assert_eq!(outcome.errors[399].text, "content389");
+    assert!(outcome.errors.iter().all(|e| e.text != "ignoreme"));
+    assert!(outcome
+        .errors
+        .iter()
+        .all(|e| e.rule_id != "SOME_DISABLED_RULE"));
+    assert_eq!(requests.lock().unwrap().len(), 3);
+
+    // 2. When earlier segments already reach 400 errors, later segments are not even requested.
+    let big_title_tokens: Vec<_> = (0..200)
+        .map(|i| (format!("bigtitle{i}"), true, None))
+        .collect();
+    let big_meta_tokens: Vec<_> = (0..250)
+        .map(|i| (format!("bigmeta{i}"), false, None))
+        .collect();
+    let (big_title_text, big_title_matches) =
+        make_segment_and_matches("bigtitle", &big_title_tokens);
+    let (big_meta_text, big_meta_matches) = make_segment_and_matches("bigmeta", &big_meta_tokens);
+
+    let early_requests: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let early_requests_cl = early_requests.clone();
+    let big_title_key = big_title_text.clone();
+    let big_meta_key = big_meta_text.clone();
+
+    let early_lt_app = Router::new().route(
+        "/v2/check",
+        post(move |Form(params): Form<HashMap<String, String>>| {
+            let early_requests_cl = early_requests_cl.clone();
+            let big_title_key = big_title_key.clone();
+            let big_meta_key = big_meta_key.clone();
+            let big_title_matches = big_title_matches.clone();
+            let big_meta_matches = big_meta_matches.clone();
+            async move {
+                let text = params.get("text").cloned().unwrap_or_default();
+                early_requests_cl.lock().unwrap().push(text.clone());
+                let matches = if text == big_title_key {
+                    big_title_matches
+                } else if text == big_meta_key {
+                    big_meta_matches
+                } else {
+                    panic!("Content segment should not be queried once 400-error cap is reached");
+                };
+                Json(serde_json::json!({ "matches": matches }))
+            }
+        }),
+    );
+    let early_lt_url = serve(early_lt_app).await;
+
+    let early_outcome = sfcore::spelling::check_page_with_endpoint(
+        &[big_title_text],
+        &[big_meta_text],
+        "Unused content with baddword.",
+        Some("en-US"),
+        &cfg,
+        Some(&early_lt_url),
+    )
+    .await
+    .expect("LanguageTool request succeeds");
+
+    assert_eq!(early_outcome.errors.len(), MAX_LANGUAGE_ERRORS);
+    assert_eq!(early_outcome.spelling_errors, 200);
+    assert_eq!(early_outcome.grammar_errors, 200);
+    assert!(early_outcome.errors[0..200]
+        .iter()
+        .all(|e| e.source == "Title"));
+    assert!(early_outcome.errors[200..400]
+        .iter()
+        .all(|e| e.source == "Meta Description"));
+    assert_eq!(early_outcome.errors[399].text, "bigmeta199");
+    assert_eq!(
+        early_requests.lock().unwrap().len(),
+        2,
+        "must skip Content HTTP call after cap is hit"
+    );
+
+    // 3. Opt-in offline heuristic respects the exact same 400-error cap.
+    let many_typos = std::iter::repeat_n("seperate", 450)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let offline_outcome = sfcore::spelling::check_page_with_options(
+        &["recieve".into()],
+        &[],
+        &many_typos,
+        Some("en-US"),
+        &cfg,
+        None,
+        true,
+    )
+    .await
+    .expect("opt-in heuristic succeeds for en-US");
+    assert_eq!(offline_outcome.errors.len(), MAX_LANGUAGE_ERRORS);
+    assert_eq!(
+        (offline_outcome.spelling_errors + offline_outcome.grammar_errors) as usize,
+        MAX_LANGUAGE_ERRORS
+    );
+    assert_eq!(offline_outcome.errors[0].source, "Title");
+    assert_eq!(offline_outcome.errors[0].text, "recieve");
+    assert!(offline_outcome.errors[1..400]
+        .iter()
+        .all(|e| e.source == "Content"));
+}

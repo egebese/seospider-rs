@@ -20,6 +20,14 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+/// Maximum number of language (spelling + grammar) errors recorded per page.
+///
+/// Mirrors Screaming Frog's `MAX_LANGUAGE_ERRORS = 400` truncation in
+/// `uk.co.screamingfrog.seospider.languagetool.id1274404172`, applied page-wide
+/// across Title, Meta Description, and Content in source order so oversized
+/// responses cannot inflate memory/work or diverge in counts.
+pub const MAX_LANGUAGE_ERRORS: usize = 400;
+
 /// Outcome of checking one page's title, meta description and content area.
 #[derive(Debug, Clone, Default)]
 pub struct CheckOutcome {
@@ -27,6 +35,24 @@ pub struct CheckOutcome {
     pub spelling_errors: u32,
     pub grammar_errors: u32,
     pub errors: Vec<LanguageError>,
+}
+
+impl CheckOutcome {
+    fn is_capped(&self) -> bool {
+        self.errors.len() >= MAX_LANGUAGE_ERRORS
+    }
+
+    fn push_error(&mut self, error: LanguageError) -> bool {
+        if self.is_capped() {
+            return false;
+        }
+        match error.kind {
+            LanguageErrorKind::Spelling => self.spelling_errors += 1,
+            LanguageErrorKind::Grammar => self.grammar_errors += 1,
+        }
+        self.errors.push(error);
+        true
+    }
 }
 
 /// Resolve the BCP-47 language tag a page should be checked in.
@@ -393,6 +419,9 @@ async fn check_via_languagetool(
     };
 
     for &(source, text) in segments {
+        if outcome.is_capped() {
+            break;
+        }
         let mut form: Vec<(&str, &str)> = vec![("text", text), ("language", language)];
         if !disabled_param.is_empty() {
             form.push(("disabledRules", &disabled_param));
@@ -410,6 +439,9 @@ async fn check_via_languagetool(
         let body: LtResponse = resp.json().await.map_err(|e| e.to_string())?;
 
         for m in body.matches {
+            if outcome.is_capped() {
+                break;
+            }
             let matched = slice_by_chars(text, m.offset, m.length);
             let is_spelling = m.rule.issue_type.eq_ignore_ascii_case("misspelling")
                 || m.rule.category.id.eq_ignore_ascii_case("TYPOS")
@@ -427,8 +459,7 @@ async fn check_via_languagetool(
                 {
                     continue;
                 }
-                outcome.spelling_errors += 1;
-                outcome.errors.push(LanguageError {
+                outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Spelling,
                     rule_id: if m.rule.id.is_empty() {
                         "MORFOLOGIK_RULE".into()
@@ -455,8 +486,7 @@ async fn check_via_languagetool(
                 {
                     continue;
                 }
-                outcome.grammar_errors += 1;
-                outcome.errors.push(LanguageError {
+                outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Grammar,
                     rule_id: if m.rule.id.is_empty() {
                         "GRAMMAR_RULE".into()
@@ -508,11 +538,14 @@ fn check_segments_offline(
     };
 
     for &(source, text) in segments {
+        if outcome.is_capped() {
+            break;
+        }
         let tokens = tokenize_words(text);
         if check_spelling {
             check_spelling_tokens(&tokens, language, source, cfg, &mut outcome);
         }
-        if check_grammar {
+        if check_grammar && !outcome.is_capped() {
             check_grammar_segment(text, &tokens, language, source, cfg, &mut outcome);
         }
     }
@@ -666,6 +699,9 @@ fn check_spelling_tokens(
     };
 
     for tok in tokens {
+        if outcome.is_capped() {
+            break;
+        }
         if is_acronym_or_identifier(tok.raw) {
             continue;
         }
@@ -683,8 +719,7 @@ fn check_spelling_tokens(
         if english {
             // 1. Curated high-precision English misspelling dictionary.
             if let Some(suggestion) = lookup_misspelling(word) {
-                outcome.spelling_errors += 1;
-                outcome.errors.push(LanguageError {
+                outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Spelling,
                     rule_id: spell_rule_id.into(),
                     text: tok.raw.to_string(),
@@ -698,8 +733,7 @@ fn check_spelling_tokens(
             // 2. Dialect spelling (en-US vs en-GB).
             if is_us {
                 if let Some(&suggestion) = UK_ONLY_SPELLING.get(word) {
-                    outcome.spelling_errors += 1;
-                    outcome.errors.push(LanguageError {
+                    outcome.push_error(LanguageError {
                         kind: LanguageErrorKind::Spelling,
                         rule_id: "MORFOLOGIK_RULE_EN_US".into(),
                         text: tok.raw.to_string(),
@@ -714,8 +748,7 @@ fn check_spelling_tokens(
                 }
             } else if is_gb {
                 if let Some(&suggestion) = US_ONLY_SPELLING.get(word) {
-                    outcome.spelling_errors += 1;
-                    outcome.errors.push(LanguageError {
+                    outcome.push_error(LanguageError {
                         kind: LanguageErrorKind::Spelling,
                         rule_id: "MORFOLOGIK_RULE_EN_GB".into(),
                         text: tok.raw.to_string(),
@@ -733,8 +766,7 @@ fn check_spelling_tokens(
                         .language_tool_config
                         .is_rule_disabled(language, "OXFORD_SPELLING_Z_NOT_S")
                     {
-                        outcome.spelling_errors += 1;
-                        outcome.errors.push(LanguageError {
+                        outcome.push_error(LanguageError {
                             kind: LanguageErrorKind::Spelling,
                             rule_id: "OXFORD_SPELLING_Z_NOT_S".into(),
                             text: tok.raw.to_string(),
@@ -753,8 +785,7 @@ fn check_spelling_tokens(
 
         // 3. Language-agnostic orthographic anomalies: 3+ identical consecutive letters.
         if has_triple_letter_typo(word) {
-            outcome.spelling_errors += 1;
-            outcome.errors.push(LanguageError {
+            outcome.push_error(LanguageError {
                 kind: LanguageErrorKind::Spelling,
                 rule_id: spell_rule_id.into(),
                 text: tok.raw.to_string(),
@@ -767,8 +798,7 @@ fn check_spelling_tokens(
 
         // 4. English consonant-only gibberish (>= 5 lowercase ASCII letters, no vowel a/e/i/o/u/y).
         if english && is_consonant_gibberish(tok.raw, word) {
-            outcome.spelling_errors += 1;
-            outcome.errors.push(LanguageError {
+            outcome.push_error(LanguageError {
                 kind: LanguageErrorKind::Spelling,
                 rule_id: spell_rule_id.into(),
                 text: tok.raw.to_string(),
@@ -899,15 +929,16 @@ fn check_grammar_segment(
                     if is_allowed_repeat(&a.lower) {
                         continue;
                     }
-                    outcome.grammar_errors += 1;
-                    outcome.errors.push(LanguageError {
+                    if !outcome.push_error(LanguageError {
                         kind: LanguageErrorKind::Grammar,
                         rule_id: repeat_rule.into(),
                         text: format!("{} {}", a.raw, b.raw),
                         message: format!("Possible typo: you repeated the word '{}'", a.raw),
                         suggestion: Some(a.raw.to_string()),
                         source: source.to_string(),
-                    });
+                    }) {
+                        return;
+                    }
                 }
             }
         }
@@ -934,8 +965,7 @@ fn check_grammar_segment(
             let wants_an = starts_with_vowel_sound(next.raw, &next.lower, language);
             if art.lower == "a" && wants_an {
                 let fix = if art.raw == "A" { "An" } else { "an" };
-                outcome.grammar_errors += 1;
-                outcome.errors.push(LanguageError {
+                if !outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Grammar,
                     rule_id: "EN_A_VS_AN".into(),
                     text: format!("{} {}", art.raw, next.raw),
@@ -945,11 +975,12 @@ fn check_grammar_segment(
                     ),
                     suggestion: Some(format!("{fix} {}", next.raw)),
                     source: source.to_string(),
-                });
+                }) {
+                    return;
+                }
             } else if art.lower == "an" && !wants_an {
                 let fix = if art.raw == "An" { "A" } else { "a" };
-                outcome.grammar_errors += 1;
-                outcome.errors.push(LanguageError {
+                if !outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Grammar,
                     rule_id: "EN_A_VS_AN".into(),
                     text: format!("{} {}", art.raw, next.raw),
@@ -959,7 +990,9 @@ fn check_grammar_segment(
                     ),
                     suggestion: Some(format!("{fix} {}", next.raw)),
                     source: source.to_string(),
-                });
+                }) {
+                    return;
+                }
             }
         }
     }
@@ -975,15 +1008,16 @@ fn check_grammar_segment(
                 continue;
             }
             if let Some(&fix) = MISSING_APOSTROPHE_CONTRACTIONS.get(tok.lower.as_str()) {
-                outcome.grammar_errors += 1;
-                outcome.errors.push(LanguageError {
+                if !outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Grammar,
                     rule_id: "EN_CONTRACTION_SPELLING".into(),
                     text: tok.raw.to_string(),
                     message: format!("Missing apostrophe in contraction '{}'", tok.raw),
                     suggestion: Some(fix.to_string()),
                     source: source.to_string(),
-                });
+                }) {
+                    return;
+                }
             }
         }
     }
@@ -1000,15 +1034,16 @@ fn check_grammar_segment(
                 continue;
             }
             if let Some(&fix) = SINGLE_WORD_CONFUSIONS.get(tok.lower.as_str()) {
-                outcome.grammar_errors += 1;
-                outcome.errors.push(LanguageError {
+                if !outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Grammar,
                     rule_id: "CONFUSION_RULE".into(),
                     text: tok.raw.to_string(),
                     message: format!("Did you mean '{}' instead of '{}'?", fix, tok.raw),
                     suggestion: Some(fix.to_string()),
                     source: source.to_string(),
-                });
+                }) {
+                    return;
+                }
             }
         }
         // Two-word phrases
@@ -1036,15 +1071,16 @@ fn check_grammar_segment(
                 _ => None,
             };
             if let Some(suggestion) = fix {
-                outcome.grammar_errors += 1;
-                outcome.errors.push(LanguageError {
+                if !outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Grammar,
                     rule_id: "CONFUSION_RULE".into(),
                     text: format!("{} {}", a.raw, b.raw),
                     message: format!("Did you mean '{}'?", suggestion),
                     suggestion: Some(suggestion.to_string()),
                     source: source.to_string(),
-                });
+                }) {
+                    return;
+                }
             }
         }
         // Three-word phrases
@@ -1062,15 +1098,16 @@ fn check_grammar_segment(
                 _ => None,
             };
             if let Some(suggestion) = fix {
-                outcome.grammar_errors += 1;
-                outcome.errors.push(LanguageError {
+                if !outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Grammar,
                     rule_id: "CONFUSION_RULE".into(),
                     text: format!("{} {} {}", a.raw, b.raw, c.raw),
                     message: format!("Did you mean '{}'?", suggestion),
                     suggestion: Some(suggestion.to_string()),
                     source: source.to_string(),
-                });
+                }) {
+                    return;
+                }
             }
         }
     }
@@ -1090,16 +1127,17 @@ fn check_grammar_segment(
             };
             if flagged_punct && chars[idx - 1].1 == ' ' && idx >= 2 {
                 let before_space = chars[idx - 2].1;
-                if before_space.is_alphanumeric() {
-                    outcome.grammar_errors += 1;
-                    outcome.errors.push(LanguageError {
+                if before_space.is_alphanumeric()
+                    && !outcome.push_error(LanguageError {
                         kind: LanguageErrorKind::Grammar,
                         rule_id: "COMMA_PARENTHESIS_WHITESPACE".into(),
                         text: format!(" {c}"),
                         message: format!("Put no space before '{c}'"),
                         suggestion: Some(c.to_string()),
                         source: source.to_string(),
-                    });
+                    })
+                {
+                    return;
                 }
             }
         }
@@ -1114,15 +1152,16 @@ fn check_grammar_segment(
         let mut i = 0;
         while i + 1 < bytes.len() {
             if bytes[i] == b',' && bytes[i + 1] == b',' {
-                outcome.grammar_errors += 1;
-                outcome.errors.push(LanguageError {
+                if !outcome.push_error(LanguageError {
                     kind: LanguageErrorKind::Grammar,
                     rule_id: "DOUBLE_PUNCTUATION".into(),
                     text: ",,".into(),
                     message: "Two consecutive commas".into(),
                     suggestion: Some(",".into()),
                     source: source.to_string(),
-                });
+                }) {
+                    return;
+                }
                 while i < bytes.len() && bytes[i] == b',' {
                     i += 1;
                 }
@@ -1134,16 +1173,17 @@ fn check_grammar_segment(
                     i += 1;
                 }
                 // Strictly two dots (three or more is an ellipsis "...").
-                if i - start == 2 {
-                    outcome.grammar_errors += 1;
-                    outcome.errors.push(LanguageError {
+                if i - start == 2
+                    && !outcome.push_error(LanguageError {
                         kind: LanguageErrorKind::Grammar,
                         rule_id: "DOUBLE_PUNCTUATION".into(),
                         text: "..".into(),
                         message: "Two consecutive dots".into(),
                         suggestion: Some(".".into()),
                         source: source.to_string(),
-                    });
+                    })
+                {
+                    return;
                 }
                 continue;
             }
@@ -1174,15 +1214,16 @@ fn check_grammar_segment(
             if let Some(first) = next_chars.next() {
                 if first.is_lowercase() && !is_acronym_or_identifier(next.raw) {
                     let cap: String = first.to_uppercase().chain(next_chars).collect();
-                    outcome.grammar_errors += 1;
-                    outcome.errors.push(LanguageError {
+                    if !outcome.push_error(LanguageError {
                         kind: LanguageErrorKind::Grammar,
                         rule_id: "UPPERCASE_SENTENCE_START".into(),
                         text: next.raw.to_string(),
                         message: "This sentence does not start with an uppercase letter.".into(),
                         suggestion: Some(cap),
                         source: source.to_string(),
-                    });
+                    }) {
+                        return;
+                    }
                 }
             }
         }
