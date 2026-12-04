@@ -380,15 +380,23 @@ async fn auto_analyse_decides_whether_cross_page_findings_exist() {
 #[tokio::test]
 async fn snippet_save_text_and_save_urls_write_files() {
     let dir = sfcore::tempdir::TempDir::new("sf-snippet-io");
+    let canonical_root = dir.path().canonicalize().expect("canonical root");
     // Overwrite then append with relative path (resolved under output_folder).
     let p1 = sfcore::render::execute_save_text(dir.path(), "first\n", "notes/out.txt", false)
         .expect("saveText overwrite");
-    assert_eq!(p1, dir.path().join("notes/out.txt"));
+    assert_eq!(p1, canonical_root.join("notes/out.txt"));
     assert_eq!(std::fs::read_to_string(&p1).unwrap(), "first\n");
 
     sfcore::render::execute_save_text(dir.path(), "second\n", "notes/out.txt", true)
         .expect("saveText append");
     assert_eq!(std::fs::read_to_string(&p1).unwrap(), "first\nsecond\n");
+
+    // Non-existent output_folder root should also work via nearest-existing-ancestor canonicalization.
+    let nested_root = dir.path().join("future-root");
+    let p2 = sfcore::render::execute_save_text(&nested_root, "nested", "a/b.txt", false)
+        .expect("saveText into non-existent root");
+    assert_eq!(std::fs::read_to_string(&p2).unwrap(), "nested");
+    assert!(p2.starts_with(canonical_root.join("future-root")));
 
     // Download two files (including a filename collision) from a local HTTP server.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -417,6 +425,107 @@ async fn snippet_save_text_and_save_urls_write_files() {
         written[0], written[1],
         "colliding basenames must deduplicate"
     );
+}
+
+#[tokio::test]
+async fn snippet_save_text_and_save_urls_reject_escapes() {
+    let root = sfcore::tempdir::TempDir::new("sf-snippet-escape-root");
+    let outside = sfcore::tempdir::TempDir::new("sf-snippet-escape-outside");
+    let victim_file = outside.path().join("victim.txt");
+    std::fs::write(&victim_file, "untouched").unwrap();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = axum::Router::new().route("/asset.txt", axum::routing::get(|| async { "pwned" }));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let urls = vec![format!("http://{addr}/asset.txt")];
+
+    // 1. Absolute paths must be rejected for both saveText and saveUrls.
+    let abs_file = outside.path().join("abs.txt").to_string_lossy().to_string();
+    assert!(
+        sfcore::render::execute_save_text(root.path(), "bad", &abs_file, false).is_err(),
+        "saveText must reject absolute paths"
+    );
+    assert!(!outside.path().join("abs.txt").exists());
+
+    let abs_dir = outside.path().to_string_lossy().to_string();
+    assert!(
+        sfcore::render::execute_save_urls(root.path(), &urls, &abs_dir)
+            .await
+            .is_err(),
+        "saveUrls must reject absolute paths"
+    );
+    assert!(!outside.path().join("asset.txt").exists());
+
+    // 2. Parent traversal (`..`) and empty/root-only targets must be rejected.
+    for bad in ["../escape.txt", "nested/../../escape.txt", "..\\escape.txt"] {
+        assert!(
+            sfcore::render::execute_save_text(root.path(), "bad", bad, false).is_err(),
+            "saveText must reject traversal path {bad}"
+        );
+        assert!(
+            sfcore::render::execute_save_urls(root.path(), &urls, bad)
+                .await
+                .is_err(),
+            "saveUrls must reject traversal path {bad}"
+        );
+    }
+    assert!(
+        sfcore::render::execute_save_text(root.path(), "bad", ".", false).is_err(),
+        "saveText must reject root directory itself"
+    );
+
+    // 3. Directory, existing-file, and dangling symlink escapes must be rejected on Unix.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let dir_link = root.path().join("symdir");
+        symlink(outside.path(), &dir_link).expect("symlink dir");
+        assert!(
+            sfcore::render::execute_save_text(root.path(), "bad", "symdir/pwn.txt", false).is_err(),
+            "saveText must reject symlinked directory escape"
+        );
+        assert!(!outside.path().join("pwn.txt").exists());
+        assert!(
+            sfcore::render::execute_save_urls(root.path(), &urls, "symdir")
+                .await
+                .is_err(),
+            "saveUrls must reject symlinked directory escape"
+        );
+        assert!(!outside.path().join("asset.txt").exists());
+
+        let file_link = root.path().join("symfile.txt");
+        symlink(&victim_file, &file_link).expect("symlink file");
+        assert!(
+            sfcore::render::execute_save_text(root.path(), "overwritten", "symfile.txt", false)
+                .is_err(),
+            "saveText must reject symlinked file escape"
+        );
+        assert_eq!(std::fs::read_to_string(&victim_file).unwrap(), "untouched");
+
+        let dangling_target = outside.path().join("dangling-new.txt");
+        let dangling_link = root.path().join("dangling.txt");
+        symlink(&dangling_target, &dangling_link).expect("symlink dangling");
+        assert!(
+            sfcore::render::execute_save_text(root.path(), "bad", "dangling.txt", false).is_err(),
+            "saveText must reject dangling symlink escape"
+        );
+        assert!(!dangling_target.exists());
+
+        // Pre-existing file symlink at saveUrls download destination filename.
+        let dl_dir = root.path().join("dl_trap");
+        std::fs::create_dir_all(&dl_dir).unwrap();
+        symlink(&victim_file, dl_dir.join("asset.txt")).expect("symlink download dest");
+        assert!(
+            sfcore::render::execute_save_urls(root.path(), &urls, "dl_trap")
+                .await
+                .is_err(),
+            "saveUrls must reject symlinked file destination"
+        );
+        assert_eq!(std::fs::read_to_string(&victim_file).unwrap(), "untouched");
+    }
 }
 
 #[tokio::test]

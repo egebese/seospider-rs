@@ -1169,8 +1169,9 @@ a fixture exposed:
   (`en-*`) offline heuristic (which still rejects non-English languages and never masks failures of
   a configured LanguageTool server).
 - Custom JavaScript snippets run over DevTools in RENDER mode only; a STANDARD crawl has no
-  page to evaluate them against, so their columns stay empty there. Relative paths passed to
-  `seoSpider.saveText` and `seoSpider.saveUrls` resolve under `outputFolder`.
+  page to evaluate them against, so their columns stay empty there. Paths passed to
+  `seoSpider.saveText` and `seoSpider.saveUrls` are strictly confined beneath `outputFolder`
+  (absolute paths, `..` traversal, and symlinks resolving outside `outputFolder` are rejected).
 - `spec/mcp_tools.json` carries every tool's name and description but not its input schema: the
   distribution builds each schema from a `%s` template filled at run time, sometimes from
   expressions rather than literals, so a general extractor would guess. The argument names were

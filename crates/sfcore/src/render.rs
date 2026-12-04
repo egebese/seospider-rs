@@ -137,20 +137,170 @@ fn custom_js_action_expression(code: &str) -> String {
     )
 }
 
-fn resolve_snippet_path(output_folder: &Path, raw: &str) -> Result<PathBuf, String> {
+fn canonicalise_existing_prefix(path: &Path) -> PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(resolved) = existing.canonicalize() {
+            let mut out = resolved;
+            for part in tail.iter().rev() {
+                out.push(part);
+            }
+            return out;
+        }
+        match (
+            existing.file_name().map(|n| n.to_os_string()),
+            existing.parent(),
+        ) {
+            (Some(name), Some(parent)) => {
+                tail.push(name);
+                existing = parent.to_path_buf();
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+/// Resolve a snippet-supplied path strictly beneath `output_folder`.
+///
+/// Rejects empty paths, NUL bytes, absolute paths, parent-directory traversal (`..`),
+/// and any existing or dangling symlink that escapes the canonical `output_folder`.
+fn resolve_snippet_path(
+    output_folder: &Path,
+    raw: &str,
+    allow_root: bool,
+) -> Result<(PathBuf, PathBuf), String> {
+    use std::path::Component;
+
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("empty path".into());
     }
-    let candidate = PathBuf::from(trimmed);
-    if candidate.is_absolute() {
-        Ok(candidate)
-    } else {
-        Ok(output_folder.join(candidate))
+    if trimmed.contains('\0') {
+        return Err("path contains NUL byte".into());
     }
+    if trimmed.starts_with('/') || trimmed.starts_with('\\') {
+        return Err(format!(
+            "absolute path '{trimmed}' is not allowed; paths must stay within outputFolder"
+        ));
+    }
+    if trimmed.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err(format!(
+            "parent directory traversal in '{trimmed}' is not allowed"
+        ));
+    }
+
+    let candidate = Path::new(trimmed);
+    if candidate.is_absolute() {
+        return Err(format!(
+            "absolute path '{trimmed}' is not allowed; paths must stay within outputFolder"
+        ));
+    }
+
+    let mut clean_rel = PathBuf::new();
+    for comp in candidate.components() {
+        match comp {
+            Component::Normal(seg) => clean_rel.push(seg),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                return Err(format!(
+                    "parent directory traversal in '{trimmed}' is not allowed"
+                ));
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "absolute path '{trimmed}' is not allowed; paths must stay within outputFolder"
+                ));
+            }
+        }
+    }
+
+    if clean_rel.as_os_str().is_empty() && !allow_root {
+        return Err("file path must name a file inside outputFolder".into());
+    }
+
+    let abs_root = if output_folder.is_absolute() {
+        output_folder.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| format!("current_dir: {e}"))?
+            .join(output_folder)
+    };
+    let canonical_root = canonicalise_existing_prefix(&abs_root);
+
+    let mut cur = canonical_root.clone();
+    for comp in clean_rel.components() {
+        let Component::Normal(seg) = comp else {
+            return Err(format!("invalid path component in '{trimmed}'"));
+        };
+        cur.push(seg);
+        if let Ok(meta) = std::fs::symlink_metadata(&cur) {
+            if meta.file_type().is_symlink() {
+                let resolved = cur.canonicalize().map_err(|_| {
+                    format!(
+                        "path '{}' traverses a dangling symlink outside outputFolder {}",
+                        cur.display(),
+                        canonical_root.display()
+                    )
+                })?;
+                if !resolved.starts_with(&canonical_root) {
+                    return Err(format!(
+                        "path '{}' escapes outputFolder {} via symlink",
+                        cur.display(),
+                        canonical_root.display()
+                    ));
+                }
+                cur = resolved;
+            }
+        }
+    }
+
+    let canonical_dest = canonicalise_existing_prefix(&cur);
+    if !canonical_dest.starts_with(&canonical_root) {
+        return Err(format!(
+            "path '{}' escapes outputFolder {}",
+            canonical_dest.display(),
+            canonical_root.display()
+        ));
+    }
+    if !allow_root && canonical_dest == canonical_root {
+        return Err("file path must name a file inside outputFolder".into());
+    }
+
+    Ok((canonical_root, canonical_dest))
 }
 
-/// Write `text` to `file_path` (resolved against `output_folder` when relative),
+fn verify_dest_confined(canonical_root: &Path, dest: &Path) -> Result<(), String> {
+    if let Ok(meta) = std::fs::symlink_metadata(dest) {
+        if meta.file_type().is_symlink() {
+            let resolved = dest.canonicalize().map_err(|_| {
+                format!(
+                    "destination '{}' is a dangling symlink outside outputFolder {}",
+                    dest.display(),
+                    canonical_root.display()
+                )
+            })?;
+            if !resolved.starts_with(canonical_root) {
+                return Err(format!(
+                    "destination '{}' escapes outputFolder {} via symlink",
+                    dest.display(),
+                    canonical_root.display()
+                ));
+            }
+        }
+    }
+    let resolved = canonicalise_existing_prefix(dest);
+    if !resolved.starts_with(canonical_root) {
+        return Err(format!(
+            "destination '{}' escapes outputFolder {}",
+            resolved.display(),
+            canonical_root.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Write `text` to `file_path` confined beneath `output_folder`,
 /// appending when `append` is true or overwriting otherwise.
 pub fn execute_save_text(
     output_folder: &Path,
@@ -159,12 +309,23 @@ pub fn execute_save_text(
     append: bool,
 ) -> Result<PathBuf, String> {
     use std::io::Write;
-    let path = resolve_snippet_path(output_folder, file_path)?;
+    let (canonical_root, path) = resolve_snippet_path(output_folder, file_path, false)?;
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent).map_err(|e| format!("create dir: {e}"))?;
+            let resolved_parent = parent
+                .canonicalize()
+                .map_err(|e| format!("canonicalize parent: {e}"))?;
+            if !resolved_parent.starts_with(&canonical_root) {
+                return Err(format!(
+                    "parent '{}' escapes outputFolder {}",
+                    resolved_parent.display(),
+                    canonical_root.display()
+                ));
+            }
         }
     }
+    verify_dest_confined(&canonical_root, &path)?;
     if append {
         let mut f = std::fs::OpenOptions::new()
             .create(true)
@@ -205,15 +366,25 @@ fn filename_for_url(url_str: &str, index: usize) -> String {
     format!("download_{}.bin", index + 1)
 }
 
-/// Download each HTTP(S) URL in `urls` into `dir_path` (resolved against `output_folder`
-/// when relative). Returns the paths written.
+/// Download each HTTP(S) URL in `urls` into `dir_path` confined beneath `output_folder`.
+/// Returns the paths written.
 pub async fn execute_save_urls(
     output_folder: &Path,
     urls: &[String],
     dir_path: &str,
 ) -> Result<Vec<PathBuf>, String> {
-    let dir = resolve_snippet_path(output_folder, dir_path)?;
+    let (canonical_root, dir) = resolve_snippet_path(output_folder, dir_path, true)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("create dir {}: {e}", dir.display()))?;
+    let resolved_dir = dir
+        .canonicalize()
+        .map_err(|e| format!("canonicalize {}: {e}", dir.display()))?;
+    if !resolved_dir.starts_with(&canonical_root) {
+        return Err(format!(
+            "directory '{}' escapes outputFolder {}",
+            resolved_dir.display(),
+            canonical_root.display()
+        ));
+    }
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .build()
@@ -244,7 +415,8 @@ pub async fn execute_save_urls(
             };
             n += 1;
         }
-        let dest = dir.join(&name);
+        let dest = resolved_dir.join(&name);
+        verify_dest_confined(&canonical_root, &dest)?;
         std::fs::write(&dest, &bytes).map_err(|e| format!("write {}: {e}", dest.display()))?;
         written.push(dest);
     }
