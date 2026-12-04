@@ -302,6 +302,7 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
         indexability: sfcore::model::Indexability::Indexable,
         word_count: Some(300),
         titles: vec![title.to_string()],
+        html: Some(format!("<p>Visible words for {title}</p>")),
         carbon_grams: Some(12.5),
         carbon_rating: Some("A+".into()),
         link_score: 0.25,
@@ -407,6 +408,33 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
         exported["result"]["isError"], false,
         "export failed: {body}"
     );
+    // The tool writes in the background and hands back a task id and one sample row; the file is
+    // complete only once `sf_task_status` reports success.
+    let meta: serde_json::Value = serde_json::from_str(body).expect("export metadata");
+    assert_eq!(meta["status"], "running", "export metadata: {body}");
+    assert!(
+        meta["sample"]["Address"]
+            .as_str()
+            .unwrap_or("")
+            .ends_with("sitemap.xml"),
+        "the sample row is not the first row: {body}"
+    );
+    let task_id = meta["taskId"].as_str().expect("taskId").to_string();
+    let mut finished = false;
+    for _ in 0..50 {
+        let status = call("sf_task_status".into(), serde_json::json!({})).await;
+        let text = status["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        if text.contains("succeeded") || text.contains("failed") {
+            assert!(text.contains("succeeded"), "the export task failed: {text}");
+            finished = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(finished, "the export task {task_id} never finished");
     let written = std::fs::read_to_string(&export_path).expect("read the ndjson export");
     assert!(
         written.contains("https://example.com/sitemap.xml")
@@ -416,6 +444,50 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
     assert!(
         !written.contains("https://example.com/a\""),
         "a page leaked into the sitemap file list: {written}"
+    );
+
+    // `max_rows` limits the export, and `urlContent` is added only when it is asked for.
+    let limited_path = home.join("limited.ndjson");
+    let limited = call(
+        "sf_export_seo_element_urls".into(),
+        serde_json::json!({
+            "seo_element": "Internal",
+            "filter_name": "All",
+            "output_path": limited_path.to_string_lossy(),
+            "data_fields": ["Address", "urlContent"],
+            "max_rows": 1,
+        }),
+    )
+    .await;
+    let body = limited["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert_eq!(
+        limited["result"]["isError"], false,
+        "limited export failed: {body}"
+    );
+    let meta: serde_json::Value = serde_json::from_str(body).expect("metadata");
+    assert_eq!(meta["rows"], 1, "max_rows did not limit the export: {body}");
+    for _ in 0..50 {
+        let status = call("sf_task_status".into(), serde_json::json!({})).await;
+        let text = status["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("");
+        if text.contains("succeeded") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let limited_written = std::fs::read_to_string(&limited_path).expect("read limited export");
+    assert_eq!(
+        limited_written.lines().count(),
+        1,
+        "max_rows wrote {} rows",
+        limited_written.lines().count()
+    );
+    assert!(
+        limited_written.contains("Visible words for A"),
+        "urlContent did not carry the visible text: {limited_written}"
     );
 
     drop(store);

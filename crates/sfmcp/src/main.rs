@@ -510,10 +510,10 @@ impl Server {
                 let filter = arg("filter_name").unwrap_or_else(|| "All".into());
                 let output = arg("output_path").ok_or("output_path is required")?;
                 let path = self.resolve_path(&output)?;
-                let state = self.state.lock().await;
-                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
-                let cfg = state.cfg.clone();
-                let tab = exports::tab_from_title(&element).unwrap_or(element.clone());
+                let max_rows = args
+                    .get("max_rows")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n as usize);
                 let fields: Vec<String> = args
                     .get("data_fields")
                     .and_then(|v| v.as_array())
@@ -522,34 +522,116 @@ impl Server {
                             .filter_map(|v| v.as_str().map(|s| s.to_string()))
                             .collect()
                     })
-                    .unwrap_or_else(|| exports::columns_for_tab(&tab, &cfg));
-                // Through `tab_rows`, so the tab decides what a row is: the Sitemaps tab mixes
-                // sitemap files with the URLs inside them, and `rows_for` only ever produced
-                // pages, so the file filters exported nothing and `All` exported pages.
-                let (_, columns, rows) = exports::tab_rows(crawl, &cfg, &tab, &filter)?;
-                let positions: Vec<Option<usize>> = fields
-                    .iter()
-                    .map(|f| columns.iter().position(|c| c == f))
-                    .collect();
-                let mut out = String::new();
-                for row in rows.iter() {
-                    let mut obj = serde_json::Map::new();
-                    for (field, pos) in fields.iter().zip(&positions) {
-                        obj.insert(
-                            field.clone(),
-                            Value::String(
-                                pos.and_then(|i| row.get(i)).cloned().unwrap_or_default(),
-                            ),
-                        );
+                    .unwrap_or_default();
+
+                let (lines, total, sample) = {
+                    let state = self.state.lock().await;
+                    let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                    let cfg = state.cfg.clone();
+                    let tab = exports::tab_from_title(&element).unwrap_or(element.clone());
+                    let fields = if fields.is_empty() {
+                        exports::columns_for_tab(&tab, &cfg)
+                    } else {
+                        fields.clone()
+                    };
+                    // Through `tab_rows`, so the tab decides what a row is: the Sitemaps tab
+                    // mixes sitemap files with the URLs inside them, and `rows_for` only ever
+                    // produced pages, so the file filters exported nothing.
+                    let (_, columns, rows) = exports::tab_rows(crawl, &cfg, &tab, &filter)?;
+                    let positions: Vec<Option<usize>> = fields
+                        .iter()
+                        .map(|f| columns.iter().position(|c| c == f))
+                        .collect();
+                    let wants_content = fields.iter().any(|f| f.eq_ignore_ascii_case("urlContent"));
+                    let address_at = columns.iter().position(|c| c == "Address");
+                    let take = max_rows.unwrap_or(rows.len()).min(rows.len());
+
+                    let mut out = String::new();
+                    let mut sample: Option<Value> = None;
+                    for row in rows.iter().take(take) {
+                        let mut obj = serde_json::Map::new();
+                        for (field, pos) in fields.iter().zip(&positions) {
+                            obj.insert(
+                                field.clone(),
+                                Value::String(
+                                    pos.and_then(|i| row.get(i)).cloned().unwrap_or_default(),
+                                ),
+                            );
+                        }
+                        if wants_content {
+                            // The visible text of an HTML page. The distribution also puts image
+                            // bytes here; this crawler does not retain resource bodies, so an
+                            // image URL gets null rather than an invented value.
+                            let content = address_at
+                                .and_then(|i| row.get(i))
+                                .and_then(|address| crawl.by_url(address))
+                                .and_then(|p| p.html.as_deref())
+                                .map(sfcore::extract::visible_text);
+                            obj.insert(
+                                "urlContent".into(),
+                                content.map(Value::String).unwrap_or(Value::Null),
+                            );
+                        }
+                        if sample.is_none() {
+                            sample = Some(Value::Object(obj.clone()));
+                        }
+                        out.push_str(&serde_json::to_string(&obj).unwrap_or_default());
+                        out.push('\n');
                     }
-                    out.push_str(&serde_json::to_string(&obj).unwrap_or_default());
-                    out.push('\n');
-                }
+                    (out, take, sample)
+                };
+
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
-                std::fs::write(&path, out).map_err(|e| e.to_string())?;
-                Ok(json!({"exported": path.display().to_string(), "rows": rows.len()}))
+                // The export is written in the background and the caller follows it through
+                // `sf_task_status`, which is what this tool's description promises. Writing it
+                // inline returned only after the whole file was on disk.
+                let task_id = format!(
+                    "export-{}",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis())
+                        .unwrap_or(0)
+                );
+                let started = chrono::Local::now().to_rfc3339();
+                let state = self.state.clone();
+                {
+                    let mut st = state.lock().await;
+                    st.task = TaskState {
+                        id: task_id.clone(),
+                        kind: "export_seo_element_urls".into(),
+                        status: "running".into(),
+                        started: started.clone(),
+                        ..TaskState::default()
+                    };
+                }
+                let written = path.clone();
+                tokio::spawn(async move {
+                    let outcome = tokio::fs::write(&written, lines).await;
+                    let mut st = state.lock().await;
+                    match outcome {
+                        Ok(()) => {
+                            st.task.status = "succeeded".into();
+                            st.task.result = Some(json!({
+                                "exported": written.display().to_string(),
+                                "rows": total,
+                            }));
+                        }
+                        Err(e) => {
+                            st.task.status = "failed".into();
+                            st.task.error = Some(e.to_string());
+                        }
+                    }
+                });
+
+                Ok(json!({
+                    "taskId": task_id,
+                    "status": "running",
+                    "exported": path.display().to_string(),
+                    "rows": total,
+                    "sample": sample,
+                }))
             }
             "sf_list_bulk_exports" => Ok(json!(exports::bulk_export_names()
                 .iter()

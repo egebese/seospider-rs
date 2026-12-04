@@ -875,6 +875,14 @@ a fixture exposed:
     where it had four. The panel filters to registered issues now, the same rule
     `Crawl::issue_counts` has always used.
 
+37. `sf_export_seo_element_urls` did not do what its own description promises. The contract the
+    distribution publishes says the tool writes the file in the background and returns export
+    metadata with one sample row, that `max_rows` limits the export, and that `urlContent` is
+    added only when named in `data_fields`. It wrote every row synchronously, returned no task id
+    and no sample, and ignored both arguments, so a caller following the description polled
+    `sf_task_status` for a task that never existed. It does all four now; image bytes are not
+    retained by this crawler, so `urlContent` is null for an image rather than invented.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The
