@@ -1147,6 +1147,13 @@ a fixture exposed:
     - Verified end-to-end against real Chrome in `crates/sfcore/tests/custom_rules.rs`
       (`snippet_save_text_and_save_urls_write_files` and
       `devtools_render_and_crawl_run_custom_js_actions_promises_and_saves`).
+72. Fixed `UrlRewritingConfig::is_active()` in `crates/sfcore/src/config.rs` to treat
+    `percent_encoding_mode != PercentEncodingMode::None` as active (matching
+    `SpiderURLReWritingConfig.java` line 156), and guarded steps 1–3 in
+    `crates/sfcore/src/urls.rs::rewrite` so default `UPPER`-only mode uppercases percent-escapes
+    (`%2f%2a` -> `%2F%2A`) without re-normalising unrelated URLs. Verified for both
+    `UrlRewritingConfig::default()` directly and an end-to-end default crawl in
+    `url_rewriting_transforms_urls_before_crawl` (`crates/sfcore/tests/config_honoured.rs`).
 
 ## Deliberate differences
 

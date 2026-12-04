@@ -333,54 +333,59 @@ pub fn rewrite(raw: &str, cfg: &crate::config::UrlRewritingConfig) -> String {
     }
     let mut current = raw.to_string();
 
-    if let Ok(mut u) = Url::parse(&current) {
-        // 1. convertToHttps
-        if cfg.convert_to_https && u.scheme() == "http" {
-            let _ = u.set_scheme("https");
-        }
+    if cfg.convert_to_https
+        || cfg.www_mode != AddRemoveMode::AsLinked
+        || cfg.trailing_slash_mode != AddRemoveMode::AsLinked
+    {
+        if let Ok(mut u) = Url::parse(&current) {
+            // 1. convertToHttps
+            if cfg.convert_to_https && u.scheme() == "http" {
+                let _ = u.set_scheme("https");
+            }
 
-        // 2. wwwMode
-        if let Some(host) = u.host_str().map(str::to_string) {
-            match cfg.www_mode {
+            // 2. wwwMode
+            if let Some(host) = u.host_str().map(str::to_string) {
+                match cfg.www_mode {
+                    AddRemoveMode::AsLinked => {}
+                    AddRemoveMode::Add => {
+                        let lower = host.to_ascii_lowercase();
+                        if !lower.starts_with("www.")
+                            && !lower.contains(':')
+                            && lower.parse::<std::net::IpAddr>().is_err()
+                            && crate::config::base_domain(&lower).as_deref() == Some(lower.as_str())
+                        {
+                            let _ = u.set_host(Some(&format!("www.{host}")));
+                        }
+                    }
+                    AddRemoveMode::Remove => {
+                        if host.len() > 4 && host[..4].eq_ignore_ascii_case("www.") {
+                            let _ = u.set_host(Some(&host[4..]));
+                        }
+                    }
+                }
+            }
+
+            // 3. trailingSlashMode
+            let path = u.path().to_string();
+            match cfg.trailing_slash_mode {
                 AddRemoveMode::AsLinked => {}
                 AddRemoveMode::Add => {
-                    let lower = host.to_ascii_lowercase();
-                    if !lower.starts_with("www.")
-                        && !lower.contains(':')
-                        && lower.parse::<std::net::IpAddr>().is_err()
-                        && crate::config::base_domain(&lower).as_deref() == Some(lower.as_str())
-                    {
-                        let _ = u.set_host(Some(&format!("www.{host}")));
+                    if !path.ends_with('/') {
+                        let last = path.rsplit('/').next().unwrap_or("");
+                        if !last.contains('.') {
+                            u.set_path(&format!("{path}/"));
+                        }
                     }
                 }
                 AddRemoveMode::Remove => {
-                    if host.len() > 4 && host[..4].eq_ignore_ascii_case("www.") {
-                        let _ = u.set_host(Some(&host[4..]));
+                    if path.len() > 1 && path.ends_with('/') {
+                        u.set_path(&path[..path.len() - 1]);
                     }
                 }
             }
-        }
 
-        // 3. trailingSlashMode
-        let path = u.path().to_string();
-        match cfg.trailing_slash_mode {
-            AddRemoveMode::AsLinked => {}
-            AddRemoveMode::Add => {
-                if !path.ends_with('/') {
-                    let last = path.rsplit('/').next().unwrap_or("");
-                    if !last.contains('.') {
-                        u.set_path(&format!("{path}/"));
-                    }
-                }
-            }
-            AddRemoveMode::Remove => {
-                if path.len() > 1 && path.ends_with('/') {
-                    u.set_path(&path[..path.len() - 1]);
-                }
-            }
+            current = u.to_string();
         }
-
-        current = u.to_string();
     }
 
     // 4. convertToLowercase

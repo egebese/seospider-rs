@@ -561,6 +561,7 @@ impl UrlRewritingConfig {
             || self.remove_all_parameters
             || !self.remove_parameters.is_empty()
             || !self.regex_rules.is_empty()
+            || self.percent_encoding_mode != PercentEncodingMode::None
     }
 }
 

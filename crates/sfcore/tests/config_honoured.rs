@@ -1685,6 +1685,25 @@ async fn url_rewriting_transforms_urls_before_crawl() {
     );
     assert_eq!(got, "https://www.example.com/new/item%2F%2A?keep=1");
 
+    // Default `UrlRewritingConfig` has `percentEncodingMode = UPPER`, so it is active
+    // even when every other rewriting step is left at its default (matching
+    // `SpiderURLReWritingConfig.java` line 156).
+    let default_rw = UrlRewritingConfig::default();
+    assert!(default_rw.is_active());
+    assert_eq!(
+        sfcore::urls::rewrite("http://example.com/item/%2f%2a?q=%3a", &default_rw),
+        "http://example.com/item/%2F%2A?q=%3A"
+    );
+    let inactive_rw = UrlRewritingConfig {
+        percent_encoding_mode: PercentEncodingMode::None,
+        ..UrlRewritingConfig::default()
+    };
+    assert!(!inactive_rw.is_active());
+    assert_eq!(
+        sfcore::urls::rewrite("http://example.com/item/%2f%2a?q=%3a", &inactive_rw),
+        "http://example.com/item/%2f%2a?q=%3a"
+    );
+
     // `percentEncodingMode = NONE` leaves lowercase percent-escapes untouched.
     let keep_pct = UrlRewritingConfig {
         convert_to_lowercase: true,
@@ -1735,6 +1754,41 @@ async fn url_rewriting_transforms_urls_before_crawl() {
             .iter()
             .any(|p| p.address.contains("utm_source") || p.address.contains("/OLD/")),
         "unrewritten URL must never be crawled"
+    );
+
+    // End-to-end crawl with completely default `UrlRewritingConfig`: lowercase percent-escapes
+    // must still be uppercased because `percentEncodingMode` defaults to `UPPER`.
+    let pct_site: Site = vec![
+        (
+            "/",
+            "text/html",
+            format!("{HEAD}<a href=\"/item/%2f%2a\">Escaped</a></body></html>").into_bytes(),
+        ),
+        (
+            "/item/%2F%2A",
+            "text/html",
+            format!("{HEAD}<p>Uppercased escape target.</p></body></html>").into_bytes(),
+        ),
+    ];
+    let (pct_crawl, _) = crawl_with(pct_site, |_| {}).await;
+    assert!(
+        pct_crawl
+            .pages
+            .iter()
+            .any(|p| p.address.ends_with("/item/%2F%2A")),
+        "default config must rewrite /item/%2f%2a to /item/%2F%2A, got {:?}",
+        pct_crawl
+            .pages
+            .iter()
+            .map(|p| &p.address)
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        !pct_crawl
+            .pages
+            .iter()
+            .any(|p| p.address.contains("%2f") || p.address.contains("%2a")),
+        "lowercase percent-escapes must not survive default URL rewriting"
     );
 }
 
