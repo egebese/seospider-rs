@@ -2186,6 +2186,7 @@ dependencies = [
  "futures",
  "futures-util",
  "html-escape",
+ "libc",
  "md-5 0.10.6",
  "percent-encoding",
  "quick-xml 0.36.2",

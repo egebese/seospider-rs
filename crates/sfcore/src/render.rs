@@ -137,39 +137,13 @@ fn custom_js_action_expression(code: &str) -> String {
     )
 }
 
-fn canonicalise_existing_prefix(path: &Path) -> PathBuf {
-    let mut existing = path.to_path_buf();
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    loop {
-        if let Ok(resolved) = existing.canonicalize() {
-            let mut out = resolved;
-            for part in tail.iter().rev() {
-                out.push(part);
-            }
-            return out;
-        }
-        match (
-            existing.file_name().map(|n| n.to_os_string()),
-            existing.parent(),
-        ) {
-            (Some(name), Some(parent)) => {
-                tail.push(name);
-                existing = parent.to_path_buf();
-            }
-            _ => return path.to_path_buf(),
-        }
-    }
-}
-
-/// Resolve a snippet-supplied path strictly beneath `output_folder`.
+/// Parse a snippet-supplied relative path into clean `Normal` path segments.
 ///
-/// Rejects empty paths, NUL bytes, absolute paths, parent-directory traversal (`..`),
-/// and any existing or dangling symlink that escapes the canonical `output_folder`.
-fn resolve_snippet_path(
-    output_folder: &Path,
+/// Rejects empty paths, NUL bytes, absolute paths, and parent-directory traversal (`..`).
+fn parse_confined_relative_path(
     raw: &str,
     allow_root: bool,
-) -> Result<(PathBuf, PathBuf), String> {
+) -> Result<Vec<std::ffi::OsString>, String> {
     use std::path::Component;
 
     let trimmed = raw.trim();
@@ -197,10 +171,10 @@ fn resolve_snippet_path(
         ));
     }
 
-    let mut clean_rel = PathBuf::new();
+    let mut segments = Vec::new();
     for comp in candidate.components() {
         match comp {
-            Component::Normal(seg) => clean_rel.push(seg),
+            Component::Normal(seg) => segments.push(seg.to_os_string()),
             Component::CurDir => {}
             Component::ParentDir => {
                 return Err(format!(
@@ -215,10 +189,188 @@ fn resolve_snippet_path(
         }
     }
 
-    if clean_rel.as_os_str().is_empty() && !allow_root {
+    if segments.is_empty() && !allow_root {
         return Err("file path must name a file inside outputFolder".into());
     }
+    Ok(segments)
+}
 
+#[cfg(unix)]
+mod confined_fs {
+    use std::ffi::{CString, OsStr, OsString};
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+
+    fn os_to_cstring(s: &OsStr) -> Result<CString, String> {
+        CString::new(s.as_bytes()).map_err(|_| "path segment contains interior NUL byte".into())
+    }
+
+    /// Ensure `output_folder` exists, canonicalize it, and open an `O_DIRECTORY | O_NOFOLLOW`
+    /// directory file descriptor pinned to its inode.
+    pub(super) fn open_root(output_folder: &Path) -> Result<(PathBuf, OwnedFd), String> {
+        std::fs::create_dir_all(output_folder)
+            .map_err(|e| format!("create outputFolder {}: {e}", output_folder.display()))?;
+        let canonical_root = output_folder
+            .canonicalize()
+            .map_err(|e| format!("canonicalize outputFolder {}: {e}", output_folder.display()))?;
+        let c_root = os_to_cstring(canonical_root.as_os_str())?;
+        // SAFETY: `c_root` is a valid NUL-terminated C string; flags open a directory read-only
+        // without following a leaf symlink and with `O_CLOEXEC`.
+        let fd = unsafe {
+            libc::open(
+                c_root.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            let err = std::io::Error::last_os_error();
+            return Err(format!(
+                "open outputFolder {}: {err}",
+                canonical_root.display()
+            ));
+        }
+        // SAFETY: `fd >= 0` is a freshly opened owned file descriptor.
+        let owned = unsafe { OwnedFd::from_raw_fd(fd) };
+        Ok((canonical_root, owned))
+    }
+
+    /// Walk and create each directory segment relative to `root_fd` using `mkdirat` +
+    /// `openat(..., O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` so symlink swaps are
+    /// atomically rejected by the kernel with zero TOCTOU window.
+    pub(super) fn descend_dir(
+        mut dir_fd: OwnedFd,
+        canonical_root: &Path,
+        segments: &[OsString],
+    ) -> Result<(PathBuf, OwnedFd), String> {
+        let mut cur_path = canonical_root.to_path_buf();
+        for seg in segments {
+            let bytes = seg.as_bytes();
+            if bytes.is_empty() || bytes == b"." || bytes == b".." || bytes.contains(&b'/') {
+                return Err(format!(
+                    "invalid directory segment '{}'",
+                    seg.to_string_lossy()
+                ));
+            }
+            let c_seg = os_to_cstring(seg)?;
+            // SAFETY: `dir_fd` is a valid open directory fd and `c_seg` is a NUL-terminated single segment.
+            let mk = unsafe { libc::mkdirat(dir_fd.as_raw_fd(), c_seg.as_ptr(), 0o755) };
+            if mk < 0 {
+                let err = std::io::Error::last_os_error();
+                if err.raw_os_error() != Some(libc::EEXIST) {
+                    return Err(format!(
+                        "create directory '{}' under {}: {err}",
+                        seg.to_string_lossy(),
+                        cur_path.display()
+                    ));
+                }
+            }
+            // SAFETY: `dir_fd` is a valid open directory fd; `O_DIRECTORY | O_NOFOLLOW` guarantees
+            // the kernel rejects any symlink or non-directory atomically relative to `dir_fd`.
+            let next_fd = unsafe {
+                libc::openat(
+                    dir_fd.as_raw_fd(),
+                    c_seg.as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if next_fd < 0 {
+                let err = std::io::Error::last_os_error();
+                return Err(format!(
+                    "confined open directory '{}' under {} failed (symlink or non-directory rejected): {err}",
+                    seg.to_string_lossy(),
+                    cur_path.display()
+                ));
+            }
+            // SAFETY: `next_fd >= 0` is a freshly opened owned file descriptor; replacing `dir_fd`
+            // drops and closes the previous directory fd cleanly.
+            dir_fd = unsafe { OwnedFd::from_raw_fd(next_fd) };
+            cur_path.push(seg);
+        }
+        Ok((cur_path, dir_fd))
+    }
+
+    /// Open and write a leaf file atomically relative to a trusted directory fd using
+    /// `openat(..., O_WRONLY | O_CREAT | (O_APPEND|O_TRUNC) | O_NOFOLLOW | O_CLOEXEC, 0o644)`.
+    ///
+    /// Existing or dangling symlinks — including ones swapped in concurrently — fail atomically
+    /// in the kernel with `ELOOP`.
+    pub(super) fn write_file(
+        dir_fd: &OwnedFd,
+        leaf: &OsStr,
+        bytes: &[u8],
+        append: bool,
+    ) -> Result<(), String> {
+        let raw = leaf.as_bytes();
+        if raw.is_empty() || raw == b"." || raw == b".." || raw.contains(&b'/') {
+            return Err(format!("invalid filename '{}'", leaf.to_string_lossy()));
+        }
+        let c_leaf = os_to_cstring(leaf)?;
+        let mut flags = libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        flags |= if append {
+            libc::O_APPEND
+        } else {
+            libc::O_TRUNC
+        };
+        // SAFETY: `dir_fd` is a valid open directory fd, `c_leaf` is a NUL-terminated filename,
+        // and mode is promoted to `libc::c_uint` to match C variadic argument promotion across
+        // Linux and macOS/BSD ABIs.
+        let fd = unsafe {
+            libc::openat(
+                dir_fd.as_raw_fd(),
+                c_leaf.as_ptr(),
+                flags,
+                0o644 as libc::c_uint,
+            )
+        };
+        if fd < 0 {
+            let err = std::io::Error::last_os_error();
+            return Err(format!(
+                "confined open file '{}' failed (symlink or unsafe target rejected): {err}",
+                leaf.to_string_lossy()
+            ));
+        }
+        // SAFETY: `fd >= 0` is a freshly opened owned file descriptor.
+        let owned = unsafe { OwnedFd::from_raw_fd(fd) };
+        let mut file = std::fs::File::from(owned);
+        file.write_all(bytes)
+            .map_err(|e| format!("write '{}': {e}", leaf.to_string_lossy()))?;
+        Ok(())
+    }
+}
+
+#[cfg(not(unix))]
+fn canonicalise_existing_prefix(path: &Path) -> PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(resolved) = existing.canonicalize() {
+            let mut out = resolved;
+            for part in tail.iter().rev() {
+                out.push(part);
+            }
+            return out;
+        }
+        match (
+            existing.file_name().map(|n| n.to_os_string()),
+            existing.parent(),
+        ) {
+            (Some(name), Some(parent)) => {
+                tail.push(name);
+                existing = parent.to_path_buf();
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn resolve_snippet_path_non_unix(
+    output_folder: &Path,
+    segments: &[std::ffi::OsString],
+    allow_root: bool,
+) -> Result<(PathBuf, PathBuf), String> {
     let abs_root = if output_folder.is_absolute() {
         output_folder.to_path_buf()
     } else {
@@ -227,34 +379,19 @@ fn resolve_snippet_path(
             .join(output_folder)
     };
     let canonical_root = canonicalise_existing_prefix(&abs_root);
-
     let mut cur = canonical_root.clone();
-    for comp in clean_rel.components() {
-        let Component::Normal(seg) = comp else {
-            return Err(format!("invalid path component in '{trimmed}'"));
-        };
+    for seg in segments {
         cur.push(seg);
         if let Ok(meta) = std::fs::symlink_metadata(&cur) {
             if meta.file_type().is_symlink() {
-                let resolved = cur.canonicalize().map_err(|_| {
-                    format!(
-                        "path '{}' traverses a dangling symlink outside outputFolder {}",
-                        cur.display(),
-                        canonical_root.display()
-                    )
-                })?;
-                if !resolved.starts_with(&canonical_root) {
-                    return Err(format!(
-                        "path '{}' escapes outputFolder {} via symlink",
-                        cur.display(),
-                        canonical_root.display()
-                    ));
-                }
-                cur = resolved;
+                return Err(format!(
+                    "path '{}' traverses a symlink beneath outputFolder {}",
+                    cur.display(),
+                    canonical_root.display()
+                ));
             }
         }
     }
-
     let canonical_dest = canonicalise_existing_prefix(&cur);
     if !canonical_dest.starts_with(&canonical_root) {
         return Err(format!(
@@ -266,79 +403,67 @@ fn resolve_snippet_path(
     if !allow_root && canonical_dest == canonical_root {
         return Err("file path must name a file inside outputFolder".into());
     }
-
     Ok((canonical_root, canonical_dest))
-}
-
-fn verify_dest_confined(canonical_root: &Path, dest: &Path) -> Result<(), String> {
-    if let Ok(meta) = std::fs::symlink_metadata(dest) {
-        if meta.file_type().is_symlink() {
-            let resolved = dest.canonicalize().map_err(|_| {
-                format!(
-                    "destination '{}' is a dangling symlink outside outputFolder {}",
-                    dest.display(),
-                    canonical_root.display()
-                )
-            })?;
-            if !resolved.starts_with(canonical_root) {
-                return Err(format!(
-                    "destination '{}' escapes outputFolder {} via symlink",
-                    dest.display(),
-                    canonical_root.display()
-                ));
-            }
-        }
-    }
-    let resolved = canonicalise_existing_prefix(dest);
-    if !resolved.starts_with(canonical_root) {
-        return Err(format!(
-            "destination '{}' escapes outputFolder {}",
-            resolved.display(),
-            canonical_root.display()
-        ));
-    }
-    Ok(())
 }
 
 /// Write `text` to `file_path` confined beneath `output_folder`,
 /// appending when `append` is true or overwriting otherwise.
+///
+/// On Unix, walks ancestor directories and opens the leaf file relative to an opened
+/// `output_folder` directory fd via `mkdirat` + `openat(..., O_NOFOLLOW | O_CLOEXEC)` so
+/// symlink swaps cannot escape `output_folder` (no check-then-open TOCTOU window).
 pub fn execute_save_text(
     output_folder: &Path,
     text: &str,
     file_path: &str,
     append: bool,
 ) -> Result<PathBuf, String> {
-    use std::io::Write;
-    let (canonical_root, path) = resolve_snippet_path(output_folder, file_path, false)?;
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("create dir: {e}"))?;
-            let resolved_parent = parent
-                .canonicalize()
-                .map_err(|e| format!("canonicalize parent: {e}"))?;
-            if !resolved_parent.starts_with(&canonical_root) {
-                return Err(format!(
-                    "parent '{}' escapes outputFolder {}",
-                    resolved_parent.display(),
-                    canonical_root.display()
-                ));
+    let segments = parse_confined_relative_path(file_path, false)?;
+    #[cfg(unix)]
+    {
+        let (leaf, parent_segments) = segments
+            .split_last()
+            .ok_or_else(|| "file path must name a file inside outputFolder".to_string())?;
+        let (canonical_root, root_fd) = confined_fs::open_root(output_folder)?;
+        let (parent_path, parent_fd) =
+            confined_fs::descend_dir(root_fd, &canonical_root, parent_segments)?;
+        confined_fs::write_file(&parent_fd, leaf, text.as_bytes(), append)?;
+        Ok(parent_path.join(leaf))
+    }
+    #[cfg(not(unix))]
+    {
+        use std::io::Write;
+        let (canonical_root, path) =
+            resolve_snippet_path_non_unix(output_folder, &segments, false)?;
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| format!("create dir: {e}"))?;
+                let resolved_parent = parent
+                    .canonicalize()
+                    .map_err(|e| format!("canonicalize parent: {e}"))?;
+                if !resolved_parent.starts_with(&canonical_root) {
+                    return Err(format!(
+                        "parent '{}' escapes outputFolder {}",
+                        resolved_parent.display(),
+                        canonical_root.display()
+                    ));
+                }
             }
         }
+        if append {
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .map_err(|e| format!("open {}: {e}", path.display()))?;
+            f.write_all(text.as_bytes())
+                .map_err(|e| format!("write {}: {e}", path.display()))?;
+        } else {
+            std::fs::write(&path, text.as_bytes())
+                .map_err(|e| format!("write {}: {e}", path.display()))?;
+        }
+        Ok(path)
     }
-    verify_dest_confined(&canonical_root, &path)?;
-    if append {
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .map_err(|e| format!("open {}: {e}", path.display()))?;
-        f.write_all(text.as_bytes())
-            .map_err(|e| format!("write {}: {e}", path.display()))?;
-    } else {
-        std::fs::write(&path, text.as_bytes())
-            .map_err(|e| format!("write {}: {e}", path.display()))?;
-    }
-    Ok(path)
 }
 
 fn filename_for_url(url_str: &str, index: usize) -> String {
@@ -368,23 +493,37 @@ fn filename_for_url(url_str: &str, index: usize) -> String {
 
 /// Download each HTTP(S) URL in `urls` into `dir_path` confined beneath `output_folder`.
 /// Returns the paths written.
+///
+/// On Unix, holds an open directory fd pinned to the target directory inode across the downloads
+/// and writes each file via `openat(..., O_NOFOLLOW | O_CLOEXEC)` so concurrent directory or file
+/// symlink swaps cannot escape `output_folder`.
 pub async fn execute_save_urls(
     output_folder: &Path,
     urls: &[String],
     dir_path: &str,
 ) -> Result<Vec<PathBuf>, String> {
-    let (canonical_root, dir) = resolve_snippet_path(output_folder, dir_path, true)?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("create dir {}: {e}", dir.display()))?;
-    let resolved_dir = dir
-        .canonicalize()
-        .map_err(|e| format!("canonicalize {}: {e}", dir.display()))?;
-    if !resolved_dir.starts_with(&canonical_root) {
-        return Err(format!(
-            "directory '{}' escapes outputFolder {}",
-            resolved_dir.display(),
-            canonical_root.display()
-        ));
-    }
+    let segments = parse_confined_relative_path(dir_path, true)?;
+    #[cfg(unix)]
+    let (resolved_dir, dir_fd) = {
+        let (canonical_root, root_fd) = confined_fs::open_root(output_folder)?;
+        confined_fs::descend_dir(root_fd, &canonical_root, &segments)?
+    };
+    #[cfg(not(unix))]
+    let (canonical_root, resolved_dir) = {
+        let (canonical_root, dir) = resolve_snippet_path_non_unix(output_folder, &segments, true)?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("create dir {}: {e}", dir.display()))?;
+        let resolved_dir = dir
+            .canonicalize()
+            .map_err(|e| format!("canonicalize {}: {e}", dir.display()))?;
+        if !resolved_dir.starts_with(&canonical_root) {
+            return Err(format!(
+                "directory '{}' escapes outputFolder {}",
+                resolved_dir.display(),
+                canonical_root.display()
+            ));
+        }
+        (canonical_root, resolved_dir)
+    };
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .build()
@@ -416,8 +555,30 @@ pub async fn execute_save_urls(
             n += 1;
         }
         let dest = resolved_dir.join(&name);
-        verify_dest_confined(&canonical_root, &dest)?;
-        std::fs::write(&dest, &bytes).map_err(|e| format!("write {}: {e}", dest.display()))?;
+        #[cfg(unix)]
+        {
+            confined_fs::write_file(&dir_fd, std::ffi::OsStr::new(&name), &bytes, false)?;
+        }
+        #[cfg(not(unix))]
+        {
+            if let Ok(meta) = std::fs::symlink_metadata(&dest) {
+                if meta.file_type().is_symlink() {
+                    return Err(format!(
+                        "destination '{}' is a symlink beneath outputFolder {}",
+                        dest.display(),
+                        canonical_root.display()
+                    ));
+                }
+            }
+            if !canonicalise_existing_prefix(&dest).starts_with(&canonical_root) {
+                return Err(format!(
+                    "destination '{}' escapes outputFolder {}",
+                    dest.display(),
+                    canonical_root.display()
+                ));
+            }
+            std::fs::write(&dest, &bytes).map_err(|e| format!("write {}: {e}", dest.display()))?;
+        }
         written.push(dest);
     }
     Ok(written)

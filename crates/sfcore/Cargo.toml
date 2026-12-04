@@ -30,3 +30,6 @@ tokio-tungstenite.workspace = true
 futures-util.workspace = true
 easyexcel-xls = "0.1.4"
 easyexcel-model = "0.1.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

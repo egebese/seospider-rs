@@ -528,6 +528,198 @@ async fn snippet_save_text_and_save_urls_reject_escapes() {
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn snippet_confined_writes_survive_symlink_swap_races() {
+    use std::os::unix::fs::symlink;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Barrier};
+
+    let root = sfcore::tempdir::TempDir::new("sf-race-root");
+    let outside = sfcore::tempdir::TempDir::new("sf-race-outside");
+    let victim_file = outside.path().join("victim.txt");
+    std::fs::write(&victim_file, "untouched").unwrap();
+
+    // 1. Directory-swap TOCTOU race against `execute_save_text` (overwrite + append).
+    {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = stop.clone();
+        let ready = Arc::new(Barrier::new(2));
+        let ready_bg = ready.clone();
+        let race_dir = root.path().join("race_dir");
+        let outside_dir = outside.path().to_path_buf();
+        let swapper = std::thread::spawn(move || {
+            let _ = symlink(&outside_dir, &race_dir);
+            ready_bg.wait();
+            let mut toggle = true;
+            while !stop_bg.load(Ordering::Relaxed) {
+                toggle = !toggle;
+                let _ = std::fs::remove_file(&race_dir);
+                let _ = std::fs::remove_dir_all(&race_dir);
+                if toggle {
+                    let _ = symlink(&outside_dir, &race_dir);
+                } else {
+                    let _ = std::fs::create_dir_all(&race_dir);
+                }
+                std::thread::yield_now();
+            }
+        });
+
+        ready.wait();
+        let mut saw_err = 0usize;
+        for i in 0..400usize {
+            let res = sfcore::render::execute_save_text(
+                root.path(),
+                "pwned",
+                "race_dir/pwn.txt",
+                i % 2 == 1,
+            );
+            if res.is_err() {
+                saw_err += 1;
+            }
+            if i % 8 == 0 {
+                std::thread::yield_now();
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        swapper.join().expect("dir swapper thread panicked");
+
+        assert!(
+            !outside.path().join("pwn.txt").exists(),
+            "directory-swap race escaped into outside dir!"
+        );
+        assert!(
+            saw_err > 0,
+            "race test should have observed at least one rejected symlink state"
+        );
+    }
+
+    // 2. Leaf-file-swap TOCTOU race against `execute_save_text` (overwrite + append).
+    {
+        let leaf_dir = root.path().join("leaf_dir");
+        std::fs::create_dir_all(&leaf_dir).unwrap();
+        let target = leaf_dir.join("target.txt");
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = stop.clone();
+        let ready = Arc::new(Barrier::new(2));
+        let ready_bg = ready.clone();
+        let victim = victim_file.clone();
+        let swapper = std::thread::spawn(move || {
+            let _ = symlink(&victim, &target);
+            ready_bg.wait();
+            let mut toggle = true;
+            while !stop_bg.load(Ordering::Relaxed) {
+                toggle = !toggle;
+                let _ = std::fs::remove_file(&target);
+                if toggle {
+                    let _ = symlink(&victim, &target);
+                } else {
+                    let _ = std::fs::write(&target, "safe");
+                }
+                std::thread::yield_now();
+            }
+        });
+
+        ready.wait();
+        let mut saw_err = 0usize;
+        for i in 0..400usize {
+            let res = sfcore::render::execute_save_text(
+                root.path(),
+                "OVERWRITTEN",
+                "leaf_dir/target.txt",
+                i % 2 == 1,
+            );
+            if res.is_err() {
+                saw_err += 1;
+            }
+            if i % 8 == 0 {
+                std::thread::yield_now();
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        swapper.join().expect("leaf swapper thread panicked");
+
+        assert_eq!(
+            std::fs::read_to_string(&victim_file).unwrap(),
+            "untouched",
+            "leaf-file-swap race overwrote outside victim file!"
+        );
+        assert!(
+            saw_err > 0,
+            "leaf race test should have observed at least one rejected symlink state"
+        );
+    }
+
+    // 3. In-flight directory + leaf symlink swap race against async `execute_save_urls`.
+    {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new().route(
+            "/asset.txt",
+            axum::routing::get(|| async {
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+                "downloaded-payload"
+            }),
+        );
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let urls = vec![format!("http://{addr}/asset.txt")];
+        let dl_dir = root.path().join("dl_race");
+        let outside_dir = outside.path().to_path_buf();
+        let victim = victim_file.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = stop.clone();
+        let ready = Arc::new(Barrier::new(2));
+        let ready_bg = ready.clone();
+        let swapper = std::thread::spawn(move || {
+            ready_bg.wait();
+            let mut step = 0u8;
+            while !stop_bg.load(Ordering::Relaxed) {
+                step = step.wrapping_add(1);
+                match step % 3 {
+                    0 => {
+                        let _ = std::fs::remove_file(&dl_dir);
+                        let _ = std::fs::remove_dir_all(&dl_dir);
+                        let _ = symlink(&outside_dir, &dl_dir);
+                    }
+                    1 => {
+                        let _ = std::fs::remove_file(&dl_dir);
+                        let _ = std::fs::create_dir_all(&dl_dir);
+                        let leaf = dl_dir.join("asset.txt");
+                        let _ = std::fs::remove_file(&leaf);
+                        let _ = symlink(&victim, &leaf);
+                    }
+                    _ => {
+                        let _ = std::fs::remove_file(&dl_dir);
+                        let _ = std::fs::create_dir_all(&dl_dir);
+                        let _ = std::fs::remove_file(dl_dir.join("asset.txt"));
+                    }
+                }
+                std::thread::yield_now();
+            }
+        });
+
+        ready.wait();
+        for _ in 0..40usize {
+            let _ = sfcore::render::execute_save_urls(root.path(), &urls, "dl_race").await;
+        }
+        stop.store(true, Ordering::Relaxed);
+        swapper.join().expect("dl swapper thread panicked");
+
+        assert!(
+            !outside.path().join("asset.txt").exists(),
+            "saveUrls race escaped and created outside/asset.txt!"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&victim_file).unwrap(),
+            "untouched",
+            "saveUrls race overwrote outside victim file!"
+        );
+    }
+}
+
 #[tokio::test]
 async fn devtools_render_and_crawl_run_custom_js_actions_promises_and_saves() {
     if sfcore::cdp::find_chrome().is_none() {
