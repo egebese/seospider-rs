@@ -21,15 +21,22 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --workspace
-
-      # The axe rules are only proven when they fire. This installs Chrome, generates the
-      # fixture matrix and crawls it through the real accessibility pipeline, so a behaviour
-      # regression in run_axe fails the build instead of leaving a pinned list green.
-      - name: Install Chrome for the accessibility gate
+      # Chrome is installed before the tests, not after: the RENDER-mode tests drive a real
+      # browser (the hash of rendered HTML, resizing, iframe flattening), and a build without one
+      # fails them. The axe gate below reuses the same install.
+      - name: Install Chrome
         id: chrome
         uses: browser-actions/setup-chrome@v1
+      - name: Test
+        env:
+          # `cdp::find_chrome` reads CHROME_PATH, which setup-chrome exports; pinning it makes a
+          # change to that lookup visible here rather than silently turning a test into a skip.
+          SF_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+          # A container runtime cannot initialise Chrome's sandbox, so the DevTools port never
+          # opens. This is the only place it is turned off.
+          SF_CHROME_NO_SANDBOX: "1"
+        run: cargo test --workspace
+
       - name: Axe behaviour gate
         env:
           SF_REQUIRE_AXE: "1"
