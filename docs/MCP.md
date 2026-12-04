@@ -74,6 +74,10 @@ sequenceDiagram
   A->>M: sf_query [Indexability] = "Non-Indexable"
   A->>M: sf_url_links {url, links_direction: "inlinks"}
   A->>M: sf_export_seo_element_urls {seo_element: "Page Titles", filter_name: "Duplicate"}
+  Note over A,M: the export runs in the background; poll until it succeeds
+  loop until status is succeeded
+    A->>M: sf_task_status
+  end
   A->>M: sf_report_html {output_path: "audit.html"}
   M->>S: read/write crawl, exports, report
 ```
