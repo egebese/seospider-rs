@@ -285,7 +285,12 @@ impl Server {
                             .collect()
                     })
                     .unwrap_or_default();
-                let file = arg("list_mode_file");
+                // The core reads this file from disk, so a caller-supplied path goes through the
+                // directory gate first; the resolved path is what the crawl is given.
+                let file = match arg("list_mode_file") {
+                    Some(path) => Some(self.resolve_path(&path)?.display().to_string()),
+                    None => None,
+                };
                 if urls.is_empty() && file.is_none() {
                     return Err("provide list_mode_urls or list_mode_file".into());
                 }

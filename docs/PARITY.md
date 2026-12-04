@@ -628,6 +628,9 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     with "path '...' is outside the allowed directory ...", the configuration is unchanged after
     a refusal, and a file inside the directory still applies. Restoring the direct read fails the
     test with "sf_crawl accepted a path outside the allowed directory".
+    A static gate now walks the server's own source for every `arg("...path...")` and requires
+    `resolve_path` within the next few lines; it immediately found a second case,
+    `sf_crawl_from_list`'s `list_mode_file`, which the crawl core reads from disk itself.
 
 ## Bugs the behavioural tests found
 

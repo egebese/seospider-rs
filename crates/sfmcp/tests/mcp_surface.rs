@@ -886,3 +886,45 @@ async fn the_crawl_file_arguments_cannot_read_outside_the_allowed_directory() {
     let _ = child.start_kill();
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Every argument that names a file must be resolved against `--allowed-directory`.
+///
+/// This is the gate for the class of bug that let `config_path` read an arbitrary JSON file:
+/// a path-shaped argument read straight from the caller's string. The check is static over the
+/// server's own source, so a new tool that forgets `resolve_path` fails here instead of shipping.
+#[test]
+fn every_path_argument_is_resolved_against_the_allowed_directory() {
+    let source = include_str!("../src/main.rs");
+    let lines: Vec<&str> = source.lines().collect();
+    let mut unchecked: Vec<String> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let Some(pos) = line.find("arg(\"") else {
+            continue;
+        };
+        let rest = &line[pos + 5..];
+        let Some(end) = rest.find('"') else { continue };
+        let name = &rest[..end];
+        let names_a_file = name.contains("path") || name.contains("file");
+        if !names_a_file {
+            continue;
+        }
+        // A URL argument is not a file: `sf_open_url_in_browser` accepts `path` as an alias.
+        if name == "url" {
+            continue;
+        }
+        // The value has to reach `resolve_path` shortly after it is read. The window covers the
+        // `ok_or`/`unwrap_or` forms and a `if let Some(...)` body.
+        let window = &lines[i..(i + 8).min(lines.len())];
+        let resolved = window.iter().any(|l| l.contains("resolve_path"));
+        if !resolved {
+            unchecked.push(format!("line {}: arg(\"{name}\")", i + 1));
+        }
+    }
+    // `sf_open_url_in_browser` is the one tool that reads a `path` argument as a URL alias, and
+    // it opens the browser rather than the filesystem. Its `arg("path")` is an alias for a URL,
+    // so it appears above with the URL name and is not counted here.
+    assert!(
+        unchecked.is_empty(),
+        "these path arguments are read without resolve_path: {unchecked:?}"
+    );
+}
