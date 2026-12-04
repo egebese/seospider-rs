@@ -512,20 +512,35 @@ pub async fn render_over_devtools(
         // `resizeToContent` silently faked: measured with a forced failure, the result carried no
         // error and the engine viewport stayed at the configured 500x645, which reads exactly
         // like a render where the setting was honoured on a short page.
-        if let Err(e) = resize_to_content_with(&mut target, &configured, configured.width).await {
+        if let Err(e) = resize_checked(&mut target, &configured).await {
             let html = target.html().await;
             target.close().await;
             return RenderResult {
                 html,
-                error: Some(resize_error(&e)),
+                error: Some(e),
                 ..Default::default()
             };
         }
     }
     let actual_viewport = read_viewport(&mut target).await;
+    // `resizeToContent` asks the engine to fit the document height. If the height did not change
+    // from the configured one on a page that is taller than it, the setting did not take effect,
+    // and a crawl that reports the configured viewport would look like a successful resize.
+    let mut resize_note = None;
+    if cfg.render_window.resize_to_content {
+        if let Some(v) = actual_viewport {
+            if v.height <= configured.height {
+                resize_note = Some(format!(
+                    "resizeToContent: the viewport stayed at {}x{} after the resize",
+                    v.width, v.height
+                ));
+            }
+        }
+    }
     let mut result = RenderResult {
         html: target.html().await,
         viewport: actual_viewport,
+        error: resize_note,
         ..Default::default()
     };
     if let Some(path) = screenshot_to {
@@ -601,6 +616,19 @@ pub async fn apply_viewport(
         )
         .await?;
     Ok(())
+}
+
+/// Resize, mapping a failure to the message the render reports.
+///
+/// This is the branch that used to discard the error. It is one function so the failure mapping
+/// is not buried in the middle of `render_over_devtools`, where a live browser can never reach it.
+pub async fn resize_checked(
+    target: &mut crate::cdp::Target,
+    viewport: &Viewport,
+) -> Result<u32, String> {
+    resize_to_content_with(target, viewport, viewport.width)
+        .await
+        .map_err(|e| resize_error(&e))
 }
 
 /// The message a failed `resizeToContent` becomes.

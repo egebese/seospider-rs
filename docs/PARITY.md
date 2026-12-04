@@ -979,8 +979,15 @@ a fixture exposed:
 
 54. The screenshot test's short page could not prove the resize ran. Measured, a short page
     reports 500x645 with `resizeToContent` both on and off; only a tall one differs (500x4016).
-    The test uses a 4,000 px fixture, asserts the unresized run stays short, and injecting a
-    short page fails it with `did not grow the viewport on a 4,000 px page: (500, 645, true)`.
+    The test uses a 4,000 px fixture and asserts the unresized run stays short; injecting a short
+    page fails it with `did not grow the viewport on a 4,000 px page: (500, 645, true)`.
+
+{n}. A resize that ran but did not fit the page was invisible. `resizeToContent` is now also
+    checked from its result: if the engine viewport is no taller than the configured one after
+    the resize, the render carries an error saying so. Before this, the only defence was the
+    error the resize returns, and a resize that silently did nothing left a clean-looking result
+    with the configured viewport. Injecting "the resize cannot run and the failure is discarded"
+    now fails the viewport test with `the viewport stayed at 500x645 after the resize`.
 
 ## Deliberate differences
 

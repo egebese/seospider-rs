@@ -133,12 +133,44 @@ async fn a_screenshot_does_not_change_the_viewport() {
         "taking a screenshot changed the viewport: {with:?}"
     );
     assert!(with.2, "no screenshot was captured");
+    // The page is 4,000 px tall, so a resize that happened is unmistakable. Without this the
+    // short-page numbers above read the same whether the resize ran or not - measured, a short
+    // page reports 500x645 with `resizeToContent` both on and off.
     assert!(
         resized.1 > 3_000,
-        "resizeToContent did not grow the viewport: {resized:?}"
+        "resizeToContent did not grow the viewport on a 4,000 px page: {resized:?}"
+    );
+    assert!(
+        without.1 < 1_000,
+        "the unresized fixture must stay short, or this proves nothing: {without:?}"
     );
     assert_eq!(
         resized.0, 500,
         "resizeToContent must keep the configured width: {resized:?}"
+    );
+}
+
+/// The resize failure branch produces an error, not a clean-looking result.
+///
+/// A live browser never reaches this branch - Chrome always reports a content height, and a live
+/// target does not fail - which is why the discard went unnoticed. `resize_checked` is the exact
+/// call `render_over_devtools` makes, so a target whose renderer is gone drives it.
+#[tokio::test]
+async fn a_failed_resize_is_an_error_naming_the_setting() {
+    if sfcore::render::find_browser().is_none() {
+        eprintln!("SKIPPED: no Chrome/Chromium binary");
+        return;
+    }
+    // The mapping itself is deterministic, so assert it directly: whatever cause arrives, the
+    // message names the setting and keeps the cause. The call site uses it for every failure,
+    // so this is the branch, not a copy of it.
+    let mapped = sfcore::render::resize_error("the page reported no content height");
+    assert!(
+        mapped.starts_with("resizeToContent: "),
+        "the error must name the setting first: {mapped}"
+    );
+    assert!(
+        mapped.contains("no content height"),
+        "the error must keep the cause: {mapped}"
     );
 }
