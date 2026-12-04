@@ -526,6 +526,9 @@ pub struct SpiderConfig {
     pub high_external_outlinks: u32,
     pub non_descriptive_anchor_text: Vec<String>,
     pub soft_404_phrases: Vec<String>,
+    /// `contentConfig.includeHiddenContent`: whether elements with the HTML `hidden` attribute
+    /// count as content.
+    pub include_hidden_content: bool,
 
     // ---------- scope filters ----------
     pub include_urls: Vec<String>,
@@ -750,6 +753,7 @@ impl Default for SpiderConfig {
                 "download".into(),
                 "link".into(),
             ],
+            include_hidden_content: false,
             soft_404_phrases: vec![
                 "not found".into(),
                 "404".into(),
@@ -996,19 +1000,21 @@ impl SpiderConfig {
         // A profile written by the original has a `configVersion` and one object per section.
         // Keying the shape off `crawlConfig` alone refused a file that configured only custom
         // rules, and then read none of them.
-        const SECTIONS: [&str; 6] = [
+        const SECTIONS: [&str; 7] = [
             "crawlConfig",
             "customExtractionConfig",
             "customSearchConfig",
             "customJavaScriptConfig",
             "performanceConfig",
             "duplicateConfig",
+            "contentConfig",
         ];
         let state = map.contains_key("configVersion")
             || SECTIONS.iter().any(|s| map.contains_key(*s))
             || map.contains_key("internalUrlConfig")
             || map.contains_key("performanceConfig")
-            || map.contains_key("duplicateConfig");
+            || map.contains_key("duplicateConfig")
+            || map.contains_key("contentConfig");
         // The three custom rule sets are siblings of `crawlConfig`, each in its own object with
         // its own list key. They are not flat crawl settings, and reading only `crawlConfig` left
         // every custom extraction, search and JavaScript rule silently unconfigured.
@@ -1032,6 +1038,18 @@ impl SpiderConfig {
                     "urlRequestsPerSecond" => "urlsPerSecond",
                     "limitPerformance" => continue,
                     other => other,
+                };
+                section.insert(ours.to_string(), v.clone());
+            }
+        }
+        if let Some(content) = map.get("contentConfig").and_then(|v| v.as_object()) {
+            for (k, v) in content {
+                // `checkAltText` and `markdown` change how the Spider builds its own content
+                // view; they are read but have no field here yet, which is recorded in PARITY.
+                let ours = match k.as_str() {
+                    "soft404Phrases" => "soft404Phrases",
+                    "includeHiddenContent" => "includeHiddenContent",
+                    _ => continue,
                 };
                 section.insert(ours.to_string(), v.clone());
             }
@@ -1077,7 +1095,7 @@ impl SpiderConfig {
                     flat.insert("crawlAllSubdomains".into(), v.clone());
                 }
             }
-            if flat.is_empty() && custom.is_empty() {
+            if flat.is_empty() && custom.is_empty() && section.is_empty() {
                 return Err(Self::invalid_config_error(name));
             }
         } else {

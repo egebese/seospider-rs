@@ -735,6 +735,15 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     original stores 2.5 requests per second, and this port's `u32` made the whole profile fail to
     load.
 
+94. **`contentConfig` was read as nothing, and `includeHiddenContent` did nothing.** The section
+    holds `soft404Phrases` and `includeHiddenContent`, both settings this port already had as fields
+    but never filled: a profile's soft-404 phrases were ignored, and the hidden-content switch was
+    inert because `visible_text` skipped `hidden` elements unconditionally. The switch is honoured
+    now - attribute only, so a class or a `data-` attribute named `hidden` is not one - and both
+    keys are read from the section. A file that configured only this section was also refused as
+    "not a crawl config file", because the emptiness check looked at the flow keys and the custom
+    lists but not the section values.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

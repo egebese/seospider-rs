@@ -226,13 +226,39 @@ fn parse_srcset(srcset: &str) -> Vec<String> {
 
 /// Strip script/style/comments and turn the markup into visible text.
 pub fn visible_text(html: &str) -> String {
+    visible_text_with(html, false)
+}
+
+/// Whether an opening tag carries the `hidden` attribute.
+fn tag_has_hidden_attribute(open_tag: &str) -> bool {
+    for (idx, _) in open_tag.match_indices("hidden") {
+        let before = open_tag[..idx].chars().next_back();
+        let after = open_tag[idx + "hidden".len()..].chars().next();
+        let starts_attr = matches!(before, Some(c) if c.is_whitespace() || c == '"' || c == '\'');
+        let ends_attr = matches!(
+            after,
+            None | Some(' ') | Some('>') | Some('/') | Some('=') | Some('\t') | Some('\n')
+        );
+        if starts_attr && ends_attr {
+            return true;
+        }
+    }
+    false
+}
+
+/// As `visible_text`, with `hidden` elements kept when `include_hidden` is set.
+///
+/// `contentConfig.includeHiddenContent` is documented as "Whether elements with the HTML hidden
+/// attribute count as content". Ignoring it made the setting inert: the word count, the text
+/// ratio and every content filter read the same text either way.
+pub fn visible_text_with(html: &str, include_hidden: bool) -> String {
     let lower = html.to_ascii_lowercase();
     let mut out = String::with_capacity(html.len() / 3);
     let bytes = html.as_bytes();
     let mut i = 0usize;
-    let mut skip_until: Option<(&str, usize)> = None;
+    let mut skip_until: Option<(String, usize)> = None;
     while i < bytes.len() {
-        if let Some((tag, _)) = skip_until {
+        if let Some((tag, _)) = skip_until.clone() {
             if let Some(pos) = lower[i..].find(&format!("</{tag}")) {
                 if let Some(end) = lower[i + pos..].find('>') {
                     i = i + pos + end + 1;
@@ -253,7 +279,7 @@ pub fn visible_text(html: &str) -> String {
             for tag in ["script", "style", "noscript", "template", "svg"] {
                 let open = format!("<{tag}");
                 if lower[i..].starts_with(&open) {
-                    skip_until = Some((tag, i));
+                    skip_until = Some((tag.to_string(), i));
                     break;
                 }
             }
@@ -264,6 +290,26 @@ pub fn visible_text(html: &str) -> String {
                     break;
                 }
                 continue;
+            }
+            // `includeHiddenContent`: an element carrying the `hidden` attribute is skipped like
+            // a script unless the setting says its text is content. Only the attribute counts -
+            // `hidden` in a class name or a URL is not one.
+            if !include_hidden {
+                if let Some(end) = lower[i..].find('>') {
+                    let open_tag = &lower[i..i + end];
+                    if tag_has_hidden_attribute(open_tag) {
+                        let name: String = open_tag
+                            .trim_start_matches('<')
+                            .chars()
+                            .take_while(|c| c.is_ascii_alphanumeric())
+                            .collect();
+                        if !name.is_empty() && !open_tag.ends_with("/>") {
+                            skip_until = Some((name, i));
+                            i += end + 1;
+                            continue;
+                        }
+                    }
+                }
             }
             if let Some(end) = lower[i..].find('>') {
                 let tag = &lower[i..i + end];
@@ -1065,7 +1111,7 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
     }
 
     // visible text
-    ex.text = visible_text(html);
+    ex.text = visible_text_with(html, cfg.include_hidden_content);
     ex.text_len = ex.text.len();
     ex
 }

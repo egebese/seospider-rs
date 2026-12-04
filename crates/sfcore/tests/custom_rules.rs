@@ -205,3 +205,56 @@ fn an_explicit_crawl_setting_beats_the_section() {
         "the explicit crawl setting is the one the user made"
     );
 }
+
+/// `contentConfig` is a section of its own, and `includeHiddenContent` changes the page text.
+#[test]
+fn the_content_section_applies_and_hidden_text_follows_it() {
+    let html = r#"<html><body><p>visible words here</p>
+        <div hidden>hidden words here</div>
+        <span class="hidden">class name is not the attribute</span>
+        <a data-hidden="x">data attribute is not the attribute</a></body></html>"#;
+    let base = url::Url::parse("https://example.com/").unwrap();
+
+    let without = sfcore::config::SpiderConfig::default();
+    let ex = sfcore::extract::parse(html, &base, &without);
+    assert!(
+        !ex.text.contains("hidden words here"),
+        "a hidden element is not content by default: {:?}",
+        ex.text
+    );
+    assert!(
+        ex.text.contains("class name is not the attribute"),
+        "a class named hidden is not the attribute: {:?}",
+        ex.text
+    );
+    assert!(
+        ex.text.contains("data attribute is not the attribute"),
+        "a data attribute is not the attribute: {:?}",
+        ex.text
+    );
+
+    let with = sfcore::config::SpiderConfig {
+        include_hidden_content: true,
+        ..sfcore::config::SpiderConfig::default()
+    };
+    let ex = sfcore::extract::parse(html, &base, &with);
+    assert!(
+        ex.text.contains("hidden words here"),
+        "includeHiddenContent keeps the hidden text: {:?}",
+        ex.text
+    );
+}
+
+#[test]
+fn the_content_section_is_read_from_a_profile() {
+    let cfg = profile(
+        r#"{
+      "contentConfig": {
+        "includeHiddenContent": true,
+        "soft404Phrases": ["out of stock", "page not found"]
+      }
+    }"#,
+    );
+    assert!(cfg.include_hidden_content);
+    assert_eq!(cfg.soft_404_phrases, vec!["out of stock", "page not found"]);
+}
