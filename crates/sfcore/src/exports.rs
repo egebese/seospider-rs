@@ -1299,7 +1299,7 @@ pub fn tab_rows(
             .iter()
             .filter(|p| p.kind == ContentKind::Image)
             .map(|p| {
-                let embedding = image_row_for(crawl, p);
+                let embedding = image_row_for(crawl, p, filter_key.as_deref());
                 columns
                     .iter()
                     .map(|c| cell_for_row(p, c, embedding.as_ref()))
@@ -1315,21 +1315,44 @@ pub fn tab_rows(
     Ok((stem, columns, rows))
 }
 
-/// The embedded-image row that points at `image`, from the first internal document that uses it.
-fn image_row_for(crawl: &Crawl, image: &Page) -> Option<ImageRow> {
+/// The embedded-image row that points at `image` and matches `filter_key`.
+///
+/// A URL can be embedded by several documents with different alt text, so the row that stands for
+/// it has to be an embedding the filter actually selected. Returning the first embedding showed a
+/// good alt under `Missing Alt Text`: the tag came from one embedding and the cell from another.
+/// `None` filter means no constraint (the `All` filter).
+fn image_row_for(crawl: &Crawl, image: &Page, filter_key: Option<&str>) -> Option<ImageRow> {
+    let matches = |img: &ImageRow| match filter_key {
+        Some(key) => crate::issues::image_row_tags(img).contains(&key),
+        None => true,
+    };
+    let mut first_any: Option<ImageRow> = None;
     for page in &crawl.pages {
         if !page.is_internal || page.kind != crate::model::ContentKind::Html {
             continue;
         }
-        let base = url::Url::parse(&page.address).ok()?;
+        // A document whose address will not parse is skipped; returning early here aborted the
+        // search for every later document.
+        let Ok(base) = url::Url::parse(&page.address) else {
+            continue;
+        };
         for img in &page.images {
-            let resolved = crate::urls::resolve(&base, &img.src, false)?;
-            if crate::urls::normalize(&resolved) == image.address {
+            // Same: one unresolvable `src` must not hide the images after it.
+            let Some(resolved) = crate::urls::resolve(&base, &img.src, false) else {
+                continue;
+            };
+            if crate::urls::normalize(&resolved) != image.address {
+                continue;
+            }
+            if matches(img) {
                 return Some(img.clone());
+            }
+            if first_any.is_none() {
+                first_any = Some(img.clone());
             }
         }
     }
-    None
+    first_any
 }
 
 pub fn export_tab(
@@ -1396,7 +1419,7 @@ pub fn export_tab(
             .iter()
             .filter(|p| p.kind == ContentKind::Image)
             .map(|p| {
-                let embedding = image_row_for(crawl, p);
+                let embedding = image_row_for(crawl, p, filter_key.as_deref());
                 columns
                     .iter()
                     .map(|c| cell_for_row(p, c, embedding.as_ref()))

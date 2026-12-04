@@ -773,3 +773,192 @@ fn the_images_tab_lists_image_urls_with_their_own_alt() {
         "an internal resource is an Internal-tab row: {internal:?}"
     );
 }
+
+/// One image URL embedded twice must show the embedding the filter selected.
+///
+/// `tag_image_urls` marks the URL when *any* embedding is missing alt text, but the export used
+/// the *first* embedding, so `Missing Alt Text` listed a URL whose displayed alt was perfectly
+/// good. The good embedding comes first here, which is exactly the order that failed.
+#[test]
+fn a_twice_embedded_image_shows_the_embedding_the_filter_selected() {
+    use sfcore::model::{ContentKind, Crawl, ImageRow, Page};
+    let img = |alt: Option<&str>| ImageRow {
+        page: "https://example.com/".into(),
+        src: "/logo.png".into(),
+        alt: alt.map(str::to_string),
+        ..ImageRow::default()
+    };
+    let mut doc = Page::new("https://example.com/");
+    doc.kind = ContentKind::Html;
+    doc.is_internal = true;
+    doc.status_code = 200;
+    // Good alt first, empty alt second.
+    doc.images = vec![img(Some("a perfectly good description")), img(Some(""))];
+
+    let mut image = Page::new("https://example.com/logo.png");
+    image.kind = ContentKind::Image;
+    image.is_internal = true;
+    image.status_code = 200;
+    // What the analyser leaves on the URL: the findings of both embeddings, unioned.
+    image.issues = vec![
+        "IMAGES_MISSING_ALT_TEXT".into(),
+        "IMAGES_MISSING_IMAGE_TITLE".into(),
+        "IMAGES_MISSING_SIZE_ATTRIBUTES".into(),
+    ];
+    let mut crawl = Crawl {
+        pages: vec![doc, image],
+        ..Crawl::default()
+    };
+    sfcore::issues::analyze(&mut crawl, &sfcore::config::SpiderConfig::default());
+    let cfg = sfcore::config::SpiderConfig::default();
+
+    let (_stem, columns, rows) =
+        sfcore::exports::tab_rows(&crawl, &cfg, "Images", "Missing Alt Text").expect("images tab");
+    let alt_at = columns
+        .iter()
+        .position(|c| c == "Alt Text")
+        .expect("Alt Text column");
+    assert_eq!(rows.len(), 1, "the URL is listed once: {rows:?}");
+    assert_eq!(
+        rows[0][alt_at], "",
+        "the row must show the embedding that is missing its alt text, not the first one"
+    );
+
+    // And the All filter, with no filter key, may use either embedding: it must not crash or
+    // report a row that does not belong to the tab.
+    let (_stem, columns, rows) =
+        sfcore::exports::tab_rows(&crawl, &cfg, "Images", "All").expect("images tab");
+    let alt_at = columns
+        .iter()
+        .position(|c| c == "Alt Text")
+        .expect("column");
+    assert_eq!(rows.len(), 1, "one image URL, one row: {rows:?}");
+    assert!(
+        !rows[0][alt_at].contains(" | "),
+        "an image row carries one embedding's alt, never a joined list: {rows:?}"
+    );
+}
+
+/// One unresolvable `src` must not hide the images after it.
+///
+/// The row lookup used `?` on each resolution, so a single unparseable reference aborted the
+/// whole search and every later embedding of the same URL went untagged and unlisted.
+#[test]
+fn an_unresolvable_src_does_not_hide_the_images_after_it() {
+    use sfcore::model::{ContentKind, Crawl, ImageRow, Page};
+    let mut doc = Page::new("https://example.com/");
+    doc.kind = ContentKind::Html;
+    doc.is_internal = true;
+    doc.status_code = 200;
+    doc.images = vec![
+        // `mailto:` is not a crawlable scheme, so this reference cannot resolve.
+        ImageRow {
+            page: "https://example.com/".into(),
+            src: "mailto:someone@example.com".into(),
+            alt: None,
+            ..ImageRow::default()
+        },
+        ImageRow {
+            page: "https://example.com/".into(),
+            src: "/logo.png".into(),
+            alt: Some(String::new()),
+            ..ImageRow::default()
+        },
+    ];
+    let mut image = Page::new("https://example.com/logo.png");
+    image.kind = ContentKind::Image;
+    image.is_internal = true;
+    image.status_code = 200;
+    let mut crawl = Crawl {
+        pages: vec![doc, image],
+        ..Crawl::default()
+    };
+    sfcore::issues::analyze(&mut crawl, &sfcore::config::SpiderConfig::default());
+    assert!(
+        crawl.pages[1]
+            .issues
+            .contains(&"IMAGES_MISSING_ALT_TEXT".to_string()),
+        "the resolvable image after an unresolvable one must still be tagged: {:?}",
+        crawl.pages[1].issues
+    );
+    let cfg = sfcore::config::SpiderConfig::default();
+    let (_stem, columns, rows) =
+        sfcore::exports::tab_rows(&crawl, &cfg, "Images", "Missing Alt Text").expect("images tab");
+    assert_eq!(
+        rows.len(),
+        1,
+        "the image must still be listed after a bad sibling reference: {rows:?}"
+    );
+
+    // The row lookup has the same hazard and must also carry the embedding's values, not an
+    // empty row: `?` on the bad sibling's resolution returned `None`, which silently produced a
+    // row with no alt at all.
+    let alt_at = columns
+        .iter()
+        .position(|c| c == "Alt Text")
+        .expect("Alt Text column");
+    assert_eq!(
+        rows[0][alt_at], "",
+        "the row must still come from the embedding that matched the filter"
+    );
+
+    // And a second document whose address will not parse must not hide the first one's match.
+    let mut broken_doc = Page::new("https://example.com/");
+    broken_doc.kind = ContentKind::Html;
+    broken_doc.is_internal = true;
+    // A reference that resolves is required to tell "skipped the document" from "no match", so
+    // the broken document sits first with an image that would match if the address parsed.
+    broken_doc.images = vec![ImageRow {
+        page: String::new(),
+        src: "/logo.png".into(),
+        alt: Some(String::new()),
+        ..ImageRow::default()
+    }];
+    let mut with_broken = crawl.clone();
+    with_broken.pages.insert(0, broken_doc);
+    let (_stem, _, rows) =
+        sfcore::exports::tab_rows(&with_broken, &cfg, "Images", "Missing Alt Text")
+            .expect("images tab");
+    assert_eq!(
+        rows.len(),
+        1,
+        "a malformed document must not change the list: {rows:?}"
+    );
+
+    // The discriminator for the `?` in the row lookup: under `All` the URL's cell must carry an
+    // embedding's alt. With `?` the unresolvable `src` above returned `None` and the row came back
+    // with an empty alt, which `Missing Alt Text` cannot tell from the correct answer.
+    let mut good_doc = Page::new("https://example.com/");
+    good_doc.kind = ContentKind::Html;
+    good_doc.is_internal = true;
+    good_doc.status_code = 200;
+    good_doc.images = vec![
+        ImageRow {
+            page: "https://example.com/".into(),
+            src: "mailto:someone@example.com".into(),
+            alt: Some("ignored".into()),
+            ..ImageRow::default()
+        },
+        ImageRow {
+            page: "https://example.com/".into(),
+            src: "/logo.png".into(),
+            alt: Some("the alt of the real embedding".into()),
+            ..ImageRow::default()
+        },
+    ];
+    let with_good = Crawl {
+        pages: vec![good_doc, crawl.pages[1].clone()],
+        ..Crawl::default()
+    };
+    let (_stem, columns, rows) =
+        sfcore::exports::tab_rows(&with_good, &cfg, "Images", "All").expect("images tab");
+    let alt_at = columns
+        .iter()
+        .position(|c| c == "Alt Text")
+        .expect("Alt Text column");
+    assert_eq!(rows.len(), 1, "one image URL: {rows:?}");
+    assert_eq!(
+        rows[0][alt_at], "the alt of the real embedding",
+        "the row must come from the resolvable embedding, not from an aborted lookup: {rows:?}"
+    );
+}

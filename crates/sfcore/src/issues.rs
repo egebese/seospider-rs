@@ -84,45 +84,69 @@ pub fn analyze(crawl: &mut Crawl, cfg: &SpiderConfig) {
 /// tagged onto the HTML page and the tab had no row carrying them. `images:Missing Alt Text`
 /// returned the document (one Alt Text cell joined with " | " for every image on it) instead of
 /// the image, and the image URL showed nothing.
+/// The findings one embedded image carries, as filter keys.
+///
+/// One definition, used both to tag the image URL and to pick which embedding stands for it.
+/// Two separate copies drifted apart: the tagger marked a URL when *any* embedding was missing
+/// alt text while the export showed the *first* embedding, so `Missing Alt Text` could list a URL
+/// with a perfectly good alt in its cell.
+///
+/// `alt=""` is the deliberate "decorative image" and is a different finding from an image with no
+/// alt attribute at all.
+pub fn image_row_tags(img: &crate::model::ImageRow) -> Vec<&'static str> {
+    let mut tags: Vec<&'static str> = Vec::new();
+    match img.alt.as_deref() {
+        None => tags.push("IMAGES_MISSING_ALT_ATTRIBUTE"),
+        Some("") => tags.push("IMAGES_MISSING_ALT_TEXT"),
+        Some(_) => {}
+    }
+    if img.title.as_deref().unwrap_or("").is_empty() {
+        tags.push("IMAGES_MISSING_IMAGE_TITLE");
+    }
+    if img.width.is_none() || img.height.is_none() {
+        tags.push("IMAGES_MISSING_SIZE_ATTRIBUTES");
+    }
+    tags
+}
+
+/// The image URL a document references, resolved the same way every caller resolves it.
+fn image_target(page_address: &str, img: &crate::model::ImageRow) -> Option<String> {
+    let base = url::Url::parse(page_address).ok()?;
+    let resolved = crate::urls::resolve(&base, &img.src, false)?;
+    Some(crate::urls::normalize(&resolved))
+}
+
+/// Carry the alt, size and title findings onto the image URLs themselves.
+///
+/// The Images tab lists image URLs - its columns are Width, Height, Alt Text, Image Size - but
+/// the findings are computed from the markup of the document that embeds them, so they were
+/// tagged onto the HTML page and the tab had no row carrying them. `images:Missing Alt Text`
+/// returned the document (one Alt Text cell joined with " | " for every image on it) instead of
+/// the image, and the image URL showed nothing.
 fn tag_image_urls(crawl: &mut Crawl) {
     use crate::model::ContentKind;
-    let mut by_src: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let mut by_src: std::collections::HashMap<String, Vec<&'static str>> = Default::default();
     for page in &crawl.pages {
         if !page.is_internal || page.kind != ContentKind::Html {
             continue;
         }
-        let mut found: Vec<String> = Vec::new();
         for img in &page.images {
-            // Resolve against the document so a relative `src` matches the crawled URL.
-            let Some(base) = url::Url::parse(&page.address).ok() else {
+            // A reference that cannot be resolved is skipped, not fatal: returning early would
+            // stop every later image on the page from being tagged.
+            let Some(target) = image_target(&page.address, img) else {
                 continue;
             };
-            let Some(resolved) = crate::urls::resolve(&base, &img.src, false) else {
+            let tags = image_row_tags(img);
+            if tags.is_empty() {
                 continue;
-            };
-            let target = crate::urls::normalize(&resolved);
-            let mut tags: Vec<String> = Vec::new();
-            match img.alt.as_deref() {
-                // `alt=""` is the deliberate "decorative image" and is a different finding from
-                // an image with no alt attribute at all.
-                None => tags.push("IMAGES_MISSING_ALT_ATTRIBUTE".into()),
-                Some("") => tags.push("IMAGES_MISSING_ALT_TEXT".into()),
-                Some(_) => {}
             }
-            if img.title.as_deref().unwrap_or("").is_empty() {
-                tags.push("IMAGES_MISSING_IMAGE_TITLE".into());
-            }
-            if img.width.is_none() || img.height.is_none() {
-                tags.push("IMAGES_MISSING_SIZE_ATTRIBUTES".into());
-            }
-            if !tags.is_empty() {
-                found.extend(tags.iter().cloned());
-                by_src.entry(target).or_default().extend(tags);
+            let entry: &mut Vec<&'static str> = by_src.entry(target).or_default();
+            for tag in tags {
+                if !entry.contains(&tag) {
+                    entry.push(tag);
+                }
             }
         }
-        // The document keeps its own broad tags: `IMAGES_MISSING_ALT_TEXT` on a page means "this
-        // page has at least one image without alt text", which the Internal tab exports.
-        let _ = &found;
     }
     for page in &mut crawl.pages {
         if page.kind != ContentKind::Image {
@@ -132,8 +156,8 @@ fn tag_image_urls(crawl: &mut Crawl) {
             continue;
         };
         for tag in tags {
-            if !page.issues.contains(tag) {
-                page.issues.push(tag.clone());
+            if !page.issues.iter().any(|i| i == tag) {
+                page.issues.push((*tag).to_string());
             }
         }
         page.issues.sort();
