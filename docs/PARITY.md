@@ -619,6 +619,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     the population check or reading the page-level alt fails the test with "the HTML page must
     not be an Images row" and "the image's own alt, not the page's concatenation".
 
+    Two follow-ups, found by reading the fix against a URL embedded twice: the *findings* were one
+    definition and the *cell values* another, so the tagger marked a URL when any embedding lacked
+    alt text while the export showed the first embedding - `Missing Alt Text` could list a URL
+    whose cell held a perfectly good alt. Rows now pick an embedding that matches the active
+    filter (`image_row_for` takes the filter key), the two copies of the findings are one function
+    (`issues::image_row_tags`), and the `?` in both loops became `continue`: one unresolvable
+    `src` used to abort the whole scan, leaving every later image untagged and the row empty.
+
 84. **`config_path` and `auth_config_path` bypassed `--allowed-directory`.** The two arguments
     the crawl tools take were read straight from the caller's string, while every other path this
     server touches goes through `resolve_path`. A client could therefore name any JSON file on the
