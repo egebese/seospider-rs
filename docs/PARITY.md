@@ -1136,6 +1136,17 @@ a fixture exposed:
       `DOUBLE_PUNCTUATION`, `UPPERCASE_SENTENCE_START`).
     - Verified end-to-end in `crates/sfcore/tests/spelling_grammar.rs` and
       `cli_spelling_flag_populates_language_errors_and_reports` in `crates/sfcli/tests/cli_parity.rs`.
+71. Wired Custom JavaScript execution (`ACTION` and `EXTRACTION` snippets) into
+    `render_over_devtools` (the active `RENDER` crawl path, which previously dropped all custom
+    JavaScript snippets) and implemented the remaining `seoSpider` snippet APIs:
+    - `ACTION` snippets now run on the live page before HTML capture, screenshots and
+      `EXTRACTION` snippets (honouring optional `actionTimeoutSecs`, capped at 300 s).
+    - `EXTRACTION` snippets now await returned `Promise`s and support `seoSpider.loadScript(src)`,
+      `seoSpider.saveText(text, filePath, append)` and `seoSpider.saveUrls(urls, dirPath)`
+      (resolving relative paths under `outputFolder`).
+    - Verified end-to-end against real Chrome in `crates/sfcore/tests/custom_rules.rs`
+      (`snippet_save_text_and_save_urls_write_files` and
+      `devtools_render_and_crawl_run_custom_js_actions_promises_and_saves`).
 
 ## Deliberate differences
 
@@ -1148,9 +1159,8 @@ a fixture exposed:
   distribution's LanguageTool rule jars; set `SF_LANGUAGETOOL_URL` to point at a local or
   remote LanguageTool `/v2/check` server for full LanguageTool coverage across all languages.
 - Custom JavaScript snippets run over DevTools in RENDER mode only; a STANDARD crawl has no
-  page to evaluate them against, so their columns stay empty there. `seoSpider.saveText` and
-  `saveUrls` are accepted and do nothing: writing files from a snippet needs a policy this port
-  does not have.
+  page to evaluate them against, so their columns stay empty there. Relative paths passed to
+  `seoSpider.saveText` and `seoSpider.saveUrls` resolve under `outputFolder`.
 - `spec/mcp_tools.json` carries every tool's name and description but not its input schema: the
   distribution builds each schema from a `%s` template filled at run time, sometimes from
   expressions rather than literals, so a general extractor would guess. The argument names were

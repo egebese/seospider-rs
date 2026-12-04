@@ -38,41 +38,321 @@ pub struct RenderResult {
     pub observed: Option<ObservedViewport>,
 }
 
-/// Wrap a configured snippet so Chrome evaluates exactly what the user typed.
+/// Wrap a configured EXTRACTION snippet so Chrome evaluates exactly what the user typed.
 ///
-/// The snippet arrives as a JSON string literal, so no character in it needs escaping here. It is
-/// tried as an expression first (`document.title`, `document.querySelectorAll('a').length`) and
-/// as a function body second, which is what a snippet containing `return` needs.
+/// The snippet arrives as a JSON string literal, so no character in it needs escaping here.
+/// Supports async return values / Promises, `seoSpider.data`, `seoSpider.error`,
+/// `seoSpider.saveText`, `seoSpider.saveUrls`, and `seoSpider.loadScript`.
 fn custom_js_expression(code: &str) -> String {
     let src = serde_json::to_string(code).unwrap_or_else(|_| "\"\"".to_string());
-    // The distribution's snippets record their result through a small API rather than returning
-    // it: `seoSpider.data(value)` for the column, `seoSpider.error(message)` for a failure. That
-    // object is provided here, on `window` as well as in scope, so a snippet written either way
-    // produces the same column.
     format!(
-        r#"(function(){{
-  var __data = [], __errors = [];
+        r#"(async function(){{
+  var __data = [], __errors = [], __saveText = [], __saveUrls = [];
   var seoSpider = {{
     data: function(){{ for (var i = 0; i < arguments.length; i++) __data.push(arguments[i]); }},
     error: function(m){{ __errors.push(String(m)); }},
-    saveText: function(){{}}, saveUrls: function(){{}}, loadScript: function(){{}}
+    saveText: function(text, filePath, append){{
+      __saveText.push({{
+        text: text === undefined || text === null ? '' : String(text),
+        filePath: filePath === undefined || filePath === null ? '' : String(filePath),
+        append: Boolean(append)
+      }});
+    }},
+    saveUrls: function(urls, dirPath){{
+      var list = Array.isArray(urls) ? urls.map(function(u){{ return String(u); }})
+        : (urls === undefined || urls === null ? [] : [String(urls)]);
+      __saveUrls.push({{
+        urls: list,
+        dirPath: dirPath === undefined || dirPath === null ? '' : String(dirPath)
+      }});
+    }},
+    loadScript: function(srcUrl){{
+      return new Promise(function(resolve, reject){{
+        var el = document.createElement('script');
+        el.src = String(srcUrl);
+        el.onload = function(){{ resolve(true); }};
+        el.onerror = function(){{ reject(new Error('Failed to load script: ' + srcUrl)); }};
+        (document.head || document.documentElement || document.body).appendChild(el);
+      }});
+    }}
   }};
   var prev = window.__seoSpider;
   window.__seoSpider = seoSpider;
   var s = {src};
+  var r = undefined;
   try {{
-    var r = new Function('seoSpider', s)(seoSpider);
-    if (r !== undefined && r !== null) {{ return r; }}
+    r = await new Function('seoSpider', s)(seoSpider);
   }} catch (e) {{
     if (!__errors.length) {{ __errors.push((e && e.message) || String(e)); }}
   }} finally {{
     if (prev === undefined) {{ delete window.__seoSpider; }} else {{ window.__seoSpider = prev; }}
   }}
-  if (__errors.length) {{ return 'ERROR: ' + __errors.join('; '); }}
-  if (!__data.length) {{ return ''; }}
-  return __data.length === 1 ? __data[0] : JSON.stringify(__data);
+  var value;
+  if (r !== undefined && r !== null) {{
+    value = r;
+  }} else if (__errors.length) {{
+    value = 'ERROR: ' + __errors.join('; ');
+  }} else if (!__data.length) {{
+    value = '';
+  }} else {{
+    value = __data.length === 1 ? __data[0] : JSON.stringify(__data);
+  }}
+  return {{ __sfSnippet: true, value: value, saveText: __saveText, saveUrls: __saveUrls }};
 }})()"#
     )
+}
+
+/// Wrap an ACTION snippet: runs against the live DOM with `seoSpider.loadScript` available.
+/// Per `CustomJavaScriptInfo.java`, return values and errors are not reported as columns.
+fn custom_js_action_expression(code: &str) -> String {
+    let src = serde_json::to_string(code).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        r#"(function(){{
+  var seoSpider = {{
+    data: function(){{}},
+    error: function(){{}},
+    saveText: function(){{}},
+    saveUrls: function(){{}},
+    loadScript: function(srcUrl){{
+      return new Promise(function(resolve, reject){{
+        var el = document.createElement('script');
+        el.src = String(srcUrl);
+        el.onload = function(){{ resolve(true); }};
+        el.onerror = function(){{ reject(new Error('Failed to load script: ' + srcUrl)); }};
+        (document.head || document.documentElement || document.body).appendChild(el);
+      }});
+    }}
+  }};
+  var prev = window.__seoSpider;
+  window.__seoSpider = seoSpider;
+  var s = {src};
+  try {{
+    new Function('seoSpider', s)(seoSpider);
+  }} catch (_e) {{
+  }} finally {{
+    if (prev === undefined) {{ delete window.__seoSpider; }} else {{ window.__seoSpider = prev; }}
+  }}
+  return true;
+}})()"#
+    )
+}
+
+fn resolve_snippet_path(output_folder: &Path, raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("empty path".into());
+    }
+    let candidate = PathBuf::from(trimmed);
+    if candidate.is_absolute() {
+        Ok(candidate)
+    } else {
+        Ok(output_folder.join(candidate))
+    }
+}
+
+/// Write `text` to `file_path` (resolved against `output_folder` when relative),
+/// appending when `append` is true or overwriting otherwise.
+pub fn execute_save_text(
+    output_folder: &Path,
+    text: &str,
+    file_path: &str,
+    append: bool,
+) -> Result<PathBuf, String> {
+    use std::io::Write;
+    let path = resolve_snippet_path(output_folder, file_path)?;
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("create dir: {e}"))?;
+        }
+    }
+    if append {
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| format!("open {}: {e}", path.display()))?;
+        f.write_all(text.as_bytes())
+            .map_err(|e| format!("write {}: {e}", path.display()))?;
+    } else {
+        std::fs::write(&path, text.as_bytes())
+            .map_err(|e| format!("write {}: {e}", path.display()))?;
+    }
+    Ok(path)
+}
+
+fn filename_for_url(url_str: &str, index: usize) -> String {
+    if let Ok(u) = url::Url::parse(url_str) {
+        if let Some(seg) = u
+            .path_segments()
+            .and_then(|mut s| s.rfind(|p| !p.is_empty()))
+        {
+            let clean: String = seg
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let clean = clean.trim_matches('.');
+            if !clean.is_empty() {
+                return clean.to_string();
+            }
+        }
+    }
+    format!("download_{}.bin", index + 1)
+}
+
+/// Download each HTTP(S) URL in `urls` into `dir_path` (resolved against `output_folder`
+/// when relative). Returns the paths written.
+pub async fn execute_save_urls(
+    output_folder: &Path,
+    urls: &[String],
+    dir_path: &str,
+) -> Result<Vec<PathBuf>, String> {
+    let dir = resolve_snippet_path(output_folder, dir_path)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create dir {}: {e}", dir.display()))?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut written = Vec::new();
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (idx, raw_url) in urls.iter().enumerate() {
+        let u = raw_url.trim();
+        if !u.starts_with("http://") && !u.starts_with("https://") {
+            continue;
+        }
+        let resp = client
+            .get(u)
+            .send()
+            .await
+            .map_err(|e| format!("download {u}: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("download {u}: HTTP {}", resp.status()));
+        }
+        let bytes = resp.bytes().await.map_err(|e| format!("read {u}: {e}"))?;
+        let base_name = filename_for_url(u, idx);
+        let mut name = base_name.clone();
+        let mut n = 2usize;
+        while !used.insert(name.clone()) {
+            name = match base_name.rsplit_once('.') {
+                Some((stem, ext)) => format!("{stem}_{n}.{ext}"),
+                None => format!("{base_name}_{n}"),
+            };
+            n += 1;
+        }
+        let dest = dir.join(&name);
+        std::fs::write(&dest, &bytes).map_err(|e| format!("write {}: {e}", dest.display()))?;
+        written.push(dest);
+    }
+    Ok(written)
+}
+
+async fn apply_snippet_envelope(
+    v: &serde_json::Value,
+    cfg: &SpiderConfig,
+    column: &str,
+    errors: &mut Vec<String>,
+) -> String {
+    if v.get("__sfSnippet").and_then(|b| b.as_bool()) != Some(true) {
+        return cdp_value_to_string(v);
+    }
+    if let Some(items) = v.get("saveText").and_then(|a| a.as_array()) {
+        for item in items {
+            let text = item.get("text").and_then(|s| s.as_str()).unwrap_or("");
+            let file_path = item.get("filePath").and_then(|s| s.as_str()).unwrap_or("");
+            let append = item
+                .get("append")
+                .and_then(|b| b.as_bool())
+                .unwrap_or(false);
+            if let Err(e) = execute_save_text(&cfg.output_folder, text, file_path, append) {
+                errors.push(format!("custom JavaScript '{column}' saveText: {e}"));
+            }
+        }
+    }
+    if let Some(items) = v.get("saveUrls").and_then(|a| a.as_array()) {
+        for item in items {
+            let dir_path = item.get("dirPath").and_then(|s| s.as_str()).unwrap_or("");
+            let urls: Vec<String> = item
+                .get("urls")
+                .and_then(|a| a.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|u| u.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Err(e) = execute_save_urls(&cfg.output_folder, &urls, dir_path).await {
+                errors.push(format!("custom JavaScript '{column}' saveUrls: {e}"));
+            }
+        }
+    }
+    v.get("value").map(cdp_value_to_string).unwrap_or_default()
+}
+
+async fn run_custom_js_actions(target: &mut crate::cdp::Target, cfg: &SpiderConfig) {
+    let actions: Vec<&crate::config::CustomJavascript> = cfg
+        .custom_javascript
+        .iter()
+        .filter(|cj| {
+            cj.enabled
+                && cj.kind == crate::config::SnippetType::Action
+                && !cj.javascript.trim().is_empty()
+        })
+        .take(100)
+        .collect();
+    if actions.is_empty() {
+        return;
+    }
+    let mut max_wait_secs = 0u32;
+    for cj in &actions {
+        let _ = target
+            .evaluate(&custom_js_action_expression(&cj.javascript))
+            .await;
+        if let Some(secs) = cj.action_timeout_secs {
+            max_wait_secs = max_wait_secs.max(secs.min(300));
+        }
+    }
+    if max_wait_secs > 0 {
+        tokio::time::sleep(std::time::Duration::from_secs(u64::from(max_wait_secs))).await;
+    }
+}
+
+async fn run_custom_js_extractions(
+    target: &mut crate::cdp::Target,
+    cfg: &SpiderConfig,
+    result: &mut RenderResult,
+) {
+    let extractors: Vec<&crate::config::CustomJavascript> = cfg
+        .custom_javascript
+        .iter()
+        .filter(|cj| {
+            cj.enabled
+                && cj.kind == crate::config::SnippetType::Extraction
+                && !cj.javascript.trim().is_empty()
+        })
+        .take(100)
+        .collect();
+    for (slot, cj) in extractors.iter().enumerate() {
+        let column = if cj.name.is_empty() {
+            format!("Custom JS {}", slot + 1)
+        } else {
+            cj.name.clone()
+        };
+        let value = match target.evaluate(&custom_js_expression(&cj.javascript)).await {
+            Ok(v) => apply_snippet_envelope(&v, cfg, &column, &mut result.errors).await,
+            Err(e) => {
+                result
+                    .errors
+                    .push(format!("custom JavaScript '{column}': {e}"));
+                String::new()
+            }
+        };
+        result.custom_js.insert(column, value);
+    }
 }
 
 /// A CDP result as the text a column shows: strings as-is, numbers and booleans plainly, and
@@ -267,17 +547,11 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
     // JavaScript extractors need a live page, so they run in a second DevTools visit. Doing
     // nothing here left the Custom JavaScript columns empty with no error, which reads like a
     // clean result.
-    let extractors: Vec<&crate::config::CustomJavascript> = cfg
+    let has_custom_js = cfg
         .custom_javascript
         .iter()
-        .filter(|cj| {
-            cj.enabled
-                && cj.kind == crate::config::SnippetType::Extraction
-                && !cj.javascript.trim().is_empty()
-        })
-        .take(100)
-        .collect();
-    if !extractors.is_empty() {
+        .any(|cj| cj.enabled && !cj.javascript.trim().is_empty());
+    if has_custom_js {
         match crate::cdp::Browser::launch().await {
             Ok(browser) => {
                 match browser.open(url).await {
@@ -287,26 +561,8 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
                                 .errors
                                 .push(format!("custom JavaScript: navigation failed: {e}"));
                         } else {
-                            for (slot, cj) in extractors.iter().enumerate() {
-                                let column = if cj.name.is_empty() {
-                                    format!("Custom JS {}", slot + 1)
-                                } else {
-                                    cj.name.clone()
-                                };
-                                let value = match target
-                                    .evaluate(&custom_js_expression(&cj.javascript))
-                                    .await
-                                {
-                                    Ok(v) => cdp_value_to_string(&v),
-                                    Err(e) => {
-                                        result
-                                            .errors
-                                            .push(format!("custom JavaScript '{column}': {e}"));
-                                        String::new()
-                                    }
-                                };
-                                result.custom_js.insert(column, value);
-                            }
+                            run_custom_js_actions(&mut target, cfg).await;
+                            run_custom_js_extractions(&mut target, cfg, &mut result).await;
                         }
                         target.close().await;
                     }
@@ -518,6 +774,9 @@ pub async fn render_over_devtools(
             ..Default::default()
         };
     }
+    // ACTION snippets act on the live DOM (clicks, scrolls, script loads) before reading
+    // the rendered HTML, taking screenshots, or running EXTRACTION snippets.
+    run_custom_js_actions(&mut target, cfg).await;
     // `resizeToContent` is the only thing that changes the height, and it needs the parsed
     // document, so it runs after the load. The capture is unaffected either way, because
     // `Page.captureScreenshot` already passes `captureBeyondViewport: true`; what changes is the
@@ -539,6 +798,7 @@ pub async fn render_over_devtools(
         observed: observed_viewport,
         ..Default::default()
     };
+    run_custom_js_extractions(&mut target, cfg, &mut result).await;
     if let Some(path) = screenshot_to {
         if let Ok(bytes) = target.screenshot().await {
             if let Some(parent) = path.parent() {

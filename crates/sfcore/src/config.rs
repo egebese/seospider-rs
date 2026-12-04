@@ -352,6 +352,9 @@ pub struct CustomJavascript {
     /// `EXTRACTION` gives the page a value in a column; `ACTION` only acts on the page.
     #[serde(rename = "type", default)]
     pub kind: SnippetType,
+    /// `actionTimeoutSecs`: seconds an `ACTION` snippet waits after starting.
+    #[serde(default, rename = "actionTimeoutSecs")]
+    pub action_timeout_secs: Option<u32>,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
@@ -375,6 +378,7 @@ impl Default for CustomJavascript {
             name: String::new(),
             javascript: String::new(),
             kind: SnippetType::Extraction,
+            action_timeout_secs: None,
             enabled: true,
         }
     }

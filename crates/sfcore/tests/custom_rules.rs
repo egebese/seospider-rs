@@ -376,3 +376,131 @@ async fn auto_analyse_decides_whether_cross_page_findings_exist() {
         "the page's own markup is still extracted"
     );
 }
+
+#[tokio::test]
+async fn snippet_save_text_and_save_urls_write_files() {
+    let dir = sfcore::tempdir::TempDir::new("sf-snippet-io");
+    // Overwrite then append with relative path (resolved under output_folder).
+    let p1 = sfcore::render::execute_save_text(dir.path(), "first\n", "notes/out.txt", false)
+        .expect("saveText overwrite");
+    assert_eq!(p1, dir.path().join("notes/out.txt"));
+    assert_eq!(std::fs::read_to_string(&p1).unwrap(), "first\n");
+
+    sfcore::render::execute_save_text(dir.path(), "second\n", "notes/out.txt", true)
+        .expect("saveText append");
+    assert_eq!(std::fs::read_to_string(&p1).unwrap(), "first\nsecond\n");
+
+    // Download two files (including a filename collision) from a local HTTP server.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = axum::Router::new()
+        .route(
+            "/a/asset.txt",
+            axum::routing::get(|| async { "alpha-body" }),
+        )
+        .route("/b/asset.txt", axum::routing::get(|| async { "beta-body" }));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let urls = vec![
+        format!("http://{addr}/a/asset.txt"),
+        format!("http://{addr}/b/asset.txt"),
+    ];
+    let written = sfcore::render::execute_save_urls(dir.path(), &urls, "downloads")
+        .await
+        .expect("saveUrls");
+    assert_eq!(written.len(), 2);
+    assert_eq!(std::fs::read_to_string(&written[0]).unwrap(), "alpha-body");
+    assert_eq!(std::fs::read_to_string(&written[1]).unwrap(), "beta-body");
+    assert_ne!(
+        written[0], written[1],
+        "colliding basenames must deduplicate"
+    );
+}
+
+#[tokio::test]
+async fn devtools_render_and_crawl_run_custom_js_actions_promises_and_saves() {
+    if sfcore::cdp::find_chrome().is_none() {
+        eprintln!("SKIPPED custom_rules devtools test: no Chrome/Chromium found");
+        return;
+    }
+    let dir = sfcore::tempdir::TempDir::new("sf-devtools-cjs");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let asset_url = format!("http://{addr}/data/item.txt");
+    let script_url = format!("http://{addr}/helper.js");
+
+    let app = axum::Router::new()
+        .route(
+            "/",
+            axum::routing::get(|| async {
+                axum::response::Html(
+                    r#"<!doctype html><html><head><title>DevTools Custom JS</title></head>
+<body><p id="msg">initial</p></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/helper.js",
+            axum::routing::get(|| async {
+                axum::response::Response::builder()
+                    .header("content-type", "application/javascript")
+                    .body(axum::body::Body::from(
+                        "window.__loadedFromScript = 'helper-ok';",
+                    ))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/data/item.txt",
+            axum::routing::get(|| async { "downloaded-by-snippet" }),
+        );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let mut cfg = profile(&format!(
+        r#"{{
+          "crawlConfig": {{ "crawlerMode": "RENDER" }},
+          "customJavaScriptConfig": {{ "jsSnippets": [
+            {{"type": "ACTION", "javascript": "document.body.dataset.acted = 'yes'; document.getElementById('msg').textContent = 'mutated';"}},
+            {{"name": "ActionSeen", "type": "EXTRACTION", "javascript": "return seoSpider.data(document.body.dataset.acted + ':' + document.getElementById('msg').textContent);"}},
+            {{"name": "AsyncLoad", "type": "EXTRACTION", "javascript": "return seoSpider.loadScript('{script_url}').then(function(){{ return seoSpider.data(window.__loadedFromScript); }});"}},
+            {{"name": "SaveBoth", "type": "EXTRACTION", "javascript": "seoSpider.saveText('hello-from-js', 'saved/out.txt', false); seoSpider.saveUrls(['{asset_url}'], 'saved/files'); return seoSpider.data('saved-ok');"}}
+          ]}}
+        }}"#
+    ));
+    cfg.start_urls = vec![format!("http://{addr}/")];
+    cfg.output_folder = dir.path().to_path_buf();
+    cfg.enable_screenshots = false;
+
+    let crawl = sfcore::crawl::run(cfg, sfcore::crawl::CrawlMode::Spider, None).await;
+    let page = crawl
+        .by_url(&format!("http://{addr}/"))
+        .expect("home crawled");
+    assert_eq!(
+        page.custom_js.get("ActionSeen").map(String::as_str),
+        Some("yes:mutated"),
+        "ACTION snippet must mutate DOM before EXTRACTION in real RENDER crawl: {:?}",
+        page.custom_js
+    );
+    assert_eq!(
+        page.custom_js.get("AsyncLoad").map(String::as_str),
+        Some("helper-ok"),
+        "loadScript + Promise resolution failed: {:?}",
+        page.custom_js
+    );
+    assert_eq!(
+        page.custom_js.get("SaveBoth").map(String::as_str),
+        Some("saved-ok")
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("saved/out.txt")).expect("saveText file"),
+        "hello-from-js"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("saved/files/item.txt")).expect("saveUrls file"),
+        "downloaded-by-snippet"
+    );
+}
