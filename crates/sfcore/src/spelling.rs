@@ -319,6 +319,8 @@ pub async fn check_page_with_options(
 
     // Evaluation & merge order mirrors `id704034140.id(...)`:
     // Content -> Meta Description -> Title.
+    // Java passes only the primary Meta Description (`id38270306()` -> `getFirst()`)
+    // and primary Title (`id1586475600()` -> `get(0)`).
     let mut segments: Vec<(&'static str, &str)> = Vec::new();
     let mut body_text = content.trim();
     for t in titles {
@@ -332,17 +334,15 @@ pub async fn check_page_with_options(
     if !body_text.is_empty() {
         segments.push(("Content", body_text));
     }
-    for d in meta_descriptions {
-        let d = d.trim();
-        if !d.is_empty() {
-            segments.push(("Meta Description", d));
-        }
+    if let Some(d) = meta_descriptions
+        .first()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        segments.push(("Meta Description", d));
     }
-    for t in titles {
-        let t = t.trim();
-        if !t.is_empty() {
-            segments.push(("Title", t));
-        }
+    if let Some(t) = titles.first().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        segments.push(("Title", t));
     }
 
     if segments.is_empty() {

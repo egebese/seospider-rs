@@ -1121,16 +1121,17 @@ a fixture exposed:
       (`languageToolConfig` in `SpiderConfigPersistableState`, matching `LanguageToolConfig.java`
       defaults including `spellCheckEnabled = false`, `grammarCheckEnabled = false`, and
       `disabledGrammarRules["en-GB"] = ["OXFORD_SPELLING_GRAM", "OXFORD_SPELLING_Z_NOT_S"]`).
-    - Wired checking into `crawl.rs` over each HTML page's titles, meta descriptions and
-      extracted content area — using the rendered DOM's title, meta description, content area and
-      `lang` attribute whenever `RENDER` mode succeeds, independently of `storeRenderedHtml` —
-      populating `page.spelling_errors`, `page.grammar_errors`, `page.total_language_errors` and
-      structured `page.language_errors` (`Content` -> `Meta Description` -> `Title` order matching
-      `id704034140`, with each source segment capped independently at `MAX_LANGUAGE_ERRORS = 400`
-      matching `id1274404172`, up to 1200 per page), firing
-      `CONTENT_LANGUAGE_ERRORS_MISSPELT` and `CONTENT_LANGUAGE_ERRORS_GRAMMAR`, and populating the
-      Content tab columns, `all_spelling_errors` / `all_grammar_errors` bulk exports and
-      `language_error` / `language_error_summary` reports.
+    - Wired checking into `crawl.rs` over each HTML page's extracted content area, primary meta
+      description (`meta_descriptions.first()`, matching `id1170731297.id(...)`) and primary title
+      (`titles.first()`, matching `id1220036145.id523839099()`) — using the rendered DOM's title,
+      meta description, content area and `lang` attribute whenever `RENDER` mode succeeds,
+      independently of `storeRenderedHtml` — populating `page.spelling_errors`,
+      `page.grammar_errors`, `page.total_language_errors` and structured `page.language_errors`
+      (`Content` -> `Meta Description` -> `Title` order matching `id704034140`, with each source
+      segment capped independently at `MAX_LANGUAGE_ERRORS = 400` matching `id1274404172`, up to 1200
+      per page), firing `CONTENT_LANGUAGE_ERRORS_MISSPELT` and `CONTENT_LANGUAGE_ERRORS_GRAMMAR`,
+      and populating the Content tab columns, `all_spelling_errors` / `all_grammar_errors` bulk
+      exports and `language_error` / `language_error_summary` reports.
     - Requires a LanguageTool `/v2/check` HTTP server (`SF_LANGUAGETOOL_URL`) when enabled and
       fails closed: failed/unavailable checks leave `page.{spelling,grammar,total_language}_errors`
       as `None` (never `0`), record `page.language_check_error` and `crawl.errors`, render

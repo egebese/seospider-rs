@@ -1265,3 +1265,107 @@ async fn languagetool_caps_each_source_segment_at_max_in_content_meta_title_orde
     assert_eq!(offline_outcome.errors[800].source, "Title");
     assert_eq!(offline_outcome.errors[800].text, "recieve");
 }
+
+#[tokio::test]
+async fn duplicate_titles_and_meta_descriptions_only_check_primary_values() {
+    let seen_texts: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_cl = seen_texts.clone();
+
+    let lt_app = Router::new().route(
+        "/v2/check",
+        post(move |Form(params): Form<HashMap<String, String>>| {
+            let seen_cl = seen_cl.clone();
+            async move {
+                let text = params.get("text").cloned().unwrap_or_default();
+                seen_cl.lock().unwrap().push(text.clone());
+                let mut matches = Vec::new();
+                for typo in [
+                    "bodytypo",
+                    "primarymetatypo",
+                    "secondmetatypo",
+                    "primarytitletypo",
+                    "secondtitletypo",
+                ] {
+                    if let Some(pos) = text.find(typo) {
+                        matches.push(serde_json::json!({
+                            "message": "Possible spelling mistake found.",
+                            "offset": pos,
+                            "length": typo.len(),
+                            "replacements": [{ "value": "fixed" }],
+                            "rule": {
+                                "id": "MORFOLOGIK_RULE_EN_US",
+                                "issueType": "misspelling",
+                                "category": { "id": "TYPOS" }
+                            }
+                        }));
+                    }
+                }
+                Json(serde_json::json!({ "matches": matches }))
+            }
+        }),
+    );
+    let lt_url = serve(lt_app).await;
+
+    let site_app = Router::new().route(
+        "/",
+        get(|| async {
+            Html(
+                r#"<!doctype html><html lang="en-US"><head>
+<title>Primary primarytitletypo</title>
+<title>Duplicate secondtitletypo</title>
+<meta name="description" content="Primary primarymetatypo">
+<meta name="description" content="Duplicate secondmetatypo">
+</head><body>
+<p>Clean paragraph with bodytypo inside.</p>
+</body></html>"#,
+            )
+        }),
+    );
+    let base = serve(site_app).await;
+
+    let mut cfg = SpiderConfig {
+        start_urls: vec![base.clone()],
+        ..Default::default()
+    };
+    cfg.language_tool_config.spell_check_enabled = true;
+    cfg.language_tool_config.grammar_check_enabled = false;
+    cfg.language_tool_config.server_url = Some(lt_url);
+
+    let c = crawl::run(cfg, CrawlMode::Spider, None).await;
+    assert!(c.errors.is_empty(), "errors: {:?}", c.errors);
+    let page = c.by_url(&format!("{base}/")).expect("home page");
+
+    // Both duplicate tags must still be extracted on the page model.
+    assert_eq!(page.titles.len(), 2);
+    assert_eq!(page.meta_descriptions.len(), 2);
+
+    // LanguageTool is called exactly once per segment (Content -> Meta Description -> Title),
+    // using only the primary Meta Description and primary Title as in 25.2.0 (`id704034140`).
+    let requests = seen_texts.lock().unwrap().clone();
+    assert_eq!(
+        requests.len(),
+        3,
+        "expected exactly 3 LanguageTool calls (Content, primary Meta, primary Title), got: {requests:?}"
+    );
+    assert!(requests[0].contains("bodytypo"));
+    assert!(!requests[0].contains("secondtitletypo"));
+    assert_eq!(requests[1], "Primary primarymetatypo");
+    assert_eq!(requests[2], "Primary primarytitletypo");
+
+    // Only errors from Content, primary Meta Description, and primary Title are counted.
+    assert_eq!(page.spelling_errors, Some(3));
+    assert_eq!(page.total_language_errors, Some(3));
+    let sources_and_words: Vec<(&str, &str)> = page
+        .language_errors
+        .iter()
+        .map(|e| (e.source.as_str(), e.text.as_str()))
+        .collect();
+    assert_eq!(
+        sources_and_words,
+        vec![
+            ("Content", "bodytypo"),
+            ("Meta Description", "primarymetatypo"),
+            ("Title", "primarytitletypo"),
+        ]
+    );
+}
