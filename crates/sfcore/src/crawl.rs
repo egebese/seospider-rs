@@ -1032,7 +1032,13 @@ fn handle_result(
         .and_then(|u| u.host_str().map(str::to_string));
 
     // record & queue discovered links
-    if page.kind == ContentKind::Html && (200..300).contains(&page.status_code) {
+    //
+    // Only an internal page's links: an external URL is requested so its response can be
+    // reported ("Check External Links"), and the crawl does not continue from it. Without the
+    // check its scripts and links were queued like any internal page's, and every external page
+    // reached that way queued its own, so a crawl walked off the site it was asked to audit.
+    if page.is_internal && page.kind == ContentKind::Html && (200..300).contains(&page.status_code)
+    {
         // `maxLinks`: "Most links read from one page, counting every type: hyperlinks, head
         // links, images, CSS, JavaScript, iframes. Links past it are neither stored nor crawled."
         if cfg.max_links_per_url > 0 && discovered_links.len() > cfg.max_links_per_url as usize {
@@ -1073,7 +1079,7 @@ fn handle_result(
     // `extractPDFLinks`: a PDF's own hyperlinks are outlinks of that URL, so they are stored and
     // crawled like any other. They arrive here rather than through `discovered_links` because
     // that path is the markup extractor, which only runs for HTML.
-    if !page.pdf_links.is_empty() {
+    if page.is_internal && !page.pdf_links.is_empty() {
         for l in page.pdf_links.clone() {
             let resolved = Url::parse(&page.address)
                 .ok()

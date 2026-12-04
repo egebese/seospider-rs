@@ -2159,3 +2159,92 @@ fn ignore_non_indexable_urls_gates_only_on_page_filters() {
     assert!(issues_off.iter().any(|i| i == "H1_MISSING"));
     assert!(issues_off.iter().any(|i| i == "META_DESCRIPTON_MISSING"));
 }
+
+/// An external URL is checked, not crawled.
+///
+/// `crawlExternalLinks` is "Check External Links": the URL a page links to on another site is
+/// requested so its response code can be reported, and that is where it ends. The links and
+/// resources of that external page were queued like any internal page's, so a crawl requested
+/// another site's scripts and walked on from there through every site it reached. A `nofollow`
+/// external link is not requested at all unless `followExternalNoFollow` asks for it.
+#[tokio::test]
+async fn an_external_page_is_checked_and_its_own_links_are_not_followed() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // The same server under two names: `127.0.0.1` is the site, `localhost` is another site.
+    let (site, other) = (
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    );
+    let pages: HashMap<&'static str, String> = HashMap::from([
+        (
+            "/",
+            format!(
+                r#"{HEAD}<a href="{other}/partner">Partner</a>
+<a rel="nofollow" href="{other}/sponsored">Sponsored</a>
+<a href="/inside">Inside</a></body></html>"#
+            ),
+        ),
+        ("/inside", format!("{HEAD}</body></html>")),
+        (
+            "/partner",
+            format!(
+                r#"{HEAD}<script src="/partner.js"></script>
+<a href="/partner-deeper">Deeper</a></body></html>"#
+            ),
+        ),
+        ("/partner-deeper", format!("{HEAD}</body></html>")),
+        ("/sponsored", format!("{HEAD}</body></html>")),
+    ]);
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        use axum::response::IntoResponse;
+        let body = pages.get(req.uri().path()).cloned();
+        async move {
+            match body {
+                Some(body) => axum::response::Html(body).into_response(),
+                None if req.uri().path().ends_with(".js") => (
+                    [("content-type", "text/javascript")],
+                    "console.log('partner')",
+                )
+                    .into_response(),
+                None => axum::http::StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    });
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let crawl = crawl::run(
+        SpiderConfig {
+            start_urls: vec![format!("{site}/")],
+            ..SpiderConfig::default()
+        },
+        CrawlMode::Spider,
+        None,
+    )
+    .await;
+    let mut requested: Vec<&str> = crawl.pages.iter().map(|p| p.address.as_str()).collect();
+    requested.sort_unstable();
+
+    let partner = crawl
+        .by_url(&format!("{other}/partner"))
+        .unwrap_or_else(|| panic!("the external link was not checked; crawled {requested:?}"));
+    assert_eq!(partner.status_code, 200);
+    assert!(!partner.is_internal);
+    assert!(
+        crawl.by_url(&format!("{site}/inside")).is_some(),
+        "the internal link was not followed; crawled {requested:?}"
+    );
+
+    for beyond in ["/partner-deeper", "/partner.js"] {
+        assert!(
+            crawl.by_url(&format!("{other}{beyond}")).is_none(),
+            "{beyond} is linked only from the external page and was requested; crawled {requested:?}"
+        );
+    }
+    assert!(
+        crawl.by_url(&format!("{other}/sponsored")).is_none(),
+        "a nofollow external link was requested; crawled {requested:?}"
+    );
+}
