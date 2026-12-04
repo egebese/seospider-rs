@@ -1175,9 +1175,11 @@ a fixture exposed:
 - Custom JavaScript snippets run over DevTools in RENDER mode only; a STANDARD crawl has no
   page to evaluate them against, so their columns stay empty there. Paths passed to
   `seoSpider.saveText` and `seoSpider.saveUrls` are confined beneath `outputFolder`
-  (absolute paths, `..` traversal, and symlinks beneath `outputFolder` are rejected; on Unix,
-  directory traversal and file opens run relative to an opened `outputFolder` directory fd via
-  `mkdirat` + `openat(..., O_NOFOLLOW | O_CLOEXEC)` to prevent symlink-swap TOCTOU races).
+  (absolute paths, `..` traversal, symlinks, FIFOs/special files, and hard links beneath
+  `outputFolder` are rejected; on Unix, directory traversal and file opens run relative to an
+  opened `outputFolder` directory fd via `mkdirat` + `openat(..., O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)`
+  with `fstat` `S_IFREG` + `st_nlink <= 1` validation prior to `ftruncate` so symlink-swap TOCTOU
+  races, blocking FIFOs, and pre-validation truncations cannot occur).
 - `spec/mcp_tools.json` carries every tool's name and description but not its input schema: the
   distribution builds each schema from a `%s` template filled at run time, sometimes from
   expressions rather than literals, so a general extractor would guess. The argument names were

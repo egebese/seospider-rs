@@ -201,6 +201,7 @@ mod confined_fs {
     use std::io::Write;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
     use std::path::{Path, PathBuf};
 
     fn os_to_cstring(s: &OsStr) -> Result<CString, String> {
@@ -292,10 +293,17 @@ mod confined_fs {
     }
 
     /// Open and write a leaf file atomically relative to a trusted directory fd using
-    /// `openat(..., O_WRONLY | O_CREAT | (O_APPEND|O_TRUNC) | O_NOFOLLOW | O_CLOEXEC, 0o644)`.
+    /// `openat(..., O_WRONLY | O_CREAT | [O_APPEND] | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o644)`.
     ///
-    /// Existing or dangling symlinks — including ones swapped in concurrently — fail atomically
-    /// in the kernel with `ELOOP`.
+    /// - Existing or dangling symlinks — including ones swapped in concurrently — fail atomically
+    ///   in the kernel with `ELOOP`.
+    /// - `O_NONBLOCK` ensures opening a pre-existing FIFO without a reader fails immediately with
+    ///   `ENXIO` instead of blocking the crawl indefinitely.
+    /// - `O_TRUNC` is omitted at `openat` time so non-regular targets (FIFOs with active readers,
+    ///   device nodes) and hard-linked regular files are never truncated before `fstat` validates
+    ///   `S_IFREG` and `st_nlink <= 1`.
+    /// - Only after `fstat` confirms a non-hard-linked regular file does overwrite mode truncate
+    ///   via `ftruncate` (`set_len(0)`) before writing.
     pub(super) fn write_file(
         dir_fd: &OwnedFd,
         leaf: &OsStr,
@@ -307,12 +315,11 @@ mod confined_fs {
             return Err(format!("invalid filename '{}'", leaf.to_string_lossy()));
         }
         let c_leaf = os_to_cstring(leaf)?;
-        let mut flags = libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-        flags |= if append {
-            libc::O_APPEND
-        } else {
-            libc::O_TRUNC
-        };
+        let mut flags =
+            libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
+        if append {
+            flags |= libc::O_APPEND;
+        }
         // SAFETY: `dir_fd` is a valid open directory fd, `c_leaf` is a NUL-terminated filename,
         // and mode is promoted to `libc::c_uint` to match C variadic argument promotion across
         // Linux and macOS/BSD ABIs.
@@ -327,13 +334,33 @@ mod confined_fs {
         if fd < 0 {
             let err = std::io::Error::last_os_error();
             return Err(format!(
-                "confined open file '{}' failed (symlink or unsafe target rejected): {err}",
+                "confined open file '{}' failed (symlink, FIFO, or unsafe target rejected): {err}",
                 leaf.to_string_lossy()
             ));
         }
         // SAFETY: `fd >= 0` is a freshly opened owned file descriptor.
         let owned = unsafe { OwnedFd::from_raw_fd(fd) };
         let mut file = std::fs::File::from(owned);
+        let meta = file
+            .metadata()
+            .map_err(|e| format!("fstat '{}': {e}", leaf.to_string_lossy()))?;
+        if !meta.file_type().is_file() {
+            return Err(format!(
+                "confined open file '{}' failed: target is not a regular file",
+                leaf.to_string_lossy()
+            ));
+        }
+        if meta.nlink() > 1 {
+            return Err(format!(
+                "confined open file '{}' failed: hard-linked target rejected (nlink={})",
+                leaf.to_string_lossy(),
+                meta.nlink()
+            ));
+        }
+        if !append {
+            file.set_len(0)
+                .map_err(|e| format!("truncate '{}': {e}", leaf.to_string_lossy()))?;
+        }
         file.write_all(bytes)
             .map_err(|e| format!("write '{}': {e}", leaf.to_string_lossy()))?;
         Ok(())

@@ -391,6 +391,11 @@ async fn snippet_save_text_and_save_urls_write_files() {
         .expect("saveText append");
     assert_eq!(std::fs::read_to_string(&p1).unwrap(), "first\nsecond\n");
 
+    // Overwriting an existing longer regular file must truncate via post-fstat ftruncate.
+    sfcore::render::execute_save_text(dir.path(), "short", "notes/out.txt", false)
+        .expect("saveText overwrite shorter");
+    assert_eq!(std::fs::read_to_string(&p1).unwrap(), "short");
+
     // Non-existent output_folder root should also work via nearest-existing-ancestor canonicalization.
     let nested_root = dir.path().join("future-root");
     let p2 = sfcore::render::execute_save_text(&nested_root, "nested", "a/b.txt", false)
@@ -718,6 +723,131 @@ async fn snippet_confined_writes_survive_symlink_swap_races() {
             "saveUrls race overwrote outside victim file!"
         );
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn snippet_confined_writes_reject_fifos_and_hardlinks() {
+    use std::ffi::CString;
+    use std::io::Read;
+    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::time::Duration;
+
+    let root = sfcore::tempdir::TempDir::new("sf-fifo-root");
+    let outside = sfcore::tempdir::TempDir::new("sf-fifo-outside");
+
+    let mkfifo_at = |path: &std::path::Path| {
+        let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+        let rc = unsafe { libc::mkfifo(c_path.as_ptr(), 0o644 as libc::mode_t) };
+        assert_eq!(
+            rc,
+            0,
+            "mkfifo({}) failed: {}",
+            path.display(),
+            std::io::Error::last_os_error()
+        );
+    };
+
+    // 1. Pre-created FIFO with NO reader: `O_NONBLOCK` must make `openat` fail immediately
+    // with ENXIO instead of hanging the crawl indefinitely.
+    let no_reader_fifo = root.path().join("no_reader.fifo");
+    mkfifo_at(&no_reader_fifo);
+
+    for append in [false, true] {
+        let root_path = root.path().to_path_buf();
+        let res = tokio::time::timeout(
+            Duration::from_secs(2),
+            tokio::task::spawn_blocking(move || {
+                sfcore::render::execute_save_text(&root_path, "blocked?", "no_reader.fifo", append)
+            }),
+        )
+        .await
+        .expect("execute_save_text hung on a FIFO with no reader")
+        .expect("spawn_blocking task panicked");
+        assert!(
+            res.is_err(),
+            "execute_save_text(append={append}) must reject FIFO with no reader: {res:?}"
+        );
+    }
+
+    // Same for `execute_save_urls` targeting a pre-created FIFO under `dl/asset.txt`.
+    let dl_dir = root.path().join("dl");
+    std::fs::create_dir_all(&dl_dir).unwrap();
+    mkfifo_at(&dl_dir.join("asset.txt"));
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = axum::Router::new().route("/asset.txt", axum::routing::get(|| async { "payload" }));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let urls = vec![format!("http://{addr}/asset.txt")];
+    let save_urls_res = tokio::time::timeout(
+        Duration::from_secs(2),
+        sfcore::render::execute_save_urls(root.path(), &urls, "dl"),
+    )
+    .await
+    .expect("execute_save_urls hung on a FIFO with no reader");
+    assert!(
+        save_urls_res.is_err(),
+        "saveUrls must reject FIFO target instead of succeeding: {save_urls_res:?}"
+    );
+
+    // 2. Pre-created FIFO WITH an active reader: `openat(..., O_NONBLOCK)` succeeds and returns
+    // a FIFO fd; `fstat` must reject non-`S_IFREG` before any truncation or write occurs.
+    let live_fifo = root.path().join("live.fifo");
+    mkfifo_at(&live_fifo);
+    let c_live = CString::new(live_fifo.as_os_str().as_bytes()).unwrap();
+    let rd_fd = unsafe {
+        libc::open(
+            c_live.as_ptr(),
+            libc::O_RDONLY | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    assert!(
+        rd_fd >= 0,
+        "open live FIFO reader failed: {}",
+        std::io::Error::last_os_error()
+    );
+    let mut reader = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(rd_fd) });
+
+    for append in [false, true] {
+        let err =
+            sfcore::render::execute_save_text(root.path(), "must-not-write", "live.fifo", append)
+                .expect_err("FIFO with active reader must be rejected by fstat S_IFREG check");
+        assert!(
+            err.contains("not a regular file"),
+            "expected fstat non-regular-file rejection, got: {err}"
+        );
+    }
+    let mut buf = [0u8; 64];
+    match reader.read(&mut buf) {
+        Ok(n) => assert_eq!(n, 0, "no bytes may be written to a rejected FIFO"),
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+        Err(e) => panic!("unexpected FIFO read error: {e}"),
+    }
+
+    // 3. Hard-linked regular file pointing outside `outputFolder`: omitting `O_TRUNC` at
+    // `openat` time ensures `fstat` rejects `st_nlink > 1` before truncating or overwriting.
+    let outside_victim = outside.path().join("victim.txt");
+    std::fs::write(&outside_victim, "original-outside-content").unwrap();
+    std::fs::hard_link(&outside_victim, root.path().join("hardlink.txt")).unwrap();
+
+    for append in [false, true] {
+        let err =
+            sfcore::render::execute_save_text(root.path(), "overwritten", "hardlink.txt", append)
+                .expect_err("hard-linked target must be rejected");
+        assert!(
+            err.contains("hard-linked"),
+            "expected hard-link rejection, got: {err}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(&outside_victim).unwrap(),
+        "original-outside-content",
+        "hard-linked outside file must neither be truncated nor modified"
+    );
 }
 
 #[tokio::test]
