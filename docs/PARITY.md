@@ -501,6 +501,15 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     and every rect is matched against the cached runs: 20/20 and 32/32 get text, in ~55 ms
     regardless of link count.
 
+74. **`extractHashValue` hashed the served bytes in RENDER mode too.** The key is documented as
+    "an MD5 of each page, of its rendered HTML when crawlerMode is RENDER", but the code always
+    hashed `res.body`. Measured on a page whose script rewrites the DOM: STANDARD and RENDER
+    produced the same hash (`c2e5ad0d...`), so a page JavaScript transforms compared equal to its
+    unrendered self and the Exact Duplicates filter could not see the difference. The rendered
+    markup is kept on the extraction and on the page now, and RENDER hashes it: `54eb60f4...`
+    against `c2e5ad0d...` for the same document. Reverting fails with "RENDER hashed the served
+    bytes, so a page JavaScript rewrites compares equal to its unrendered self".
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

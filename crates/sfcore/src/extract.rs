@@ -95,6 +95,9 @@ pub struct Extraction {
     pub custom_js: BTreeMap<String, String>,
     pub js: Option<JsInfo>,
     pub meta_fragment: bool,
+    /// The rendered markup, when `crawlerMode` is RENDER. `extractHashValue` hashes this rather
+    /// than the served bytes.
+    pub rendered_html: Option<String>,
     pub social: SocialMeta,
     pub structured_data_types: Vec<String>,
     pub structured_data_raw: Vec<String>,

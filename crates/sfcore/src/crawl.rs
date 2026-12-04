@@ -270,6 +270,10 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                                 js.screenshot = Some(base64_encode(&bytes));
                                             }
                                         }
+                                        // Keep the rendered markup on the extraction so the page
+                                        // can store it and hash it; without this the Markdown and
+                                        // the `extractHashValue` MD5 both used the served bytes.
+                                        ex.rendered_html = Some(rendered.html.clone());
                                         if cfg.store_rendered_html {
                                             ex.text = rex.text.clone();
                                         }
@@ -1541,8 +1545,17 @@ fn apply_extraction(
             .unwrap_or_else(|| "unknown".to_string()),
     );
     if hashes(cfg) || cfg.enable_near_duplicates {
-        if let Some(body) = &res.body {
-            page.hash = Some(crate::content::md5_hex(body));
+        // `extractHashValue` is "an MD5 of each page, of its rendered HTML when crawlerMode is
+        // RENDER". Hashing the served body always made the two modes produce the same hash, so
+        // a page whose DOM JavaScript rewrites compared equal to its unrendered self.
+        let source: Option<Vec<u8>> = match (cfg.crawler_mode, &ex.rendered_html) {
+            (crate::config::CrawlerMode::Render, Some(rendered)) => {
+                Some(rendered.as_bytes().to_vec())
+            }
+            _ => res.body.clone(),
+        };
+        if let Some(bytes) = source {
+            page.hash = Some(crate::content::md5_hex(&bytes));
         }
     }
     if cfg.enable_near_duplicates {
@@ -1552,6 +1565,9 @@ fn apply_extraction(
         if let Some(body) = &res.body {
             page.html = Some(String::from_utf8_lossy(body).to_string());
         }
+    }
+    if let Some(rendered) = &ex.rendered_html {
+        page.rendered_html = Some(rendered.clone());
     }
     page.extraction = ex.custom.clone();
     page.custom_search_counts = ex.custom_search.clone();
