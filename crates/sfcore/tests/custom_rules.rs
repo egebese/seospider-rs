@@ -258,3 +258,119 @@ fn the_content_section_is_read_from_a_profile() {
     assert!(cfg.include_hidden_content);
     assert_eq!(cfg.soft_404_phrases, vec!["out of stock", "page not found"]);
 }
+
+/// `autoAnalyse` decides whether the cross-page analysis runs at all.
+///
+/// It is documented as "When true, crawl analysis runs automatically at the end of a crawl. When
+/// false (the default) the filters and columns it populates stay empty". Nothing read the flag and
+/// the field defaulted to `true`, so the setting could never turn analysis off.
+#[tokio::test]
+async fn auto_analyse_decides_whether_cross_page_findings_exist() {
+    let body = "The quick brown fox jumps over the lazy dog and keeps running across the field \
+                without stopping for anything at all today because the weather is finally good.";
+    let site = || {
+        vec![
+            (
+                "/",
+                "text/html",
+                format!(
+                    "<!doctype html><html><head><title>Hub page for the analysis fixture</title>\
+                     </head><body><h1>Hub</h1><p>{body}</p>\
+                     <a href=\"/n1\">n1</a><a href=\"/n2\">n2</a></body></html>"
+                ),
+            ),
+            (
+                "/n1",
+                "text/html",
+                format!(
+                    "<!doctype html><html><head><title>Near duplicate one for the fixture</title>\
+                     </head><body><h1>Same</h1><p>{body}</p></body></html>"
+                ),
+            ),
+            (
+                "/n2",
+                "text/html",
+                format!(
+                    "<!doctype html><html><head><title>Near duplicate two for the fixture</title>\
+                     </head><body><h1>Same</h1><p>{}</p></body></html>",
+                    body.replace("finally", "suddenly")
+                ),
+            ),
+        ]
+    };
+
+    let crawl_with = |analysis: bool| {
+        let site = site();
+        async move {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let table = std::sync::Arc::new(
+                site.into_iter()
+                    .map(|(p, ct, b)| (p.to_string(), (ct.to_string(), b.into_bytes())))
+                    .collect::<std::collections::HashMap<_, _>>(),
+            );
+            let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+                let table = table.clone();
+                async move {
+                    let path = req.uri().path().to_string();
+                    match table.get(&path) {
+                        Some((ct, b)) => axum::response::Response::builder()
+                            .header("content-type", ct.clone())
+                            .body(axum::body::Body::from(b.clone()))
+                            .unwrap(),
+                        None => axum::response::Response::builder()
+                            .status(404)
+                            .body(axum::body::Body::from("missing"))
+                            .unwrap(),
+                    }
+                }
+            });
+            tokio::spawn(async move {
+                let _ = axum::serve(listener, app).await;
+            });
+            let cfg = sfcore::config::SpiderConfig {
+                start_urls: vec![format!("http://{addr}/")],
+                threads: 2,
+                enable_near_duplicates: true,
+                near_duplicate_threshold: 85,
+                crawl_analysis: analysis,
+                ..sfcore::config::SpiderConfig::default()
+            };
+            sfcore::crawl::run(cfg, sfcore::crawl::CrawlMode::Spider, None).await
+        }
+    };
+
+    let with = crawl_with(true).await;
+    let n1 = with
+        .pages
+        .iter()
+        .find(|p| p.address.ends_with("/n1"))
+        .expect("n1 crawled");
+    assert!(
+        n1.issues.iter().any(|i| i == "CONTENT_NEAR_DUPLICATES"),
+        "analysis on finds the near duplicate: {:?}",
+        n1.issues
+    );
+    assert!(n1.link_score > 0.0, "analysis on scores the links");
+
+    let without = crawl_with(false).await;
+    let n1 = without
+        .pages
+        .iter()
+        .find(|p| p.address.ends_with("/n1"))
+        .expect("n1 crawled");
+    assert!(
+        !n1.issues.iter().any(|i| i == "CONTENT_NEAR_DUPLICATES"),
+        "analysis off leaves the duplicate groups empty: {:?}",
+        n1.issues
+    );
+    assert_eq!(
+        n1.link_score, 0.0,
+        "analysis off leaves the link score at zero"
+    );
+    // The single-URL findings are not analysis: they still describe the page.
+    assert!(
+        !n1.titles.is_empty(),
+        "the page's own markup is still extracted"
+    );
+}

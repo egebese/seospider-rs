@@ -787,6 +787,8 @@ async fn near_duplicate_family_fires() {
         ],
         |cfg| {
             cfg.enable_near_duplicates = true;
+            // Near duplicates are an analysis result, so the crawl has to run the analysis pass.
+            cfg.crawl_analysis = true;
         },
     )
     .await;

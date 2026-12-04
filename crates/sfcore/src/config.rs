@@ -791,7 +791,7 @@ impl Default for SpiderConfig {
             anthropic: ApiCredentials::default(),
             ollama: ApiCredentials::default(),
 
-            crawl_analysis: true,
+            crawl_analysis: false,
             segment: String::new(),
             issue_overrides: BTreeMap::new(),
             issue_settings: BTreeMap::new(),

@@ -191,6 +191,8 @@ without stopping for anything at all today because the weather is finally good."
         threads: 4,
         enable_near_duplicates: true,
         near_duplicate_threshold: 85,
+        // Near duplicates are an analysis result: the crawl has to run the analysis pass.
+        crawl_analysis: true,
         ..SpiderConfig::default()
     };
     let crawl = crawl::run(cfg, CrawlMode::Spider, None).await;

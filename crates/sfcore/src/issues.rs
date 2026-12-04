@@ -48,13 +48,31 @@ struct Ctx {
     pub cfg: SpiderConfig,
 }
 
+/// The per-page findings, without the cross-page analysis.
+///
+/// This is what a crawl keeps when `autoAnalyse` is false: every filter that reads a single URL's
+/// own markup still works, while the duplicate groups, link scores and canonical-chain findings
+/// stay empty until analysis is run. The Spider draws the same line, and keeping one
+/// implementation with a flag avoids the drift a second copy would bring.
+pub fn analyze_pages_only(crawl: &mut Crawl, cfg: &SpiderConfig) {
+    analyze_inner(crawl, cfg, false)
+}
+
 pub fn analyze(crawl: &mut Crawl, cfg: &SpiderConfig) {
+    analyze_inner(crawl, cfg, true)
+}
+
+fn analyze_inner(crawl: &mut Crawl, cfg: &SpiderConfig, with_analysis: bool) {
     for p in &mut crawl.pages {
         p.issues.clear();
     }
     let ctx = build_ctx(crawl, cfg.clone());
-    compute_link_metrics(crawl, &ctx);
-    compute_duplicate_metrics(crawl, &ctx);
+    // These two passes are the analysis proper: link scores, inlink counts and the duplicate
+    // groups. `autoAnalyse` off leaves them at zero, which is what the setting documents.
+    if with_analysis {
+        compute_link_metrics(crawl, &ctx);
+        compute_duplicate_metrics(crawl, &ctx);
+    }
 
     let mut updates: Vec<(usize, Vec<String>)> = Vec::with_capacity(crawl.pages.len());
     for (idx, page) in crawl.pages.iter().enumerate() {

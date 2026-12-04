@@ -744,6 +744,15 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     "not a crawl config file", because the emptiness check looked at the flow keys and the custom
     lists but not the section values.
 
+95. **`autoAnalyse` could never turn analysis off, and its default was wrong.** The flag gated
+    nothing - `finalize` always ran the analysis pass - and the field defaulted to `true` where the
+    distribution documents `false`. A crawl therefore always paid for the cross-page analysis and
+    always had duplicate groups and link scores, whatever the profile said. The pass now runs only
+    when the flag is set, and the default matches: the per-URL findings (title, description, alt,
+    response code, indexability) still describe every page, while the duplicate groups, link scores
+    and canonical-chain findings stay empty until analysis runs, which is exactly how the setting
+    is described. Two fixtures that need those findings now ask for the analysis explicitly.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

@@ -1757,7 +1757,19 @@ fn finalize(crawl: &mut Crawl, cfg: &SpiderConfig) {
         crawl.pages[i].hreflang_return_links = returns;
     }
 
-    issues::analyze(crawl, cfg);
+    // `autoAnalyse` is "When true, crawl analysis runs automatically at the end of a crawl. When
+    // false (the default) the filters and columns it populates stay empty until someone starts
+    // analysis". Nothing read the flag and the field defaulted to `true`, so the setting could
+    // never turn analysis off.
+    //
+    // The issue tags a *page* carries are what the Spider's per-URL filters read; the analysis
+    // pass is what fills in the cross-page findings and the duplicate groups. Without it those
+    // columns and filters are empty, exactly as the description says.
+    if cfg.crawl_analysis {
+        issues::analyze(crawl, cfg);
+    } else {
+        issues::analyze_pages_only(crawl, cfg);
+    }
 
     // respect noindex / canonicals / rel=prev like the Spider's advanced options.
     //
