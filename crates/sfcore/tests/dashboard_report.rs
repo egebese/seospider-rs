@@ -145,3 +145,70 @@ fn the_report_script_has_no_calls_to_undefined_helpers() {
         "the graph no longer publishes its projection, so hover would be dead"
     );
 }
+
+/// The report's URL explorer must list a tab's pages, not every page.
+///
+/// It used a hardcoded one-key-per-tab map, applied that one filter, and let any tab without an
+/// entry (Sitemaps) fall through to every URL. Membership comes from the same rule the exports
+/// use now.
+#[test]
+fn the_report_explorer_knows_which_tabs_each_page_belongs_to() {
+    use sfcore::model::{ContentKind, Crawl, Indexability, Page};
+
+    let page = |address: &str, kind: ContentKind, content_type: &str| Page {
+        address: address.to_string(),
+        content_type: Some(content_type.to_string()),
+        status_code: 200,
+        status: "OK".into(),
+        kind,
+        is_internal: true,
+        indexability: Indexability::Indexable,
+        titles: vec!["A title long enough to be analysed".into()],
+        ..Page::default()
+    };
+    let mut crawl = Crawl {
+        pages: vec![
+            page("https://example.com/", ContentKind::Html, "text/html"),
+            page("https://example.com/x.png", ContentKind::Image, "image/png"),
+        ],
+        ..Crawl::default()
+    };
+    crawl.meta.name = "fixture".into();
+    let cfg = sfcore::config::SpiderConfig::default();
+    sfcore::issues::analyze(&mut crawl, &cfg);
+
+    let report = sfcore::dashboard::report_json(&crawl, &cfg, "");
+    let pages = report["pages"].as_array().expect("pages");
+    let tabs_of = |suffix: &str| -> Vec<String> {
+        let p = pages
+            .iter()
+            .find(|p| p["u"].as_str().unwrap_or("").ends_with(suffix))
+            .expect(suffix);
+        p["tabs"]
+            .as_array()
+            .expect("tabs")
+            .iter()
+            .filter_map(|t| t.as_str().map(String::from))
+            .collect()
+    };
+
+    let html = tabs_of("example.com/");
+    assert!(
+        html.contains(&"security".to_string()),
+        "HTML page tabs: {html:?}"
+    );
+    assert!(
+        html.contains(&"page_titles".to_string()),
+        "HTML page tabs: {html:?}"
+    );
+
+    let image = tabs_of("x.png");
+    assert!(
+        image.contains(&"images".to_string()),
+        "the image page must be in the Images tab: {image:?}"
+    );
+    assert!(
+        !image.contains(&"security".to_string()),
+        "the image page must not be in the Security tab: {image:?}"
+    );
+}

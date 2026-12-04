@@ -25,6 +25,8 @@ struct DashPage<'a> {
     size: u64,
     rt: u64,
     issues: &'a Vec<String>,
+    /// The tabs this page belongs to, so the explorer's tab choice lists the tab's pages.
+    tabs: Vec<&'static str>,
     canon: &'a str,
     title: &'a str,
     h1: &'a str,
@@ -48,6 +50,11 @@ fn dash_page(p: &Page) -> DashPage<'_> {
         size: p.size_bytes.unwrap_or(0),
         rt: p.response_time_ms.unwrap_or(0),
         issues: &p.issues,
+        tabs: spec::TABS
+            .iter()
+            .filter(|t| crate::exports::tab_accepts(&t.name, p))
+            .map(|t| t.name.as_str())
+            .collect(),
         canon: p.canonical().unwrap_or(""),
         title: p.title().unwrap_or(""),
         h1: p.h1.first().map(|s| s.as_str()).unwrap_or(""),
@@ -567,24 +574,17 @@ function renderOrphans() {{
 }}
 renderOrphans();
 
-const TAB_FILTER = {{
-  internal: 'INTERNAL_HTML', external: 'EXTERNAL_HTML', page_titles: 'TITLE_MISSING', meta_description: 'META_DESCRIPTON_MISSING',
-  h1: 'H1_MISSING', h2: 'H2_MISSING', canonicals: 'CANONICALS_CANONICALISED', directives: 'DIRECTIVES_NOINDEX',
-  hreflang: 'HREFLANG_MISSING_RETURN_LINKS', images: 'IMAGES_MISSING_ALT_TEXT', pagination: 'PAGINATION_NON_200_PAGINATION_URLS',
-  security: 'SECURITY_MIXED_CONTENT', validation: 'VALIDATION_MISSING_HEAD', content: 'CONTENT_LOW_CONTENT_PAGES',
-  links: 'LINKS_NO_INTERNAL_OUTLINKS', social: 'SOCIAL_OG_MISSING', structured_data: 'STRUCTURED_DATA_MISSING_STRUCTURED_DATA',
-  url: 'URL_UNDERSCORES', javascript: 'JAVASCRIPT_PAGES_WITH_JS_ERRORS', amp: 'AMP_NON_200', page_speed: 'PAGESPEED_OPTIMIZED',
-}};
+
 function renderUrls() {{
   const q = ($('#urlSearch').value || '').toLowerCase();
   const tab = $('#urlTab').value;
   const kind = $('#urlKind').value;
-  const tabKey = TAB_FILTER[tab];
+  // The tab decides membership, the same rule the exports use. The old map applied one
+  // arbitrary filter per tab and let `sitemaps` fall through to every URL.
   let rows = DATA.pages.filter(p =>
     (!q || (p.u + ' ' + p.title + ' ' + p.h1).toLowerCase().includes(q)) &&
     (!kind || p.k === kind) &&
-    (!tab || tab === 'internal' || tab === 'external' ? true : (!tabKey || p.issues.includes(tabKey))));
-  if (tab === 'internal') rows = rows.filter(p => p.r !== 'List');
+    (!tab || (p.tabs || []).includes(tab)));
   const limit = 500;
   $('#urlCount').textContent = rows.length + ' URLs' + (rows.length > limit ? ` (showing ${{limit}})` : '');
   $('#urlTable').innerHTML = '<table><thead><tr><th>Address</th><th>Status</th><th>Indexability</th><th>Title</th><th>H1</th><th>Depth</th><th>Words</th><th>Inlinks</th><th>Issues</th></tr></thead><tbody>' +

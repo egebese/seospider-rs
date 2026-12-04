@@ -1232,7 +1232,10 @@ async fn run_cmd(cmd: &Cmd, args: &Args) -> Result<(), String> {
             let c = store::resolve_crawl(crawl)?;
             let cfg = build_config(args)?;
             let fmt = exports::OutFormat::parse(format).ok_or("invalid format")?;
-            let dir = out.clone().unwrap_or_else(|| PathBuf::from("."));
+            // The global `--output-folder` applies here like it does to a crawl: it used to be
+            // parsed and then ignored, so `--output-folder x report ...` wrote into the working
+            // directory instead of `x`.
+            let dir = out.clone().unwrap_or_else(|| cfg.output_dir(&c.meta.name));
             let path = reports::generate(&c, &cfg, name, fmt, &dir)?;
             println!("{}", path.display());
             Ok(())

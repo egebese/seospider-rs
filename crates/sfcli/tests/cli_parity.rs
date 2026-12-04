@@ -369,3 +369,62 @@ fn auto_analyse_governs_the_cli_analysis_pass() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `--output-folder` is the crawl's output directory, and `report` used to ignore it.
+///
+/// It defaulted to the working directory, so `--output-folder x report crawl.json.gz` printed a
+/// path inside the repository and left a second `crawloverview.html` there.
+#[test]
+fn the_report_subcommand_writes_into_the_output_folder() {
+    let dir = std::env::temp_dir().join(format!("sf-report-out-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+
+    let mut crawl = sfcore::model::Crawl {
+        pages: vec![sfcore::model::Page {
+            address: "https://example.com/".into(),
+            content_type: Some("text/html".into()),
+            status_code: 200,
+            status: "OK".into(),
+            kind: sfcore::model::ContentKind::Html,
+            is_internal: true,
+            indexability: sfcore::model::Indexability::Indexable,
+            titles: vec!["A title long enough to be analysed".into()],
+            ..sfcore::model::Page::default()
+        }],
+        ..sfcore::model::Crawl::default()
+    };
+    crawl.meta.name = "fixture".into();
+    crawl.meta.start_urls = vec!["https://example.com/".into()];
+    let file = dir.join("crawl.json.gz");
+    sfcore::store::save_crawl_file(&crawl, &file).expect("save crawl");
+
+    let out = dir.join("reports");
+    let run = Command::new(binary())
+        .args([
+            "--output-folder",
+            &out.to_string_lossy(),
+            "report",
+            &file.to_string_lossy(),
+        ])
+        .output()
+        .expect("run sf report");
+    assert!(
+        run.status.success(),
+        "sf report failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    // The path it prints is the one it wrote, so it decides where the report went.
+    let printed = String::from_utf8_lossy(&run.stdout).trim().to_string();
+    let written = std::path::PathBuf::from(&printed);
+    assert!(
+        written.starts_with(&out),
+        "the report did not land in --output-folder: printed {printed}, expected under {out:?}"
+    );
+    assert!(
+        written.exists(),
+        "the printed report does not exist: {printed}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

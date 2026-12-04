@@ -859,6 +859,16 @@ a fixture exposed:
     grid's own rule and respect tab membership, and a test asserts counter == rows for every
     filter of every tab.
 
+34. `--output-folder` was ignored by the `report` subcommand. It defaulted to the working
+    directory, so `sf --output-folder out report crawl.json.gz` wrote `crawloverview.html` into
+    whatever directory the caller was in and printed a relative path. It now honours the flag.
+
+35. The report's URL explorer applied a hardcoded one-key-per-tab filter, and any tab without
+    an entry in that map (Sitemaps) fell through to every URL: picking Sitemaps listed the whole
+    crawl, and picking Images listed the embedding HTML page as well as the image. Each page now
+    carries the tabs it belongs to, computed with the same rule the exports use, and the explorer
+    filters on that.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The
