@@ -134,6 +134,11 @@ pub struct Extraction {
     pub has_meta_charset: bool,
     pub amp_disallowed: Vec<String>,
     pub background_images: u32,
+    /// The URLs a `style` attribute or a `<style>` block draws as a background.
+    ///
+    /// The filter is per resource: "Background Images" selects the image URL, which the count
+    /// alone could never do. `url(...)` is the only way CSS names one.
+    pub background_image_urls: Vec<String>,
     pub has_object_embed: bool,
     pub meta_robots_outside_head: bool,
     pub iframe_titles: Vec<String>,
@@ -801,6 +806,33 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
     ex.has_object_embed = doc.select(&sel("object, embed")).next().is_some();
     ex.background_images = doc.select(&sel("[style*='background']")).count() as u32
         + html.matches("background-image").count() as u32;
+    // "Background Images" is a filter on the image URL, so the addresses matter, not the count.
+    let mut seen_bg: std::collections::BTreeSet<String> = Default::default();
+    for el in doc.select(&sel("[style]")) {
+        if let Some(style) = el.value().attr("style") {
+            for url in css_urls(style) {
+                seen_bg.insert(url);
+            }
+        }
+    }
+    for el in doc.select(&sel("style")) {
+        for url in css_urls(&el.inner_html()) {
+            seen_bg.insert(url);
+        }
+    }
+    ex.background_image_urls = seen_bg.into_iter().collect();
+    // A background image is requested like any other image, so it is an image link. Without this
+    // the URL was never fetched, and `Background Images` - a filter on the resource - had no
+    // resource to select. `crawlImages`/`storeImages` gate it through the normal "Image" arm.
+    for url in &ex.background_image_urls {
+        ex.links.push(ExtractedLink {
+            to: url.clone(),
+            link_type: "Image".into(),
+            follow: true,
+            position: "body".into(),
+            ..Default::default()
+        });
+    }
     for tag in [
         "img", "video", "audio", "iframe", "form", "object", "embed", "frame", "frameset", "applet",
     ] {
@@ -1020,6 +1052,26 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
     ex.text = visible_text(html);
     ex.text_len = ex.text.len();
     ex
+}
+
+/// Every `url(...)` target in a CSS fragment, with quotes and whitespace trimmed.
+fn css_urls(css: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let lower = css.to_ascii_lowercase();
+    let mut from = 0usize;
+    while let Some(pos) = lower[from..].find("url(") {
+        let start = from + pos + 4;
+        let Some(end) = lower[start..].find(')') else {
+            break;
+        };
+        let raw = css[start..start + end].trim();
+        let raw = raw.trim_matches(|c| c == '\'' || c == '"').trim();
+        if !raw.is_empty() {
+            out.push(raw.to_string());
+        }
+        from = start + end;
+    }
+    out
 }
 
 /// Number of `<tag` openings in already-lowercased markup.

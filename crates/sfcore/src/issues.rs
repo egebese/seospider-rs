@@ -73,7 +73,7 @@ pub fn analyze(crawl: &mut Crawl, cfg: &SpiderConfig) {
         page.issues = issues;
         page.issue_priority_top = highest_priority(&page.issues);
     }
-    tag_image_urls(crawl);
+    tag_image_urls(crawl, cfg);
     crawl.recompute_inlink_percentages();
 }
 
@@ -93,11 +93,18 @@ pub fn analyze(crawl: &mut Crawl, cfg: &SpiderConfig) {
 ///
 /// `alt=""` is the deliberate "decorative image" and is a different finding from an image with no
 /// alt attribute at all.
-pub fn image_row_tags(img: &crate::model::ImageRow) -> Vec<&'static str> {
+pub fn image_row_tags(
+    img: &crate::model::ImageRow,
+    cfg: &crate::config::SpiderConfig,
+    resource: Option<&crate::model::Page>,
+) -> Vec<&'static str> {
     let mut tags: Vec<&'static str> = Vec::new();
     match img.alt.as_deref() {
         None => tags.push("IMAGES_MISSING_ALT_ATTRIBUTE"),
         Some("") => tags.push("IMAGES_MISSING_ALT_TEXT"),
+        Some(a) if a.chars().count() > cfg.max_image_alt_text as usize => {
+            tags.push("IMAGES_ALT_TEXT_OVER_X_CHARACTERS")
+        }
         Some(_) => {}
     }
     if img.title.as_deref().unwrap_or("").is_empty() {
@@ -106,6 +113,26 @@ pub fn image_row_tags(img: &crate::model::ImageRow) -> Vec<&'static str> {
     if img.width.is_none() || img.height.is_none() {
         tags.push("IMAGES_MISSING_SIZE_ATTRIBUTES");
     }
+    // Size comes from the fetched resource, not the markup: the `Over N kB` filter is about the
+    // bytes served.
+    if let Some(resource) = resource {
+        if resource
+            .size_bytes
+            .is_some_and(|b| b > cfg.max_image_size_kb * 1000)
+        {
+            tags.push("IMAGES_OVER_X_KB");
+        }
+        // "Real dimensions do not match the display dimensions when rendered" - the registry's
+        // own words. Only usable when both sides are known.
+        if let (Some(display_w), Some(natural_w)) = (img.width, resource.image_width) {
+            let diff = (natural_w as f64 - display_w as f64).abs() / (natural_w as f64).max(1.0);
+            if diff > 0.1 {
+                tags.push("IMAGES_INCORRECTLY_SIZED_IMAGES");
+            }
+        }
+    }
+    // A background image is a URL in a style, never an `<img>`; see `tag_image_urls`, which
+    // attributes it to the resource it points at.
     tags
 }
 
@@ -123,8 +150,16 @@ fn image_target(page_address: &str, img: &crate::model::ImageRow) -> Option<Stri
 /// tagged onto the HTML page and the tab had no row carrying them. `images:Missing Alt Text`
 /// returned the document (one Alt Text cell joined with " | " for every image on it) instead of
 /// the image, and the image URL showed nothing.
-fn tag_image_urls(crawl: &mut Crawl) {
+fn tag_image_urls(crawl: &mut Crawl, cfg: &crate::config::SpiderConfig) {
     use crate::model::ContentKind;
+    // The fetched resource per URL, so the size-dependent filters can be decided for the image
+    // rather than for the document that embeds it.
+    let mut resources: std::collections::HashMap<&str, &crate::model::Page> = Default::default();
+    for page in &crawl.pages {
+        if page.kind == ContentKind::Image || page.discovery == crate::model::Discovery::Image {
+            resources.insert(page.address.as_str(), page);
+        }
+    }
     let mut by_src: std::collections::HashMap<String, Vec<&'static str>> = Default::default();
     for page in &crawl.pages {
         if !page.is_internal || page.kind != ContentKind::Html {
@@ -136,7 +171,7 @@ fn tag_image_urls(crawl: &mut Crawl) {
             let Some(target) = image_target(&page.address, img) else {
                 continue;
             };
-            let tags = image_row_tags(img);
+            let tags = image_row_tags(img, cfg, resources.get(target.as_str()).copied());
             if tags.is_empty() {
                 continue;
             }
@@ -145,6 +180,28 @@ fn tag_image_urls(crawl: &mut Crawl) {
                 if !entry.contains(&tag) {
                     entry.push(tag);
                 }
+            }
+        }
+    }
+    // Background images are URLs in a style attribute or a stylesheet, never `<img>`, so they
+    // carry no markup of their own. The filter is per resource: whatever this URL is drawn by,
+    // it is a background image.
+    for page in &crawl.pages {
+        if !page.is_internal || page.kind != ContentKind::Html {
+            continue;
+        }
+        for raw in &page.background_image_urls {
+            // Resolved against the document, exactly like an `<img src>`.
+            let Some(base) = url::Url::parse(&page.address).ok() else {
+                continue;
+            };
+            let Some(resolved) = crate::urls::resolve(&base, raw, false) else {
+                continue;
+            };
+            let target = crate::urls::normalize(&resolved);
+            let entry: &mut Vec<&'static str> = by_src.entry(target).or_default();
+            if !entry.contains(&"IMAGES_BACKGROUND_IMAGES") {
+                entry.push("IMAGES_BACKGROUND_IMAGES");
             }
         }
     }

@@ -1299,7 +1299,7 @@ pub fn tab_rows(
             .iter()
             .filter(|p| p.kind == ContentKind::Image)
             .map(|p| {
-                let embedding = image_row_for(crawl, p, filter_key.as_deref());
+                let embedding = image_row_for(crawl, p, filter_key.as_deref(), cfg);
                 columns
                     .iter()
                     .map(|c| cell_for_row(p, c, embedding.as_ref()))
@@ -1321,9 +1321,16 @@ pub fn tab_rows(
 /// it has to be an embedding the filter actually selected. Returning the first embedding showed a
 /// good alt under `Missing Alt Text`: the tag came from one embedding and the cell from another.
 /// `None` filter means no constraint (the `All` filter).
-fn image_row_for(crawl: &Crawl, image: &Page, filter_key: Option<&str>) -> Option<ImageRow> {
+fn image_row_for(
+    crawl: &Crawl,
+    image: &Page,
+    filter_key: Option<&str>,
+    cfg: &crate::config::SpiderConfig,
+) -> Option<ImageRow> {
     let matches = |img: &ImageRow| match filter_key {
-        Some(key) => crate::issues::image_row_tags(img).contains(&key),
+        // `resource` is the image URL itself: the size and dimension findings are about the bytes
+        // served, which only the fetched resource knows.
+        Some(key) => crate::issues::image_row_tags(img, cfg, Some(image)).contains(&key),
         None => true,
     };
     let mut first_any: Option<ImageRow> = None;
@@ -1419,7 +1426,7 @@ pub fn export_tab(
             .iter()
             .filter(|p| p.kind == ContentKind::Image)
             .map(|p| {
-                let embedding = image_row_for(crawl, p, filter_key.as_deref());
+                let embedding = image_row_for(crawl, p, filter_key.as_deref(), cfg);
                 columns
                     .iter()
                     .map(|c| cell_for_row(p, c, embedding.as_ref()))

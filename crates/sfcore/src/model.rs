@@ -383,6 +383,8 @@ pub struct Page {
     pub carbon_grams: Option<f64>,
     pub carbon_rating: Option<String>,
     pub background_images: u32,
+    /// Background image URLs from `style` attributes and `<style>` blocks.
+    pub background_image_urls: Vec<String>,
     pub has_object_embed: bool,
     pub doctype_ok: bool,
     pub html_amp_attr: bool,
@@ -551,6 +553,7 @@ impl Page {
             carbon_grams: None,
             carbon_rating: None,
             background_images: 0,
+            background_image_urls: Vec::new(),
             has_object_embed: false,
             doctype_ok: true,
             html_amp_attr: false,

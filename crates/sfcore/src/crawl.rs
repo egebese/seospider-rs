@@ -1502,6 +1502,7 @@ fn apply_extraction(
     page.images = ex.images.clone();
     page.images_count = ex.images_count;
     page.background_images = ex.background_images;
+    page.background_image_urls = ex.background_image_urls.clone();
     page.has_object_embed = ex.has_object_embed;
     page.doctype_ok = ex.doctype_ok;
     page.html_amp_attr = ex.html_amp_attr;

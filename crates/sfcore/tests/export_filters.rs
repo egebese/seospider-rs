@@ -962,3 +962,156 @@ fn an_unresolvable_src_does_not_hide_the_images_after_it() {
         "the row must come from the resolvable embedding, not from an aborted lookup: {rows:?}"
     );
 }
+
+/// Every issue filter the Images tab registers must be able to select an image URL.
+///
+/// Exhaustive over `spec/filters.json` rather than a sampled fixture: the tab's eight issue
+/// filters are enumerated from the distribution, and each one is asked to resolve to a row for a
+/// crawl built to trip it. Four of them (`Over N kB`, `Alt Text Over N Characters`,
+/// `Background Images`, `Incorrectly Sized Images`) used to be tagged only on the HTML page, and
+/// since the tab now admits only image resources those exports came back empty.
+#[test]
+fn every_images_issue_filter_can_select_an_image_url() {
+    use sfcore::model::{ContentKind, Crawl, ImageRow, Page};
+    let cfg = sfcore::config::SpiderConfig {
+        max_image_size_kb: 1,
+        max_image_alt_text: 10,
+        ..sfcore::config::SpiderConfig::default()
+    };
+
+    // One image per finding, plus a clean one that must appear in none of them.
+    let embedded = vec![
+        // Over the configured kB limit.
+        ImageRow {
+            page: String::new(),
+            src: "/heavy.png".into(),
+            alt: Some("ok".into()),
+            title: Some("t".into()),
+            width: Some(200),
+            height: Some(200),
+            ..ImageRow::default()
+        },
+        // Alt text over the configured character limit.
+        ImageRow {
+            page: String::new(),
+            src: "/longalt.png".into(),
+            alt: Some("this alt text is definitely longer than ten characters".into()),
+            title: Some("t".into()),
+            width: Some(200),
+            height: Some(200),
+            ..ImageRow::default()
+        },
+        // Empty alt.
+        ImageRow {
+            page: String::new(),
+            src: "/emptyalt.png".into(),
+            alt: Some(String::new()),
+            title: Some("t".into()),
+            width: Some(200),
+            height: Some(200),
+            ..ImageRow::default()
+        },
+        // No alt attribute at all.
+        ImageRow {
+            page: String::new(),
+            src: "/noalt.png".into(),
+            alt: None,
+            title: Some("t".into()),
+            width: Some(200),
+            height: Some(200),
+            ..ImageRow::default()
+        },
+        // Missing title and size attributes.
+        ImageRow {
+            page: String::new(),
+            src: "/bare.png".into(),
+            alt: Some("ok".into()),
+            ..ImageRow::default()
+        },
+        // Displayed at 10x10 but 400x400 on disk.
+        ImageRow {
+            page: String::new(),
+            src: "/stretched.png".into(),
+            alt: Some("ok".into()),
+            title: Some("t".into()),
+            width: Some(10),
+            height: Some(10),
+            ..ImageRow::default()
+        },
+    ];
+
+    let mut doc = Page::new("https://example.com/");
+    doc.kind = ContentKind::Html;
+    doc.is_internal = true;
+    doc.status_code = 200;
+    doc.images = embedded;
+    doc.background_image_urls = vec!["/bg.png".into()];
+
+    let mut pages = vec![doc];
+    let mut resource = |path: &str, size: u64, dims: Option<(u32, u32)>| {
+        let mut p = Page::new(&format!("https://example.com{path}"));
+        p.kind = ContentKind::Image;
+        p.is_internal = true;
+        p.status_code = 200;
+        p.size_bytes = Some(size);
+        if let Some((w, h)) = dims {
+            p.image_width = Some(w);
+            p.image_height = Some(h);
+        }
+        pages.push(p);
+    };
+    resource("/heavy.png", 5_000, Some((200, 200)));
+    resource("/longalt.png", 100, Some((200, 200)));
+    resource("/emptyalt.png", 100, Some((200, 200)));
+    resource("/noalt.png", 100, Some((200, 200)));
+    resource("/bare.png", 100, Some((200, 200)));
+    // 400x400 on disk, displayed at 10x10.
+    resource("/stretched.png", 100, Some((400, 400)));
+    resource("/bg.png", 100, Some((200, 200)));
+
+    let mut crawl = Crawl {
+        pages,
+        ..Crawl::default()
+    };
+    sfcore::issues::analyze(&mut crawl, &cfg);
+
+    let issues: Vec<(String, String)> = sfcore::spec::filters_for_tab("images")
+        .iter()
+        .filter(|f| f.issue.is_some())
+        .map(|f| (f.filter_key.clone(), f.label.clone()))
+        .collect();
+    assert_eq!(
+        issues.len(),
+        8,
+        "the Images tab registers eight issue filters: {issues:?}"
+    );
+
+    let mut empty: Vec<String> = Vec::new();
+    for (key, label) in &issues {
+        let (_stem, _columns, rows) =
+            sfcore::exports::tab_rows(&crawl, &cfg, "Images", key).expect("images tab");
+        if rows.is_empty() {
+            empty.push(format!("{key} ({label})"));
+        }
+    }
+    assert!(
+        empty.is_empty(),
+        "Images filters that select no image URL: {empty:?}"
+    );
+
+    // And the row lookup must agree with the tag: the URL a filter selects has to be one whose
+    // own embedding carries the finding, not merely any embedding of it.
+    let (_stem, columns, rows) =
+        sfcore::exports::tab_rows(&crawl, &cfg, "Images", "IMAGES_INCORRECTLY_SIZED_IMAGES")
+            .expect("images tab");
+    let width_at = columns.iter().position(|c| c == "Width").expect("Width");
+    assert_eq!(
+        rows.len(),
+        1,
+        "only the stretched image is mis-sized: {rows:?}"
+    );
+    assert_eq!(
+        rows[0][width_at], "10",
+        "the row shows the display width of the embedding that matched"
+    );
+}

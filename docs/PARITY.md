@@ -658,6 +658,19 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     setup step now runs before the tests and the test step pins `SF_CHROME` and
     `SF_CHROME_NO_SANDBOX`, so the lookup cannot silently fall back.
 
+87. **Four of the Images tab's eight issue filters could never select a row.** `image_row_tags`
+    covered only alt-text, title and size-attribute findings, so `Over N kB`,
+    `Alt Text Over N Characters`, `Background Images` and `Incorrectly Sized Images` stayed tagged
+    on the HTML document. Once the tab admitted only image resources, those four exports came back
+    empty - measured: all four returned 0 rows on a page that carried each finding. Now the tag
+    function takes the configuration and the fetched resource: byte size decides `Over N kB`,
+    `maxImageAltText` decides the alt length, display-versus-natural width decides
+    `Incorrectly Sized`, and background images are extracted as URLs (`extracted from` style
+    attributes and `<style>` blocks), emitted as image links so the resource is actually fetched,
+    and tagged on the URL they point at. The gate is exhaustive rather than sampled: it enumerates
+    the tab's eight issue filters from `spec/filters.json` and requires each to select a row,
+    failing with "Images filters that select no image URL: [...]" when any of the four is untagged.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
