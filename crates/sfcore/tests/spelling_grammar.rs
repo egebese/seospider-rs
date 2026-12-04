@@ -1,12 +1,18 @@
 //! End-to-end behavioural tests for spelling & grammar checking.
 //!
-//! Covers real HTTP crawls (disabled by default, enabled via `spellingAndGrammarMode`
-//! and via `languageToolConfig` profiles), independent spell/grammar switches,
-//! `ignoreWords` case rules, `disabledGrammarRules` (including the `en-GB` Oxford
-//! default), `AUTO` vs `MANUAL` language resolution, reports/exports, and the
-//! external LanguageTool `/v2/check` HTTP client.
+//! Verifies that spelling & grammar checking:
+//! - is off by default (making zero LanguageTool requests),
+//! - fails closed when enabled without a LanguageTool server or when the server errors
+//!   (never silently falling back to heuristics or reporting pages clean),
+//! - integrates end-to-end with a LanguageTool `/v2/check` server across `AUTO`/`MANUAL`
+//!   language modes (including non-English languages), independent spell/grammar toggles,
+//!   `ignoreWords` case rules, `disabledGrammarRules`, Content tab columns, bulk exports
+//!   and reports, and
+//! - keeps the built-in English-only heuristic strictly opt-in (`SF_SPELLING_HEURISTIC=1`)
+//!   with an explicit error on non-English languages.
 
 use axum::extract::Form;
+use axum::http::StatusCode;
 use axum::response::Html;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -27,6 +33,142 @@ async fn serve(app: Router) -> String {
         axum::serve(listener, app).await.ok();
     });
     format!("http://{addr}")
+}
+
+/// Local LanguageTool `/v2/check` test double that honours `text`, `language`, and
+/// `disabledRules` and returns genuine LanguageTool JSON match payloads.
+fn mock_languagetool_app(seen: Arc<Mutex<Vec<HashMap<String, String>>>>) -> Router {
+    Router::new().route(
+        "/v2/check",
+        post(move |Form(params): Form<HashMap<String, String>>| {
+            let seen = seen.clone();
+            async move {
+                let text = params.get("text").cloned().unwrap_or_default();
+                let language = params
+                    .get("language")
+                    .cloned()
+                    .unwrap_or_else(|| "en-US".into());
+                let disabled: Vec<String> = params
+                    .get("disabledRules")
+                    .map(|s| {
+                        s.split(',')
+                            .map(str::trim)
+                            .filter(|r| !r.is_empty())
+                            .map(ToOwned::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                seen.lock().unwrap().push(params);
+
+                let is_disabled =
+                    |rule_id: &str| disabled.iter().any(|r| r.eq_ignore_ascii_case(rule_id));
+
+                let mut matches = Vec::new();
+
+                let push_all = |matches: &mut Vec<serde_json::Value>,
+                                needle: &str,
+                                rule_id: &str,
+                                issue_type: &str,
+                                category_id: &str,
+                                message: &str,
+                                replacement: &str| {
+                    if is_disabled(rule_id) {
+                        return;
+                    }
+                    let mut search_from = 0usize;
+                    while let Some(rel) = text[search_from..].find(needle) {
+                        let byte_pos = search_from + rel;
+                        let char_offset = text[..byte_pos].chars().count();
+                        matches.push(serde_json::json!({
+                            "message": message,
+                            "offset": char_offset,
+                            "length": needle.chars().count(),
+                            "replacements": [{ "value": replacement }],
+                            "rule": {
+                                "id": rule_id,
+                                "issueType": issue_type,
+                                "category": { "id": category_id }
+                            }
+                        }));
+                        search_from = byte_pos + needle.len();
+                    }
+                };
+
+                if language.eq_ignore_ascii_case("en-US") {
+                    for (bad, good) in [
+                        ("Welcme", "Welcome"),
+                        ("recieve", "receive"),
+                        ("Recieve", "Receive"),
+                        ("artical", "article"),
+                        ("seperate", "separate"),
+                        ("Seperate", "Separate"),
+                        ("occured", "occurred"),
+                        ("favourite", "favorite"),
+                        ("colour", "color"),
+                    ] {
+                        push_all(
+                            &mut matches,
+                            bad,
+                            "MORFOLOGIK_RULE_EN_US",
+                            "misspelling",
+                            "TYPOS",
+                            "Possible spelling mistake found.",
+                            good,
+                        );
+                    }
+                    push_all(
+                        &mut matches,
+                        "a apple",
+                        "EN_A_VS_AN",
+                        "misspelling_no",
+                        "MISC",
+                        "Use 'an' instead of 'a' if the following word starts with a vowel sound.",
+                        "an apple",
+                    );
+                    push_all(
+                        &mut matches,
+                        "the the",
+                        "ENGLISH_WORD_REPEAT_RULE",
+                        "duplication",
+                        "MISC",
+                        "Possible typo: you repeated a word",
+                        "the",
+                    );
+                    push_all(
+                        &mut matches,
+                        "should of",
+                        "SHOULD_OF",
+                        "grammar",
+                        "GRAMMAR",
+                        "Did you mean 'should have'?",
+                        "should have",
+                    );
+                } else if language.eq_ignore_ascii_case("en-GB") {
+                    push_all(
+                        &mut matches,
+                        "optimize",
+                        "OXFORD_SPELLING_Z_NOT_S",
+                        "misspelling",
+                        "TYPOS",
+                        "British English uses '-ise' rather than '-ize'.",
+                        "optimise",
+                    );
+                } else if language.eq_ignore_ascii_case("fr-FR") {
+                    push_all(
+                        &mut matches,
+                        "bonjoru",
+                        "HUNSPELL_RULE_FR",
+                        "misspelling",
+                        "TYPOS",
+                        "Faute de frappe possible.",
+                        "bonjour",
+                    );
+                }
+
+                Json(serde_json::json!({ "matches": matches }))
+            }
+        }),
+    )
 }
 
 fn fixture_app() -> Router {
@@ -93,26 +235,30 @@ fn fixture_app() -> Router {
 }
 
 #[tokio::test]
-async fn spelling_and_grammar_is_off_by_default_and_fires_when_enabled() {
+async fn spelling_and_grammar_is_off_by_default_and_fires_via_languagetool() {
     let base = serve(fixture_app()).await;
+    let seen: Arc<Mutex<Vec<HashMap<String, String>>>> = Arc::new(Mutex::new(Vec::new()));
+    let lt_url = serve(mock_languagetool_app(seen.clone())).await;
 
-    // 1. Default config: spelling & grammar checking is off -> zero errors, filters silent.
-    let off_cfg = SpiderConfig {
+    // 1. Default config: spelling & grammar checking is off -> zero LT requests, zero errors.
+    let mut off_cfg = SpiderConfig {
         start_urls: vec![base.clone()],
         ..Default::default()
     };
+    off_cfg.language_tool_config.server_url = Some(lt_url.clone());
     let off_crawl = crawl::run(off_cfg, CrawlMode::Spider, None).await;
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "disabled spelling/grammar must not contact LanguageTool"
+    );
+    assert!(
+        off_crawl.errors.is_empty(),
+        "errors: {:?}",
+        off_crawl.errors
+    );
     for page in &off_crawl.pages {
-        assert_eq!(
-            page.spelling_errors, 0,
-            "default should not flag {}",
-            page.address
-        );
-        assert_eq!(
-            page.grammar_errors, 0,
-            "default should not flag {}",
-            page.address
-        );
+        assert_eq!(page.spelling_errors, 0);
+        assert_eq!(page.grammar_errors, 0);
         assert_eq!(page.total_language_errors, 0);
         assert!(!page
             .issues
@@ -124,35 +270,25 @@ async fn spelling_and_grammar_is_off_by_default_and_fires_when_enabled() {
             .any(|i| i == "CONTENT_LANGUAGE_ERRORS_GRAMMAR"));
     }
 
-    // 2. Enabled via spellingAndGrammarMode = Auto.
-    let on_cfg = SpiderConfig {
+    // 2. Enabled via spellingAndGrammarMode = Auto against LanguageTool server.
+    let mut on_cfg = SpiderConfig {
         start_urls: vec![base.clone()],
         spelling_and_grammar_mode: SpellingGrammarMode::Auto,
         ..Default::default()
     };
+    on_cfg.language_tool_config.server_url = Some(lt_url);
     let on_crawl = crawl::run(on_cfg.clone(), CrawlMode::Spider, None).await;
+    assert!(on_crawl.errors.is_empty(), "errors: {:?}", on_crawl.errors);
+    assert!(
+        !seen.lock().unwrap().is_empty(),
+        "enabled crawl must query LanguageTool /v2/check"
+    );
 
     let clean = on_crawl
         .by_url(&format!("{base}/clean"))
         .expect("clean page");
-    assert_eq!(
-        clean.spelling_errors, 0,
-        "clean errors: {:?}",
-        clean.language_errors
-    );
-    assert_eq!(
-        clean.grammar_errors, 0,
-        "clean errors: {:?}",
-        clean.language_errors
-    );
-    assert!(!clean
-        .issues
-        .iter()
-        .any(|i| i == "CONTENT_LANGUAGE_ERRORS_MISSPELT"));
-    assert!(!clean
-        .issues
-        .iter()
-        .any(|i| i == "CONTENT_LANGUAGE_ERRORS_GRAMMAR"));
+    assert_eq!(clean.spelling_errors, 0);
+    assert_eq!(clean.grammar_errors, 0);
 
     let misspelt = on_crawl
         .by_url(&format!("{base}/misspelt"))
@@ -168,37 +304,19 @@ async fn spelling_and_grammar_is_off_by_default_and_fires_when_enabled() {
         .issues
         .iter()
         .any(|i| i == "CONTENT_LANGUAGE_ERRORS_MISSPELT"));
-    assert!(!misspelt
-        .issues
-        .iter()
-        .any(|i| i == "CONTENT_LANGUAGE_ERRORS_GRAMMAR"));
-    // Verify Title, Meta Description and Content were all checked (LanguageToolConfig scope).
     let sources: Vec<&str> = misspelt
         .language_errors
         .iter()
         .map(|e| e.source.as_str())
         .collect();
-    assert!(
-        sources.contains(&"Title"),
-        "missing Title source: {sources:?}"
-    );
-    assert!(
-        sources.contains(&"Meta Description"),
-        "missing Meta Description source: {sources:?}"
-    );
-    assert!(
-        sources.contains(&"Content"),
-        "missing Content source: {sources:?}"
-    );
+    assert!(sources.contains(&"Title"));
+    assert!(sources.contains(&"Meta Description"));
+    assert!(sources.contains(&"Content"));
 
     let grammar = on_crawl
         .by_url(&format!("{base}/grammar"))
         .expect("grammar page");
-    assert_eq!(
-        grammar.spelling_errors, 0,
-        "grammar errors: {:?}",
-        grammar.language_errors
-    );
+    assert_eq!(grammar.spelling_errors, 0);
     assert_eq!(
         grammar.grammar_errors, 3,
         "expected a apple + the the + should of: {:?}",
@@ -209,10 +327,6 @@ async fn spelling_and_grammar_is_off_by_default_and_fires_when_enabled() {
         .issues
         .iter()
         .any(|i| i == "CONTENT_LANGUAGE_ERRORS_GRAMMAR"));
-    assert!(!grammar
-        .issues
-        .iter()
-        .any(|i| i == "CONTENT_LANGUAGE_ERRORS_MISSPELT"));
 
     // 3. Verify Content tab columns, bulk exports and Spelling & Grammar reports populate.
     let (_, content_cols, content_rows) =
@@ -282,8 +396,82 @@ async fn spelling_and_grammar_is_off_by_default_and_fires_when_enabled() {
 }
 
 #[tokio::test]
+async fn missing_or_failing_languagetool_surfaces_error_without_silent_fallback() {
+    let base = serve(fixture_app()).await;
+
+    // 1. No LanguageTool server configured -> must surface error in crawl.errors, NOT run heuristics.
+    let missing_cfg = SpiderConfig {
+        start_urls: vec![format!("{base}/misspelt")],
+        spelling_and_grammar_mode: SpellingGrammarMode::Auto,
+        ..Default::default()
+    };
+    let missing_crawl = crawl::run(missing_cfg, CrawlMode::Spider, None).await;
+    assert!(
+        missing_crawl
+            .errors
+            .iter()
+            .any(|e| e.contains("SF_LANGUAGETOOL_URL")),
+        "missing LanguageTool server must be recorded in crawl.errors, got: {:?}",
+        missing_crawl.errors
+    );
+    let page = missing_crawl
+        .by_url(&format!("{base}/misspelt"))
+        .expect("page crawled");
+    assert_eq!(
+        page.spelling_errors, 0,
+        "must not silently fall back to built-in heuristics when LanguageTool is absent"
+    );
+
+    // 2. LanguageTool server returning HTTP 500 -> must surface HTTP error and NEVER fall back.
+    let broken_lt = serve(Router::new().route(
+        "/v2/check",
+        post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "service unavailable") }),
+    ))
+    .await;
+    let mut failing_cfg = SpiderConfig {
+        start_urls: vec![format!("{base}/misspelt")],
+        spelling_and_grammar_mode: SpellingGrammarMode::Auto,
+        ..Default::default()
+    };
+    failing_cfg.language_tool_config.server_url = Some(broken_lt.clone());
+    let failing_crawl = crawl::run(failing_cfg.clone(), CrawlMode::Spider, None).await;
+    assert!(
+        failing_crawl
+            .errors
+            .iter()
+            .any(|e| e.contains("LanguageTool HTTP 500")),
+        "LanguageTool HTTP 500 must surface in crawl.errors, got: {:?}",
+        failing_crawl.errors
+    );
+    assert_eq!(
+        failing_crawl
+            .by_url(&format!("{base}/misspelt"))
+            .unwrap()
+            .spelling_errors,
+        0,
+        "must not fall back to heuristics on server error"
+    );
+
+    // Even with allow_heuristic=true, an explicitly configured failing LanguageTool server
+    // must still return Err instead of silently masking the service failure.
+    let err = sfcore::spelling::check_page_with_options(
+        &["Welcme Home".into()],
+        &[],
+        "We recieve orders every day.",
+        Some("en-US"),
+        &failing_cfg,
+        Some(&broken_lt),
+        true,
+    )
+    .await
+    .expect_err("failing LanguageTool server must never fall back to heuristics");
+    assert!(err.contains("500"), "unexpected error: {err}");
+}
+
+#[tokio::test]
 async fn languagetool_profile_toggles_spell_and_grammar_independently() {
     let base = serve(fixture_app()).await;
+    let lt_url = serve(mock_languagetool_app(Arc::new(Mutex::new(Vec::new())))).await;
 
     // Spell-only profile (SpiderConfigPersistableState shape)
     let mut spell_only = SpiderConfig::default();
@@ -300,7 +488,9 @@ async fn languagetool_profile_toggles_spell_and_grammar_independently() {
         )
         .expect("load spell-only profile");
     spell_only.start_urls = vec![base.clone()];
+    spell_only.language_tool_config.server_url = Some(lt_url.clone());
     let c1 = crawl::run(spell_only, CrawlMode::Spider, None).await;
+    assert!(c1.errors.is_empty(), "errors: {:?}", c1.errors);
     assert!(
         c1.by_url(&format!("{base}/misspelt"))
             .unwrap()
@@ -329,7 +519,9 @@ async fn languagetool_profile_toggles_spell_and_grammar_independently() {
         )
         .expect("load grammar-only profile");
     grammar_only.start_urls = vec![base.clone()];
+    grammar_only.language_tool_config.server_url = Some(lt_url);
     let c2 = crawl::run(grammar_only, CrawlMode::Spider, None).await;
+    assert!(c2.errors.is_empty(), "errors: {:?}", c2.errors);
     assert_eq!(
         c2.by_url(&format!("{base}/misspelt"))
             .unwrap()
@@ -370,6 +562,7 @@ async fn ignore_words_and_disabled_grammar_rules_work_in_real_crawl() {
             }),
         );
     let base = serve(app).await;
+    let lt_url = serve(mock_languagetool_app(Arc::new(Mutex::new(Vec::new())))).await;
 
     // Lowercase "recieve" ignores both "recieve" and "Recieve".
     // Capitalised "Seperate" ignores only "Seperate", NOT lowercase "seperate".
@@ -396,7 +589,9 @@ async fn ignore_words_and_disabled_grammar_rules_work_in_real_crawl() {
     )
     .expect("load profile");
     cfg.start_urls = vec![base.clone()];
+    cfg.language_tool_config.server_url = Some(lt_url.clone());
     let c = crawl::run(cfg, CrawlMode::Spider, None).await;
+    assert!(c.errors.is_empty(), "errors: {:?}", c.errors);
 
     let home = c.by_url(&format!("{base}/")).expect("home");
     assert_eq!(
@@ -451,7 +646,9 @@ async fn ignore_words_and_disabled_grammar_rules_work_in_real_crawl() {
         )
         .expect("load oxford profile");
     oxford_cfg.start_urls = vec![format!("{base}/gb")];
+    oxford_cfg.language_tool_config.server_url = Some(lt_url);
     let c_ox = crawl::run(oxford_cfg, CrawlMode::Spider, None).await;
+    assert!(c_ox.errors.is_empty(), "errors: {:?}", c_ox.errors);
     let gb_ox = c_ox.by_url(&format!("{base}/gb")).expect("gb");
     assert_eq!(gb_ox.spelling_errors, 1);
     assert_eq!(gb_ox.language_errors[0].rule_id, "OXFORD_SPELLING_Z_NOT_S");
@@ -477,43 +674,41 @@ async fn auto_vs_manual_language_mode_respects_html_lang_and_dialect() {
             get(|| async {
                 Html(
                     r#"<!doctype html><html lang="fr"><head><title>Bonjour</title></head>
-<body><p>Bienvenue sur notre site web ; tout fonctionne bien !</p></body></html>"#,
+<body><p>Dire bonjoru sur notre site web.</p></body></html>"#,
                 )
             }),
         );
     let base = serve(app).await;
+    let lt_url = serve(mock_languagetool_app(Arc::new(Mutex::new(Vec::new())))).await;
 
-    // AUTO: en-GB page accepts favourite & colour; French page accepts French punctuation spacing.
-    let auto_cfg = SpiderConfig {
+    // AUTO: en-GB page accepts favourite & colour; French page is sent to LanguageTool as fr-FR
+    // and catches the French misspelling "bonjoru".
+    let mut auto_cfg = SpiderConfig {
         start_urls: vec![base.clone()],
         spelling_and_grammar_mode: SpellingGrammarMode::Auto,
         ..Default::default()
     };
+    auto_cfg.language_tool_config.server_url = Some(lt_url.clone());
     let c_auto = crawl::run(auto_cfg, CrawlMode::Spider, None).await;
+    assert!(c_auto.errors.is_empty(), "errors: {:?}", c_auto.errors);
     assert_eq!(
         c_auto.by_url(&format!("{base}/")).unwrap().spelling_errors,
         0
     );
-    assert_eq!(
-        c_auto
-            .by_url(&format!("{base}/fr"))
-            .unwrap()
-            .spelling_errors,
-        0
-    );
-    assert_eq!(
-        c_auto.by_url(&format!("{base}/fr")).unwrap().grammar_errors,
-        0
-    );
+    let fr = c_auto.by_url(&format!("{base}/fr")).unwrap();
+    assert_eq!(fr.spelling_errors, 1, "errors: {:?}", fr.language_errors);
+    assert_eq!(fr.language_errors[0].text, "bonjoru");
 
     // MANUAL with en-US: UK page is checked in en-US and flags favourite + colour.
-    let manual_cfg = SpiderConfig {
+    let mut manual_cfg = SpiderConfig {
         start_urls: vec![format!("{base}/")],
         spelling_and_grammar_mode: SpellingGrammarMode::Manual,
         spelling_and_grammar_language: "en-US".into(),
         ..Default::default()
     };
+    manual_cfg.language_tool_config.server_url = Some(lt_url);
     let c_manual = crawl::run(manual_cfg, CrawlMode::Spider, None).await;
+    assert!(c_manual.errors.is_empty(), "errors: {:?}", c_manual.errors);
     let uk_as_us = c_manual.by_url(&format!("{base}/")).unwrap();
     assert!(
         uk_as_us.spelling_errors >= 2,
@@ -599,7 +794,8 @@ async fn external_languagetool_http_endpoint_integrates_end_to_end() {
         &cfg,
         Some(&lt_url),
     )
-    .await;
+    .await
+    .expect("LanguageTool request succeeds");
 
     assert_eq!(outcome.spelling_errors, 1, "errors: {:?}", outcome.errors);
     assert_eq!(outcome.grammar_errors, 1, "errors: {:?}", outcome.errors);

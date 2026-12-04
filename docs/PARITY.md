@@ -68,6 +68,7 @@ Eight gates, deliberately separated:
 | 17 axe rules not firing-verified | 78 of 95 produce a violation in real Chrome over a generated fixture matrix, and `axe_live.rs` re-runs that matrix in CI on every push. The other 17 break down as 11 that axe only ever reports as "incomplete" (its `reviewOnFail`/`isViolation:false` design, e.g. video captions, server-side image maps) and 6 for which no fixture produced anything but a pass. |
 | Connector clients verified without credentials | PSI is pinned against a captured 429 and a real success payload. GSC and GA4 are verified against a local server for URL, bearer token, request body, field mapping and the refresh-token exchange, and the unconnected path is asserted to make no request at all. What no test covers is a successful round trip against Google itself, which needs a real client. |
 | Storage | SQLite + `crawl.json.gz`, not the embedded Derby database the original uses. |
+| Bundled LanguageTool jars | The distribution ships embedded Java LanguageTool jars; this port talks to any LanguageTool `/v2/check` server via `SF_LANGUAGETOOL_URL` and fails closed when enabled without one (or when the server errors). An explicitly non-parity English-only (`en-*`) heuristic is available only via opt-in `SF_SPELLING_HEURISTIC=1`. |
 
 ## Bugs found by decompiling the distribution
 
@@ -1114,8 +1115,8 @@ a fixture exposed:
       `crawlMobileAltLinks = false` dropped the link. Extraction now runs when either
       `crawlMobileAltLinks` or `storeMobileAltLinks` is true, with `storeMobileAltLinks` deciding
       whether it is recorded on the page row.
-70. Implemented real spelling and grammar checking (`crates/sfcore/src/spelling.rs`), removing
-    the "never populated" gap:
+70. Implemented LanguageTool-backed spelling and grammar checking (`crates/sfcore/src/spelling.rs`),
+    wiring config, crawl execution, issues, exports and reports end-to-end:
     - Added `LanguageToolConfig`, `IgnoreWordsConfig` and `LanguageModeData` to `SpiderConfig`
       (`languageToolConfig` in `SpiderConfigPersistableState`, matching `LanguageToolConfig.java`
       defaults including `spellCheckEnabled = false`, `grammarCheckEnabled = false`, and
@@ -1127,14 +1128,13 @@ a fixture exposed:
       `CONTENT_LANGUAGE_ERRORS_GRAMMAR`, and populating the Content tab columns,
       `all_spelling_errors` / `all_grammar_errors` bulk exports and `language_error` /
       `language_error_summary` reports.
-    - Supports both an external LanguageTool HTTP server (`SF_LANGUAGETOOL_URL`, `POST /v2/check`)
-      and a built-in deterministic offline checker covering common misspellings, `en-US` vs
-      `en-GB` dialect spelling (including `OXFORD_SPELLING_Z_NOT_S`), `ignoreWords`
-      case-sensitivity rules, `disabledGrammarRules`, `AUTO` vs `MANUAL` language resolution,
-      and core grammar rules (`ENGLISH_WORD_REPEAT_RULE`, `EN_A_VS_AN`,
-      `EN_CONTRACTION_SPELLING`, `CONFUSION_RULE`, `COMMA_PARENTHESIS_WHITESPACE`,
-      `DOUBLE_PUNCTUATION`, `UPPERCASE_SENTENCE_START`).
-    - Verified end-to-end in `crates/sfcore/tests/spelling_grammar.rs` and
+    - Requires a LanguageTool `/v2/check` HTTP server (`SF_LANGUAGETOOL_URL`) when enabled and
+      fails closed (surfacing missing-server or HTTP/transport failures in `crawl.errors` and CLI
+      stderr rather than silently falling back or reporting pages clean). An explicit non-parity
+      opt-in (`SF_SPELLING_HEURISTIC=1`) runs an English-only (`en-*`) offline heuristic and
+      errors on non-English languages instead of reporting them clean.
+    - Verified end-to-end against a local LanguageTool `/v2/check` server and failure paths in
+      `crates/sfcore/tests/spelling_grammar.rs` and
       `cli_spelling_flag_populates_language_errors_and_reports` in `crates/sfcli/tests/cli_parity.rs`.
 71. Wired Custom JavaScript execution (`ACTION` and `EXTRACTION` snippets) into
     `render_over_devtools` (the active `RENDER` crawl path, which previously dropped all custom
@@ -1161,10 +1161,13 @@ a fixture exposed:
   information, tabs, filters and detail panel mirror the original; the window chrome does not.
 - CLI flags, filter keys, report names, column names and MCP tool names match the
   original, so scripts and agent integrations port unchanged.
-- Spelling and grammar checking runs out of the box via a built-in offline checker (common
-  misspellings, `en-US`/`en-GB` dialect rules, and core grammar rules) without bundling the
-  distribution's LanguageTool rule jars; set `SF_LANGUAGETOOL_URL` to point at a local or
-  remote LanguageTool `/v2/check` server for full LanguageTool coverage across all languages.
+- Spelling and grammar checking requires a LanguageTool `/v2/check` server configured via
+  `SF_LANGUAGETOOL_URL` (this port does not bundle the distribution's Java LanguageTool jars).
+  When spelling or grammar checking is enabled without a server — or when the configured server
+  fails — the error is surfaced in `crawl.errors` and CLI stderr rather than silently falling back
+  or reporting pages clean. Setting `SF_SPELLING_HEURISTIC=1` opts into a non-parity English-only
+  (`en-*`) offline heuristic (which still rejects non-English languages and never masks failures of
+  a configured LanguageTool server).
 - Custom JavaScript snippets run over DevTools in RENDER mode only; a STANDARD crawl has no
   page to evaluate them against, so their columns stay empty there. Relative paths passed to
   `seoSpider.saveText` and `seoSpider.saveUrls` resolve under `outputFolder`.

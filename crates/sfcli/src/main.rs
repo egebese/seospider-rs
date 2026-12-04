@@ -1139,11 +1139,15 @@ async fn finish(
             Err(e) => eprintln!("email failed: {e}"),
         }
     }
+    for err in &crawl.errors {
+        eprintln!("crawl error: {err}");
+    }
     // console report
     if args.json {
         let value = serde_json::json!({
             "meta": crawl.meta,
             "issues": crawl.issue_counts_for(cfg),
+            "errors": crawl.errors,
             "exports": out_dir.display().to_string(),
             "brief": b.markdown,
             "report": dash_path.display().to_string(),

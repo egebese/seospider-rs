@@ -152,6 +152,7 @@ pub struct Extraction {
     pub grammar_errors: u32,
     pub language_errors: Vec<LanguageError>,
     pub checked_language: Option<String>,
+    pub language_check_error: Option<String>,
     /// Lowercased opening tags present in the *served* markup.
     pub source_missing: Vec<String>,
     pub source_head_count: u32,

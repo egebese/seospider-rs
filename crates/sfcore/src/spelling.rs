@@ -6,10 +6,12 @@
 //! language code), honouring `spellCheckEnabled`, `grammarCheckEnabled`,
 //! `ignoreWords` and `disabledGrammarRules`.
 //!
-//! When `SF_LANGUAGETOOL_URL` is set (or an explicit endpoint is passed to
-//! [`check_page_with_endpoint`]), segments are sent to a LanguageTool `/v2/check`
-//! server. Otherwise a deterministic built-in checker runs offline with zero
-//! external dependencies.
+//! Requires a LanguageTool-compatible `/v2/check` HTTP server configured via
+//! `SF_LANGUAGETOOL_URL` (or `cfg.language_tool_config.server_url`). Missing or
+//! failing servers surface an explicit error rather than silently reporting pages
+//! as clean. An English-only (`en-*`) non-parity heuristic is available only when
+//! explicitly opted in via `SF_SPELLING_HEURISTIC=1` (and still never acts as a
+//! silent fallback when a LanguageTool server is configured and fails).
 
 use crate::config::{SpellingGrammarMode, SpiderConfig};
 use crate::model::{LanguageError, LanguageErrorKind};
@@ -134,32 +136,59 @@ fn is_french(lang: &str) -> bool {
             .is_some_and(|b| b.eq_ignore_ascii_case("fr"))
 }
 
-/// Check a page's titles, meta descriptions and content text using `SF_LANGUAGETOOL_URL`
-/// when configured in the environment, or the built-in offline engine otherwise.
+fn heuristic_opted_in() -> bool {
+    std::env::var("SF_SPELLING_HEURISTIC")
+        .ok()
+        .is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+}
+
+/// Check a page's titles, meta descriptions and content text against the configured
+/// LanguageTool server (`cfg.language_tool_config.server_url` or `SF_LANGUAGETOOL_URL`).
+///
+/// Fails closed if spelling/grammar checking is enabled without a LanguageTool server,
+/// unless the user explicitly opts into the non-parity English-only heuristic via
+/// `SF_SPELLING_HEURISTIC=1`. Never silently falls back to heuristics when a configured
+/// LanguageTool server errors.
 pub async fn check_page(
     titles: &[String],
     meta_descriptions: &[String],
     content: &str,
     html_lang: Option<&str>,
     cfg: &SpiderConfig,
-) -> CheckOutcome {
-    let endpoint = std::env::var("SF_LANGUAGETOOL_URL")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    check_page_with_endpoint(
+) -> Result<CheckOutcome, String> {
+    let endpoint = cfg
+        .language_tool_config
+        .server_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            std::env::var("SF_LANGUAGETOOL_URL")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        });
+    check_page_with_options(
         titles,
         meta_descriptions,
         content,
         html_lang,
         cfg,
         endpoint.as_deref(),
+        heuristic_opted_in(),
     )
     .await
 }
 
-/// Check a page's titles, meta descriptions and content text with an optional explicit
-/// LanguageTool HTTP base URL (e.g. `http://127.0.0.1:8081`).
+/// Check a page's titles, meta descriptions and content text against an explicit
+/// LanguageTool HTTP base URL (e.g. `http://127.0.0.1:8081`), failing closed if
+/// no endpoint is provided or if the server returns an error.
 pub async fn check_page_with_endpoint(
     titles: &[String],
     meta_descriptions: &[String],
@@ -167,16 +196,62 @@ pub async fn check_page_with_endpoint(
     html_lang: Option<&str>,
     cfg: &SpiderConfig,
     endpoint: Option<&str>,
-) -> CheckOutcome {
+) -> Result<CheckOutcome, String> {
+    check_page_with_options(
+        titles,
+        meta_descriptions,
+        content,
+        html_lang,
+        cfg,
+        endpoint,
+        false,
+    )
+    .await
+}
+
+/// Check a page with explicit endpoint and heuristic opt-in controls.
+///
+/// - When `endpoint` is `Some(url)`, sends segments to `{url}/v2/check` and returns
+///   any transport/HTTP/decode error directly (never falling back to heuristics).
+/// - When `endpoint` is `None` and `allow_heuristic` is `false`, returns an error
+///   explaining that a LanguageTool server is required.
+/// - When `endpoint` is `None` and `allow_heuristic` is `true`, runs the non-parity
+///   built-in English (`en-*`) heuristic and returns an error for non-English languages
+///   instead of silently reporting them clean.
+pub async fn check_page_with_options(
+    titles: &[String],
+    meta_descriptions: &[String],
+    content: &str,
+    html_lang: Option<&str>,
+    cfg: &SpiderConfig,
+    endpoint: Option<&str>,
+    allow_heuristic: bool,
+) -> Result<CheckOutcome, String> {
     let check_spelling = cfg.spell_check_active();
     let check_grammar = cfg.grammar_check_active();
     let language = resolve_language(html_lang, cfg);
 
     if !check_spelling && !check_grammar {
-        return CheckOutcome {
+        return Ok(CheckOutcome {
             language,
             ..Default::default()
-        };
+        });
+    }
+
+    let endpoint = endpoint.map(str::trim).filter(|s| !s.is_empty());
+
+    if endpoint.is_none() {
+        if !allow_heuristic {
+            return Err(
+                "spelling/grammar checking requires a LanguageTool server (set SF_LANGUAGETOOL_URL); set SF_SPELLING_HEURISTIC=1 to opt into the non-parity English-only heuristic"
+                    .to_string(),
+            );
+        }
+        if !is_english(&language) {
+            return Err(format!(
+                "opt-in spelling/grammar heuristic supports English (en-*) only, not '{language}'; set SF_LANGUAGETOOL_URL for LanguageTool support"
+            ));
+        }
     }
 
     let mut segments: Vec<(&'static str, &str)> = Vec::new();
@@ -206,14 +281,14 @@ pub async fn check_page_with_endpoint(
     }
 
     if segments.is_empty() {
-        return CheckOutcome {
+        return Ok(CheckOutcome {
             language,
             ..Default::default()
-        };
+        });
     }
 
-    if let Some(base_url) = endpoint.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Ok(outcome) = check_via_languagetool(
+    if let Some(base_url) = endpoint {
+        return check_via_languagetool(
             base_url,
             &segments,
             &language,
@@ -221,13 +296,16 @@ pub async fn check_page_with_endpoint(
             check_grammar,
             cfg,
         )
-        .await
-        {
-            return outcome;
-        }
+        .await;
     }
 
-    check_segments_offline(&segments, &language, check_spelling, check_grammar, cfg)
+    Ok(check_segments_offline(
+        &segments,
+        &language,
+        check_spelling,
+        check_grammar,
+        cfg,
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1759,51 +1837,97 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn offline_checker_distinguishes_clean_spelling_and_grammar() {
+    async fn missing_endpoint_fails_closed_by_default() {
         let cfg = SpiderConfig {
             spelling_and_grammar_mode: SpellingGrammarMode::Auto,
             ..Default::default()
         };
 
-        let clean = check_page_with_endpoint(
+        let err = check_page_with_endpoint(
+            &["Welcme Home".into()],
+            &[],
+            "We recieve orders daily.",
+            Some("en-US"),
+            &cfg,
+            None,
+        )
+        .await
+        .expect_err("must fail closed without a LanguageTool server");
+        assert!(
+            err.contains("SF_LANGUAGETOOL_URL"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn opt_in_heuristic_distinguishes_english_and_rejects_other_languages() {
+        let cfg = SpiderConfig {
+            spelling_and_grammar_mode: SpellingGrammarMode::Auto,
+            ..Default::default()
+        };
+
+        let clean = check_page_with_options(
             &["Welcome to Our Site".into()],
             &["We build fast, reliable software for modern engineering teams.".into()],
             "Every page has clear titles, accurate descriptions, and an HTML document.",
             Some("en-US"),
             &cfg,
             None,
+            true,
         )
-        .await;
+        .await
+        .expect("en-US heuristic succeeds");
         assert_eq!(clean.spelling_errors, 0, "clean errors: {:?}", clean.errors);
         assert_eq!(clean.grammar_errors, 0, "clean errors: {:?}", clean.errors);
 
-        let misspelt = check_page_with_endpoint(
+        let misspelt = check_page_with_options(
             &["Welcme Home".into()],
             &["We recieve orders daily.".into()],
             "This artical has seperate paragraphs.",
             Some("en-US"),
             &cfg,
             None,
+            true,
         )
-        .await;
+        .await
+        .expect("en-US heuristic succeeds");
         assert_eq!(misspelt.spelling_errors, 4);
         assert_eq!(misspelt.grammar_errors, 0);
 
-        let grammar = check_page_with_endpoint(
+        let grammar = check_page_with_options(
             &["Clean Title".into()],
             &["Clean description.".into()],
             "We saw a apple on the the table. We should of checked.",
             Some("en-US"),
             &cfg,
             None,
+            true,
         )
-        .await;
+        .await
+        .expect("en-US heuristic succeeds");
         assert_eq!(grammar.spelling_errors, 0);
         assert_eq!(grammar.grammar_errors, 3);
+
+        // Non-English page must error rather than silently reporting clean.
+        let fr_err = check_page_with_options(
+            &["Bonjour".into()],
+            &[],
+            "Bienvenue sur notre site web.",
+            Some("fr-FR"),
+            &cfg,
+            None,
+            true,
+        )
+        .await
+        .expect_err("heuristic must reject non-English languages");
+        assert!(
+            fr_err.contains("fr-FR") && fr_err.contains("SF_LANGUAGETOOL_URL"),
+            "unexpected non-English error: {fr_err}"
+        );
     }
 
     #[tokio::test]
-    async fn ignore_words_and_disabled_rules_are_honoured() {
+    async fn opt_in_heuristic_honours_ignore_words_and_disabled_rules() {
         let mut cfg = SpiderConfig::default();
         cfg.language_tool_config.spell_check_enabled = true;
         cfg.language_tool_config.grammar_check_enabled = true;
@@ -1815,15 +1939,17 @@ mod tests {
             .disabled_grammar_rules
             .insert("en-US".into(), vec!["EN_A_VS_AN".into()]);
 
-        let res = check_page_with_endpoint(
+        let res = check_page_with_options(
             &[],
             &[],
             "We recieve mail. Recieve it now. We saw a apple on the the desk.",
             Some("en-US"),
             &cfg,
             None,
+            true,
         )
-        .await;
+        .await
+        .expect("heuristic succeeds");
         assert_eq!(
             res.spelling_errors, 0,
             "ignored word should not fire: {:?}",

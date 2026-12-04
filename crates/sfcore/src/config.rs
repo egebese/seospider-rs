@@ -183,6 +183,11 @@ pub struct LanguageToolConfig {
     pub ignore_words: IgnoreWordsConfig,
     pub disabled_grammar_rules: BTreeMap<String, Vec<String>>,
     pub language_mode_data: LanguageModeData,
+    /// Optional runtime override for the LanguageTool HTTP server base URL
+    /// (equivalent to `SF_LANGUAGETOOL_URL`). Not part of Screaming Frog's
+    /// serialized `.seospiderconfig` schema.
+    #[serde(skip)]
+    pub server_url: Option<String>,
 }
 
 impl Default for LanguageToolConfig {
@@ -201,6 +206,7 @@ impl Default for LanguageToolConfig {
             ignore_words: IgnoreWordsConfig::default(),
             disabled_grammar_rules: disabled,
             language_mode_data: LanguageModeData::default(),
+            server_url: None,
         }
     }
 }

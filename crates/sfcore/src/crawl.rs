@@ -306,18 +306,25 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                     }
                                 }
                                 if cfg.spelling_and_grammar_active() {
-                                    let outcome = crate::spelling::check_page(
+                                    match crate::spelling::check_page(
                                         &ex.titles,
                                         &ex.meta_descriptions,
                                         &ex.text,
                                         ex.html_lang.as_deref(),
                                         &cfg,
                                     )
-                                    .await;
-                                    ex.spelling_errors = outcome.spelling_errors;
-                                    ex.grammar_errors = outcome.grammar_errors;
-                                    ex.language_errors = outcome.errors;
-                                    ex.checked_language = Some(outcome.language);
+                                    .await
+                                    {
+                                        Ok(outcome) => {
+                                            ex.spelling_errors = outcome.spelling_errors;
+                                            ex.grammar_errors = outcome.grammar_errors;
+                                            ex.language_errors = outcome.errors;
+                                            ex.checked_language = Some(outcome.language);
+                                        }
+                                        Err(err) => {
+                                            ex.language_check_error = Some(err);
+                                        }
+                                    }
                                 }
                                 Some(ex)
                             } else {
@@ -963,6 +970,12 @@ fn handle_result(
 
     let mut discovered_links: Vec<ExtractedLink> = Vec::new();
     if let Some(ex) = extraction {
+        if let Some(err) = ex.language_check_error.clone() {
+            let msg = format!("spelling/grammar: {err}");
+            if !state.errors.contains(&msg) {
+                state.errors.push(msg);
+            }
+        }
         discovered_links = apply_extraction(&mut page, &res, ex, cfg);
         if let Some(js) = page.js.as_ref() {
             let served_text_len = page.word_count.unwrap_or(0);

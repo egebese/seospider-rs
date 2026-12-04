@@ -528,6 +528,89 @@ fn cli_does_not_clobber_config_booleans_and_honours_database_path() {
     );
 }
 
+fn serve_mock_languagetool() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind lt");
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 8192];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+            let text = body_str
+                .split('&')
+                .find_map(|pair| {
+                    let (k, v) = pair.split_once('=')?;
+                    (k == "text").then_some(v)
+                })
+                .unwrap_or("")
+                .replace('+', " ")
+                .replace("%20", " ");
+
+            let mut matches = Vec::new();
+            for (needle, rule_id, issue_type, cat, msg, repl) in [
+                (
+                    "Welcme",
+                    "MORFOLOGIK_RULE_EN_US",
+                    "misspelling",
+                    "TYPOS",
+                    "Possible spelling mistake found.",
+                    "Welcome",
+                ),
+                (
+                    "recieve",
+                    "MORFOLOGIK_RULE_EN_US",
+                    "misspelling",
+                    "TYPOS",
+                    "Possible spelling mistake found.",
+                    "receive",
+                ),
+                (
+                    "a apple",
+                    "EN_A_VS_AN",
+                    "misspelling_no",
+                    "MISC",
+                    "Use 'an' instead of 'a'.",
+                    "an apple",
+                ),
+                (
+                    "the the",
+                    "ENGLISH_WORD_REPEAT_RULE",
+                    "duplication",
+                    "MISC",
+                    "Repeated word.",
+                    "the",
+                ),
+            ] {
+                if let Some(pos) = text.find(needle) {
+                    let char_offset = text[..pos].chars().count();
+                    matches.push(serde_json::json!({
+                        "message": msg,
+                        "offset": char_offset,
+                        "length": needle.chars().count(),
+                        "replacements": [{ "value": repl }],
+                        "rule": {
+                            "id": rule_id,
+                            "issueType": issue_type,
+                            "category": { "id": cat }
+                        }
+                    }));
+                }
+            }
+            let payload = serde_json::json!({ "matches": matches }).to_string();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{payload}",
+                payload.len()
+            );
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    format!("http://{addr}")
+}
+
 #[test]
 fn cli_spelling_flag_populates_language_errors_and_reports() {
     let dir = sfcore::tempdir::TempDir::new("cli-spelling");
@@ -544,9 +627,12 @@ fn cli_spelling_flag_populates_language_errors_and_reports() {
                <body><p>We recieve orders and saw a apple on the the desk.</p></body></html>"#,
         ),
     ]);
+    let lt_url = serve_mock_languagetool();
 
     let out = dir.join("out");
     let run = Command::new(binary())
+        .env("SF_LANGUAGETOOL_URL", &lt_url)
+        .env_remove("SF_SPELLING_HEURISTIC")
         .args([
             "--crawl",
             &base,
@@ -568,6 +654,7 @@ fn cli_spelling_flag_populates_language_errors_and_reports() {
     );
 
     let crawl = sfcore::store::load_crawl_file(&out.join("crawl.json.gz")).expect("load crawl");
+    assert!(crawl.errors.is_empty(), "errors: {:?}", crawl.errors);
     let bad = crawl
         .by_url(&format!("{base}bad"))
         .expect("/bad page must be crawled");
@@ -595,4 +682,36 @@ fn cli_spelling_flag_populates_language_errors_and_reports() {
     let report_csv =
         std::fs::read_to_string(out.join("language_error.csv")).expect("language_error.csv");
     assert!(report_csv.contains(&format!("{base}bad,2,2,4,en-US")));
+
+    // Without SF_LANGUAGETOOL_URL, --spelling must fail closed and surface the missing server error.
+    let out_missing = dir.join("out-missing");
+    let run_missing = Command::new(binary())
+        .env_remove("SF_LANGUAGETOOL_URL")
+        .env_remove("SF_SPELLING_HEURISTIC")
+        .args([
+            "--crawl",
+            &base,
+            "--spelling",
+            "--save-crawl",
+            "--output-folder",
+            &out_missing.to_string_lossy(),
+        ])
+        .output()
+        .expect("run sf --spelling without LT");
+    assert!(run_missing.status.success());
+    let stderr_missing = String::from_utf8_lossy(&run_missing.stderr);
+    assert!(
+        stderr_missing.contains("SF_LANGUAGETOOL_URL"),
+        "missing LanguageTool must be surfaced on stderr, got: {stderr_missing}"
+    );
+    let crawl_missing = sfcore::store::load_crawl_file(&out_missing.join("crawl.json.gz"))
+        .expect("load missing crawl");
+    assert!(
+        crawl_missing
+            .errors
+            .iter()
+            .any(|e| e.contains("SF_LANGUAGETOOL_URL")),
+        "missing LanguageTool must be recorded in crawl.errors: {:?}",
+        crawl_missing.errors
+    );
 }
