@@ -94,6 +94,12 @@ struct State {
     /// URLs queued per host, for `limitPerSubdomain`.
     subdomain_counts: HashMap<String, u32>,
     errors: Vec<String>,
+    mode: CrawlMode,
+    /// URLs the user asked for by name: the start URLs, the list, the entries of a sitemap in
+    /// Sitemap mode, and whatever one of those redirects to. Their links are in scope whatever
+    /// their host. "Internal" cannot stand in for this, because it is measured against the
+    /// first start URL alone: in a list spanning two sites the second site is external.
+    supplied: HashSet<String>,
 }
 
 pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn>) -> Crawl {
@@ -140,6 +146,8 @@ pub async fn run_until(
         depth_counts: HashMap::new(),
         subdomain_counts: HashMap::new(),
         errors: Vec::new(),
+        mode,
+        supplied: HashSet::new(),
     };
 
     let report = |p: Progress| {
@@ -598,6 +606,7 @@ async fn collect_start_urls(cfg: &SpiderConfig, mode: CrawlMode, state: &mut Sta
             if !hosts.contains(&origin) {
                 hosts.push(origin);
             }
+            state.supplied.insert(norm.clone());
             if !state.seen.contains(&norm) {
                 state
                     .queued
@@ -733,6 +742,9 @@ fn handle_sitemap(
         for u in &parsed.urls {
             let loc = urls::rewrite(&u.loc, &cfg.url_rewriting);
             *state.sitemap_urls.entry(loc.clone()).or_insert(0) += 1;
+            if state.mode == CrawlMode::Sitemap {
+                state.supplied.insert(loc.clone());
+            }
             if cfg.crawl_sitemaps && !state.seen.contains(&loc) {
                 let mut t = Task::new(&loc, 1, Discovery::Sitemap, TaskKind::Document);
                 if let Some(host) = Url::parse(&loc)
@@ -1046,6 +1058,15 @@ fn handle_result(
         }
     }
 
+    // A supplied URL that redirects, by header or by meta refresh, is still the URL the user
+    // asked about when it arrives.
+    let supplied = state.supplied.contains(&task.url);
+    if supplied {
+        if let Some(target) = &page.redirect_url {
+            state.supplied.insert(target.clone());
+        }
+    }
+
     let start_host = cfg
         .start_url()
         .and_then(|s| Url::parse(s).ok())
@@ -1053,12 +1074,13 @@ fn handle_result(
 
     // record & queue discovered links
     //
-    // Only an internal page's links: an external URL is requested so its response can be
-    // reported ("Check External Links"), and the crawl does not continue from it. Without the
-    // check its scripts and links were queued like any internal page's, and every external page
-    // reached that way queued its own, so a crawl walked off the site it was asked to audit.
-    if page.is_internal && page.kind == ContentKind::Html && (200..300).contains(&page.status_code)
-    {
+    // Only for a page in scope: an internal one, or one the user supplied. A URL the crawl found
+    // on another site is requested so its response can be reported ("Check External Links"),
+    // and the crawl does not continue from it. Without the check its scripts and links were
+    // queued like any internal page's, and every external page reached that way queued its own,
+    // so a crawl walked off the site it was asked to audit.
+    let in_scope = page.is_internal || supplied;
+    if in_scope && page.kind == ContentKind::Html && (200..300).contains(&page.status_code) {
         // `maxLinks`: "Most links read from one page, counting every type: hyperlinks, head
         // links, images, CSS, JavaScript, iframes. Links past it are neither stored nor crawled."
         if cfg.max_links_per_url > 0 && discovered_links.len() > cfg.max_links_per_url as usize {
@@ -1099,7 +1121,7 @@ fn handle_result(
     // `extractPDFLinks`: a PDF's own hyperlinks are outlinks of that URL, so they are stored and
     // crawled like any other. They arrive here rather than through `discovered_links` because
     // that path is the markup extractor, which only runs for HTML.
-    if page.is_internal && !page.pdf_links.is_empty() {
+    if in_scope && !page.pdf_links.is_empty() {
         for l in page.pdf_links.clone() {
             let resolved = Url::parse(&page.address)
                 .ok()

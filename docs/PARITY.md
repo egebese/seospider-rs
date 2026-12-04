@@ -1168,9 +1168,19 @@ a fixture exposed:
     on that external page were queued like any internal page's, so a crawl requested another
     site's scripts and continued from every external page it reached. Measured on a fixture: a
     page linking to one external URL also requested that URL's `/partner.js` and
-    `/partner-deeper`. Links are now recorded and queued for internal pages only
+    `/partner-deeper`. Links are now recorded and queued only for a page in scope
     (`an_external_page_is_checked_and_its_own_links_are_not_followed`); a `nofollow` external
     link was already left alone and the same test pins that.
+
+    "In scope" is not "internal". The first version of this fix gated on `is_internal`, which
+    is measured against the first start URL alone, so in a list of URLs on two sites the
+    second site's URLs were external and lost the outlinks and resources the user had asked
+    about; a second sitemap in Sitemap mode did the same. A page is in scope when it is
+    internal *or* the user supplied it: a start URL, a list URL, an entry of a sitemap in
+    Sitemap mode, or the page one of those redirects to. A sitemap entry on another site in a
+    spider crawl is a URL the crawl found, and stays a dead end
+    (`a_listed_url_on_another_site_keeps_its_links`,
+    `a_supplied_sitemaps_url_on_another_site_keeps_its_links`).
 74. **The desktop grid showed twelve fields this port chose, for every tab.** The export of the
     same tab wrote the tab's own columns, so the screen and the CSV disagreed. The grid is now
     `exports::tab_rows`, paged, sorted and searched on the server; numbers sort as numbers

@@ -2248,3 +2248,197 @@ async fn an_external_page_is_checked_and_its_own_links_are_not_followed() {
         "a nofollow external link was requested; crawled {requested:?}"
     );
 }
+
+/// One server under two names, so a fixture can have "another site" without DNS: `127.0.0.1`
+/// and `localhost`. `/r` redirects to `/r-final`; every other path is looked up in `pages`.
+async fn two_host_site(pages: fn(&str, &str) -> Vec<(&'static str, String)>) -> (String, String) {
+    use axum::response::IntoResponse;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (site, other) = (
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    );
+    let table: HashMap<&'static str, String> = pages(&site, &other).into_iter().collect();
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let path = req.uri().path().to_string();
+        let body = table.get(path.as_str()).cloned();
+        async move {
+            match body {
+                Some(body) if path.ends_with(".xml") => {
+                    ([("content-type", "application/xml")], body).into_response()
+                }
+                Some(body) => axum::response::Html(body).into_response(),
+                None if path == "/r" => axum::response::Redirect::to("/r-final").into_response(),
+                None if path.ends_with(".js") => {
+                    ([("content-type", "text/javascript")], "console.log(1)").into_response()
+                }
+                None => axum::http::StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    });
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (site, other)
+}
+
+fn links_from<'a>(crawl: &'a Crawl, from: &str) -> Vec<&'a str> {
+    let mut to: Vec<&str> = crawl
+        .links
+        .iter()
+        .filter(|l| l.from == from)
+        .map(|l| l.to.as_str())
+        .collect();
+    to.sort_unstable();
+    to
+}
+
+/// A URL the user supplied is in scope whatever its host.
+///
+/// "Internal" is measured against the first start URL only, so in a list of URLs on several
+/// sites every URL after the first site is external by that measure. Stopping the crawl at
+/// external pages therefore dropped the outlinks and resources of URLs the user had asked for by
+/// name. What must stop is the walk from a page the crawl *found* off the site: a supplied URL,
+/// and the page a supplied URL redirects to, keep their links.
+#[tokio::test]
+async fn a_listed_url_on_another_site_keeps_its_links() {
+    let (site, other) = two_host_site(|_, _| {
+        vec![
+            (
+                "/a",
+                format!(r#"{HEAD}<a href="/a-next">next</a></body></html>"#),
+            ),
+            ("/a-next", format!("{HEAD}</body></html>")),
+            (
+                "/b",
+                format!(
+                    r#"{HEAD}<script src="/b.js"></script><a href="/b-next">next</a></body></html>"#
+                ),
+            ),
+            (
+                "/b-next",
+                format!(r#"{HEAD}<a href="/b-deeper">deeper</a></body></html>"#),
+            ),
+            ("/b-deeper", format!("{HEAD}</body></html>")),
+            (
+                "/r-final",
+                format!(r#"{HEAD}<a href="/r-linked">linked</a></body></html>"#),
+            ),
+            ("/r-linked", format!("{HEAD}</body></html>")),
+        ]
+    })
+    .await;
+
+    let crawl = crawl::run(
+        SpiderConfig {
+            start_urls: vec![format!("{site}/a")],
+            list_mode_urls: vec![format!("{other}/b"), format!("{other}/r")],
+            ..SpiderConfig::default()
+        },
+        CrawlMode::List,
+        None,
+    )
+    .await;
+    let mut requested: Vec<&str> = crawl.pages.iter().map(|p| p.address.as_str()).collect();
+    requested.sort_unstable();
+
+    assert_eq!(
+        links_from(&crawl, &format!("{other}/b")),
+        [format!("{other}/b-next"), format!("{other}/b.js")],
+        "the listed URL on the second site lost its outlinks; crawled {requested:?}"
+    );
+    assert!(
+        crawl.by_url(&format!("{other}/b.js")).is_some(),
+        "the listed URL's script was not requested; crawled {requested:?}"
+    );
+    assert_eq!(
+        links_from(&crawl, &format!("{other}/r-final")),
+        [format!("{other}/r-linked")],
+        "the page a listed URL redirects to lost its outlinks; crawled {requested:?}"
+    );
+
+    // The pages those links lead to were found, not supplied: checked, and no further.
+    assert!(
+        crawl.by_url(&format!("{other}/b-next")).is_some(),
+        "the listed URL's link was not checked; crawled {requested:?}"
+    );
+    assert!(
+        crawl.by_url(&format!("{other}/b-deeper")).is_none(),
+        "the crawl walked on from a page it found off the site; crawled {requested:?}"
+    );
+}
+
+/// The URLs of a sitemap the user supplied are supplied URLs; the URLs of a sitemap the crawl
+/// came across are not.
+///
+/// Sitemap mode measures "internal" against the first sitemap's host, so a second sitemap on
+/// another site listed only "external" URLs, and they lost their links. In a spider crawl the
+/// same sitemap entry is a URL found off the site, and the crawl must not continue from it.
+#[tokio::test]
+async fn a_supplied_sitemaps_url_on_another_site_keeps_its_links() {
+    let pages = |_: &str, other: &str| {
+        vec![
+            ("/", format!("{HEAD}</body></html>")),
+            (
+                "/sitemap.xml",
+                format!(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{other}/listed</loc></url></urlset>"#
+                ),
+            ),
+            (
+                "/listed",
+                format!(r#"{HEAD}<a href="/listed-next">next</a></body></html>"#),
+            ),
+            ("/listed-next", format!("{HEAD}</body></html>")),
+        ]
+    };
+
+    let (site, other) = two_host_site(pages).await;
+    let sitemap_mode = crawl::run(
+        SpiderConfig {
+            start_urls: vec![format!("{site}/sitemap.xml")],
+            sitemap_urls: vec![format!("{site}/sitemap.xml")],
+            crawl_sitemaps: true,
+            crawl_specified_sitemaps: true,
+            ..SpiderConfig::default()
+        },
+        CrawlMode::Sitemap,
+        None,
+    )
+    .await;
+    assert_eq!(
+        links_from(&sitemap_mode, &format!("{other}/listed")),
+        [format!("{other}/listed-next")],
+        "a URL from the supplied sitemap lost its outlinks; crawled {:?}",
+        sitemap_mode
+            .pages
+            .iter()
+            .map(|p| &p.address)
+            .collect::<Vec<_>>()
+    );
+
+    let (site, other) = two_host_site(pages).await;
+    let spider = crawl::run(
+        SpiderConfig {
+            start_urls: vec![format!("{site}/")],
+            sitemap_urls: vec![format!("{site}/sitemap.xml")],
+            crawl_sitemaps: true,
+            crawl_specified_sitemaps: true,
+            ..SpiderConfig::default()
+        },
+        CrawlMode::Spider,
+        None,
+    )
+    .await;
+    assert!(
+        spider.by_url(&format!("{other}/listed")).is_some(),
+        "the sitemap's URL was not requested in the spider crawl"
+    );
+    assert!(
+        links_from(&spider, &format!("{other}/listed")).is_empty()
+            && spider.by_url(&format!("{other}/listed-next")).is_none(),
+        "a spider crawl continued from a URL on another site that a sitemap listed"
+    );
+}
