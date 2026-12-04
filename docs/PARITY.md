@@ -520,6 +520,31 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     slice); cloning per annotation fails with "the single page must be decoded once: left 300,
     right 1".
 
+76. **Five flags were accepted and never read, and six config keys were unreachable.** An audit
+    of the fields nothing outside `config.rs` mentions found `crawlMobileAltLinks`,
+    `extractImgSrcSet`, `storeUncrawlableLinks`, `crawlInvalidLinks` and an invented
+    `extractPagination` that does not exist in the distribution at all - all parsed, all inert.
+    Two were unreachable a second way: the fields were named `crawl_uncrawlable_links` and
+    `extract_images_from_srcset` with no `serde` rename, so a real configuration file's
+    `storeUncrawlableLinks` / `extractImgSrcSet` keys were silently ignored. Now:
+
+    - `storeUncrawlableLinks` gates the stored `Uncrawlable` link rows, which is what
+      "Pages With Uncrawlable Internal Outlinks" reads.
+    - `crawlMobileAltLinks` gates the mobile annotation collected from
+      `<link rel="alternate" media="...max-width...">`.
+    - `extractImgSrcSet` gates srcset candidates outside RENDER; RENDER keeps them, because that
+      markup is what Chrome loaded.
+    - `crawlInvalidLinks` was not only ignored, the behaviour was inverted: a `hppt://` link was
+      kept and requested even with the flag off, and `tel:` / `mailto:` links were stored although
+      the key says "dropped either way". A misspelt scheme is now dropped unless the flag is on,
+      and a known non-HTTP scheme is dropped always.
+    - `extractPagination` is gone: the distribution has no such key.
+
+    Each gate has a test that flips it and asserts the crawl or the extraction actually differs;
+    re-adding the old code fails all four (`with crawlInvalidLinks off the invalid link is
+    dropped`, `with storeUncrawlableLinks off, nothing search engines skip may be stored`, and
+    so on).
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

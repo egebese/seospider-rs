@@ -314,10 +314,22 @@ pub struct SpiderConfig {
     pub crawl_sitemaps: bool,
     pub auto_discover_sitemaps: bool,
     pub crawl_specified_sitemaps: bool,
+    /// `crawlInvalidLinks`: "Crawls links that are not valid URLs, such as
+    /// hppt://example.com, as written, rather than dropping them."
+    #[serde(rename = "crawlInvalidLinks")]
     pub crawl_invalid_links: bool,
     pub crawl_fragment_identifiers: bool,
-    pub extract_images_from_srcset: bool,
-    pub crawl_uncrawlable_links: bool,
+    /// `extractImgSrcSet`: "Reads every srcset candidate on <img> and
+    /// <picture><source> as an image link. When false, only crawlerMode RENDER
+    /// reads any, and only those Chrome loads."
+    #[serde(rename = "extractImgSrcSet")]
+    pub extract_img_srcset: bool,
+    /// `storeUncrawlableLinks`: "Stores URLs found where search engines do not
+    /// follow links: href on elements other than a, area, link and base, onclick
+    /// navigation, Angular routerLink, and URLs inside javascript: hrefs. The
+    /// Links filter Pages With Uncrawlable Internal Outlinks needs it."
+    #[serde(rename = "storeUncrawlableLinks")]
+    pub store_uncrawlable_links: bool,
 
     // ---------- scope ----------
     pub crawl_outside_start_folder: bool,
@@ -375,7 +387,6 @@ pub struct SpiderConfig {
     pub extract_x_robots_tag: bool,
     pub extract_canonicals: bool,
     pub extract_hreflang: bool,
-    pub extract_pagination: bool,
     pub extract_social_meta_tags: bool,
     pub extract_http_header: bool,
     pub extract_cookies: bool,
@@ -550,8 +561,8 @@ impl Default for SpiderConfig {
             crawl_specified_sitemaps: true,
             crawl_invalid_links: false,
             crawl_fragment_identifiers: false,
-            extract_images_from_srcset: false,
-            crawl_uncrawlable_links: true,
+            extract_img_srcset: false,
+            store_uncrawlable_links: true,
 
             crawl_outside_start_folder: false,
             check_links_outside_folder: false,
@@ -606,7 +617,6 @@ impl Default for SpiderConfig {
             extract_x_robots_tag: true,
             extract_canonicals: true,
             extract_hreflang: true,
-            extract_pagination: true,
             extract_social_meta_tags: true,
             extract_http_header: true,
             extract_cookies: true,

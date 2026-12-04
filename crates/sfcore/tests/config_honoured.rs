@@ -1038,3 +1038,155 @@ async fn a_pdf_link_is_crawled_only_when_the_key_is_on() {
 
     server.abort();
 }
+
+/// `storeUncrawlableLinks` decides whether links search engines do not follow are stored.
+///
+/// "Stores URLs found where search engines do not follow links: href on elements other than a,
+/// area, link and base, onclick navigation, Angular routerLink, and URLs inside javascript:
+/// hrefs. The Links filter Pages With Uncrawlable Internal Outlinks needs it."
+#[tokio::test]
+async fn store_uncrawlable_links_decides_whether_uncrawlable_links_are_stored() {
+    let site: Site = vec![(
+        "/",
+        "text/html",
+        format!("{HEAD}<div onclick=\"location.href='/next'\">go</div></body></html>").into_bytes(),
+    )];
+    let uncrawlable = |c: &Crawl| {
+        c.links
+            .iter()
+            .filter(|l| l.link_type == "Uncrawlable")
+            .count()
+    };
+    let (on, base) = crawl_with(site.clone(), |c| c.store_uncrawlable_links = true).await;
+    let (off, _) = crawl_with(site, |c| c.store_uncrawlable_links = false).await;
+    assert!(
+        uncrawlable(&on) >= 1,
+        "with storeUncrawlableLinks on, the onclick target must be a stored link: {:?}",
+        on.links
+            .iter()
+            .map(|l| (&l.to, &l.link_type))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        uncrawlable(&off),
+        0,
+        "with storeUncrawlableLinks off, nothing search engines skip may be stored (site {base})"
+    );
+}
+
+/// `crawlMobileAltLinks` decides whether the mobile annotation is collected.
+#[test]
+fn crawl_mobile_alternate_decides_whether_the_mobile_annotation_is_recorded() {
+    let html = "<html><head><link rel=\"alternate\" media=\"screen and (max-width: 640px)\" \
+                href=\"/mobile\"></head><body>hi</body></html>";
+    let base = url::Url::parse("http://example.com/").unwrap();
+    let on = sfcore::extract::parse(
+        html,
+        &base,
+        &SpiderConfig {
+            crawl_mobile_alternate: true,
+            ..SpiderConfig::default()
+        },
+    );
+    let off = sfcore::extract::parse(
+        html,
+        &base,
+        &SpiderConfig {
+            crawl_mobile_alternate: false,
+            ..SpiderConfig::default()
+        },
+    );
+    assert_eq!(
+        on.mobile_alternate,
+        vec!["/mobile".to_string()],
+        "with crawlMobileAltLinks on the annotation is recorded"
+    );
+    assert!(
+        off.mobile_alternate.is_empty(),
+        "with crawlMobileAltLinks off the annotation is dropped"
+    );
+}
+
+/// `extractImgSrcSet` decides whether every srcset candidate becomes an image link.
+///
+/// "When false, only crawlerMode RENDER reads any, and only those Chrome loads."
+#[test]
+fn extract_img_srcset_decides_whether_srcset_candidates_are_image_links() {
+    let html = "<html><body><img src=\"/a.png\" srcset=\"/b.png 2x, /c.png 3x\" alt=\"x\">\
+                </body></html>";
+    let base = url::Url::parse("http://example.com/").unwrap();
+    let candidates = |cfg: &SpiderConfig| {
+        sfcore::extract::parse(html, &base, cfg)
+            .images
+            .iter()
+            .filter(|i| i.from_srcset)
+            .count()
+    };
+    let cfg = |on: bool, mode| SpiderConfig {
+        extract_img_srcset: on,
+        crawler_mode: mode,
+        ..SpiderConfig::default()
+    };
+    assert_eq!(
+        candidates(&cfg(false, sfcore::config::CrawlerMode::Standard)),
+        0,
+        "with extractImgSrcSet off and STANDARD mode, srcset is not read"
+    );
+    assert_eq!(
+        candidates(&cfg(true, sfcore::config::CrawlerMode::Standard)),
+        2,
+        "with extractImgSrcSet on, both candidates are image links"
+    );
+    assert_eq!(
+        candidates(&cfg(false, sfcore::config::CrawlerMode::Render)),
+        2,
+        "RENDER reads srcset regardless: that markup is what Chrome loaded"
+    );
+}
+
+/// `crawlInvalidLinks` decides whether a misspelt scheme is kept; a known scheme goes either way.
+#[test]
+fn crawl_invalid_links_decides_whether_a_misspelt_scheme_is_kept() {
+    let html = "<html><body>\
+        <a href=\"hppt://example.com/page\">bad scheme</a>\
+        <a href=\"tel:+441234\">call</a>\
+        <a href=\"mailto:a@b.c\">mail</a>\
+        <a href=\"/ok\">fine</a>\
+        </body></html>";
+    let base = url::Url::parse("http://example.com/").unwrap();
+    let targets = |cfg: &SpiderConfig| {
+        sfcore::extract::parse(html, &base, cfg)
+            .links
+            .iter()
+            .map(|l| l.to.clone())
+            .collect::<Vec<_>>()
+    };
+    let off = targets(&SpiderConfig {
+        crawl_invalid_links: false,
+        ..SpiderConfig::default()
+    });
+    assert!(
+        !off.iter().any(|t| t.starts_with("hppt:")),
+        "with crawlInvalidLinks off the invalid link is dropped: {off:?}"
+    );
+    let on = targets(&SpiderConfig {
+        crawl_invalid_links: true,
+        ..SpiderConfig::default()
+    });
+    assert!(
+        on.iter().any(|t| t.starts_with("hppt://example.com/page")),
+        "with crawlInvalidLinks on the invalid link is kept as written: {on:?}"
+    );
+    for list in [&off, &on] {
+        assert!(
+            !list
+                .iter()
+                .any(|t| t.starts_with("tel:") || t.starts_with("mailto:")),
+            "a known non-HTTP scheme is dropped either way: {list:?}"
+        );
+        assert!(
+            list.iter().any(|t| t == "http://example.com/ok"),
+            "a valid link survives: {list:?}"
+        );
+    }
+}

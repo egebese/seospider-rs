@@ -192,6 +192,15 @@ fn is_nofollow(rel: Option<&str>) -> bool {
     .unwrap_or(false)
 }
 
+/// Candidates for the image links, or none when `extractImgSrcSet` is off outside RENDER mode.
+fn srcset_candidates(srcset: &str, read_srcset: bool) -> Vec<String> {
+    if read_srcset {
+        parse_srcset(srcset)
+    } else {
+        Vec::new()
+    }
+}
+
 fn parse_srcset(srcset: &str) -> Vec<String> {
     srcset
         .split(',')
@@ -294,6 +303,10 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
     ex.source_head_count = count_open_tags(&lower_source, "head");
     ex.source_body_count = count_open_tags(&lower_source, "body");
     let page_is_https = base_url.scheme() == "https";
+    // `extractImgSrcSet`: "When false, only crawlerMode RENDER reads any, and only those Chrome
+    // loads." In RENDER the markup has already been through layout, so its candidates count.
+    let read_srcset =
+        cfg.extract_img_srcset || cfg.crawler_mode == crate::config::CrawlerMode::Render;
 
     // title
     for el in doc.select(&S_TITLE) {
@@ -463,7 +476,8 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
                     ex.hreflang_outside_head = true;
                 }
             } else if let Some(media) = attr(&el, "media") {
-                if media.to_ascii_lowercase().contains("max-width") {
+                // `crawlMobileAltLinks`: the annotation for a separate mobile URL.
+                if cfg.crawl_mobile_alternate && media.to_ascii_lowercase().contains("max-width") {
                     ex.mobile_alternate.push(href.clone());
                 }
             }
@@ -621,7 +635,7 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
             });
         }
         if let Some(srcset) = attr(&el, "srcset") {
-            for cand in parse_srcset(&srcset) {
+            for cand in srcset_candidates(&srcset, read_srcset) {
                 ex.images.push(ImageRow {
                     src: cand.clone(),
                     from_srcset: true,
@@ -639,7 +653,7 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
     }
     for el in doc.select(&S_SOURCE) {
         if let Some(srcset) = attr(&el, "srcset") {
-            for cand in parse_srcset(&srcset) {
+            for cand in srcset_candidates(&srcset, read_srcset) {
                 ex.images.push(ImageRow {
                     src: cand.clone(),
                     from_srcset: true,
@@ -947,19 +961,21 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
         }
     }
     let page_url = base_url.clone();
-    for link in &mut ex.links {
+    let mut unreachable: Vec<usize> = Vec::new();
+    for (index, link) in ex.links.iter_mut().enumerate() {
         // `normalize` drops the fragment; keep it so broken-bookmark can be checked.
         if let Some((_, frag)) = link.to.split_once('#') {
             if !frag.is_empty() {
                 link.fragment = Some(frag.to_string());
             }
         }
-        if let Some(resolved) = urls::resolve(&page_url, &link.to, true) {
+        let resolved = urls::resolve(&page_url, &link.to, true);
+        if let Some(resolved) = resolved.as_ref() {
             link.is_internal = resolved.host_str() == page_url.host_str();
             if page_is_https && resolved.scheme() == "http" {
                 ex.mixed_content = true;
             }
-            let normalised = urls::normalize(&resolved);
+            let normalised = urls::normalize(resolved);
             // `crawlFragmentIdentifiers`: keeping the fragment makes `page#a` and `page#b`
             // separate URLs, so each is crawled and listed on its own. AJAX `#!` URLs keep
             // theirs either way.
@@ -972,6 +988,14 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
                 }
                 _ => normalised,
             };
+        } else if !link.to.trim().is_empty()
+            && (urls::has_non_crawlable_scheme(&link.to) || !cfg.crawl_invalid_links)
+        {
+            // `crawlInvalidLinks`: "Crawls links that are not valid URLs, such as
+            // hppt://example.com, as written, rather than dropping them. A link with a known
+            // non-HTTP scheme such as tel: is dropped either way." Off therefore drops both.
+            unreachable.push(index);
+            continue;
         }
         if link.link_type == "Hyperlink"
             && link.target.as_deref() == Some("_blank")
@@ -987,6 +1011,9 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
         {
             ex.unsafe_cross_origin_links += 1;
         }
+    }
+    for index in unreachable.into_iter().rev() {
+        ex.links.remove(index);
     }
 
     // visible text

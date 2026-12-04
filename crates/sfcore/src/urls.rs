@@ -28,22 +28,34 @@ const PATH_SAFE: &AsciiSet = &CONTROLS
     .add(b'^');
 
 /// Resolve `href` against `base`, dropping the fragment unless requested.
+/// True for the schemes the Spider never requests, whatever `crawlInvalidLinks` says.
+///
+/// "A link with a known non-HTTP scheme such as tel: is dropped either way." A scheme that is
+/// simply misspelt - `hppt://example.com` - is not one of these, which is why the two cases have
+/// to be told apart.
+pub fn has_non_crawlable_scheme(href: &str) -> bool {
+    let lower = href.trim().to_ascii_lowercase();
+    [
+        "javascript:",
+        "mailto:",
+        "tel:",
+        "data:",
+        "sms:",
+        "callto:",
+        "skype:",
+        "whatsapp:",
+        "file:",
+    ]
+    .iter()
+    .any(|p| lower.starts_with(p))
+}
+
 pub fn resolve(base: &Url, href: &str, keep_fragment: bool) -> Option<Url> {
     let href = href.trim();
     if href.is_empty() {
         return None;
     }
-    let lower = href.to_ascii_lowercase();
-    if lower.starts_with("javascript:")
-        || lower.starts_with("mailto:")
-        || lower.starts_with("tel:")
-        || lower.starts_with("data:")
-        || lower.starts_with("sms:")
-        || lower.starts_with("callto:")
-        || lower.starts_with("skype:")
-        || lower.starts_with("whatsapp:")
-        || lower.starts_with("file:")
-    {
+    if has_non_crawlable_scheme(href) {
         return None;
     }
     let joined = match base.join(href) {

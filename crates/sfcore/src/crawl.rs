@@ -1058,7 +1058,10 @@ fn should_store_link(cfg: &SpiderConfig, link: &ExtractedLink, page: &Page) -> b
         "HTML Hreflang" => cfg.store_hreflang,
         "HTML Rel Next" => cfg.store_rel_next_prev,
         "AMPHTML" => cfg.store_amp,
-        "Uncrawlable" => true,
+        // `storeUncrawlableLinks`: "Stores URLs found where search engines do not follow links".
+        // The "Pages With Uncrawlable Internal Outlinks" filter reads these rows, so turning it
+        // off empties that filter - which is what the key is documented to do.
+        "Uncrawlable" => cfg.store_uncrawlable_links,
         _ => {
             let _ = page;
             true
