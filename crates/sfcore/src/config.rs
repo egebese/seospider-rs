@@ -210,8 +210,11 @@ pub struct HttpAuth {
 pub struct RenderWindow {
     pub width: u32,
     pub height: u32,
+    #[serde(rename = "isMobile")]
     pub mobile: bool,
+    #[serde(rename = "touchEnabled")]
     pub touch: bool,
+    #[serde(rename = "deviceScaleFactor")]
     pub scaling_factor: f32,
     pub resize_to_content: bool,
     pub rotate: bool,
@@ -1092,6 +1095,15 @@ impl SpiderConfig {
                 .and_then(serde_json::Value::as_object)
             {
                 for (k, v) in crawl {
+                    if k == "renderWindowConfig" {
+                        // Its six settings are the render window's, not crawl settings: the
+                        // distribution nests this object inside `crawlConfig`, and a profile
+                        // that set the viewport had no effect at all here.
+                        // `renderWindow` is a nested object, so the settings belong under it
+                        // rather than flattened into the crawl keys.
+                        section.insert("renderWindow".into(), v.clone());
+                        continue;
+                    }
                     flat.insert(k.clone(), v.clone());
                 }
             }

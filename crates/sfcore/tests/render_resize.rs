@@ -75,7 +75,7 @@ async fn resize_to_content_captures_the_whole_page() {
         },
         ..SpiderConfig::default()
     };
-    let result = sfcore::render::render_with_resize(&cfg, &url, Some(&path)).await;
+    let result = sfcore::render::render_over_devtools(&cfg, &url, Some(&path)).await;
     assert!(result.error.is_none(), "render failed: {:?}", result.error);
 
     let (_, height) = png_size(&path).expect("no screenshot was written");

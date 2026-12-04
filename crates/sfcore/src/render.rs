@@ -149,9 +149,16 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
         .arg("--hide-scrollbars")
         .arg("--mute-audio")
         .arg(format!("--user-data-dir={}", user_data.display()))
+        // The configured viewport. This path cannot emulate touch or set a device scale factor
+        // (`--window-size` is a window, not an emulated device), which is why a crawl that needs
+        // those goes through `render_over_devtools`; the size at least is honoured here.
         .arg(format!(
             "--window-size={},{}",
             cfg.render_window.width, cfg.render_window.height
+        ))
+        .arg(format!(
+            "--force-device-scale-factor={}",
+            cfg.render_window.scaling_factor
         ))
         .arg(format!("--user-agent={}", cfg.user_agent))
         .args(wait_mode_args(cfg))
@@ -423,7 +430,14 @@ pub fn screenshot_path(dir: &Path, url: &str) -> PathBuf {
 /// page taller than the window is cut (measured: an 8000 px page in a 720 px window produced a
 /// 1280x720 screenshot). With `resizeToContent` the page's measured height becomes the viewport,
 /// and the screenshot then covers the whole document.
-pub async fn render_with_resize(
+/// Render over DevTools: the DOM, optionally a screenshot, optionally a resized viewport.
+///
+/// `--dump-dom` cannot capture a screenshot in the same invocation, so a screenshot always comes
+/// through here. The resize is a separate decision: `resizeToContent` changes viewport-relative
+/// CSS and lazy-loading thresholds, so turning screenshots on must not turn it on. Measured
+/// before the split, the same page reported a 500x645 viewport with screenshots off and 756x469
+/// with them on, while `resizeToContent` was false in both.
+pub async fn render_over_devtools(
     cfg: &crate::config::SpiderConfig,
     url: &str,
     screenshot_to: Option<&Path>,
@@ -451,6 +465,21 @@ pub async fn render_with_resize(
         crate::config::RenderWaitMode::FixedTimeout
         | crate::config::RenderWaitMode::NetworkIdle => cfg.ajax_timeout_millis.min(30_000),
     };
+    // The viewport goes on before navigation. Applied afterwards it is too late: a page's own
+    // script has already run against the old metrics, which is why a configured 500x645 reported
+    // `inner=756x469` while the emulation itself had worked. `isMobile`, `touchEnabled` and
+    // `deviceScaleFactor` belong to the viewport too; they were read from the profile and never
+    // applied, so a mobile crawl rendered at the desktop defaults.
+    let configured = Viewport::from_config(cfg);
+    if let Err(e) = apply_viewport(&mut target, &configured).await {
+        // A viewport that cannot be set is worth reporting: the page then renders at whatever
+        // the browser chose, and a layout-dependent finding would be about that instead.
+        target.close().await;
+        return RenderResult {
+            error: Some(format!("viewport: {e}")),
+            ..Default::default()
+        };
+    }
     if let Err(e) = target.goto(url, settle).await {
         target.close().await;
         return RenderResult {
@@ -458,13 +487,13 @@ pub async fn render_with_resize(
             ..Default::default()
         };
     }
-    // Measured after the load, because the height only exists once the document is parsed. This
-    // makes the *viewport* match the content, which is what the key asks for; it does not change
-    // the capture, because `Page.captureScreenshot` already passes `captureBeyondViewport: true`.
-    // The visible difference is in the layout metrics a rendered page reports (viewport-relative
-    // CSS, lazy-loading thresholds), not in the PNG's size - measured: the capture is ~8016 px
-    // tall with and without this call.
-    let _ = resize_to_content(&mut target, cfg.render_window.width).await;
+    // `resizeToContent` is the only thing that changes the height, and it needs the parsed
+    // document, so it runs after the load. The capture is unaffected either way, because
+    // `Page.captureScreenshot` already passes `captureBeyondViewport: true`; what changes is the
+    // layout metrics the page reports (viewport-relative CSS, lazy-loading thresholds).
+    if cfg.render_window.resize_to_content {
+        let _ = resize_to_content_with(&mut target, &configured, configured.width).await;
+    }
     let mut result = RenderResult {
         html: target.html().await,
         ..Default::default()
@@ -496,11 +525,63 @@ pub async fn render_with_resize(
     result
 }
 
+/// The viewport a crawl configured.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Viewport {
+    pub width: u32,
+    pub height: u32,
+    pub device_scale_factor: f32,
+    pub mobile: bool,
+    pub touch: bool,
+}
+
+impl Viewport {
+    pub fn from_config(cfg: &crate::config::SpiderConfig) -> Viewport {
+        let w = &cfg.render_window;
+        Viewport {
+            width: w.width,
+            height: w.height,
+            device_scale_factor: w.scaling_factor,
+            mobile: w.mobile,
+            touch: w.touch,
+        }
+    }
+}
+
+/// Apply the configured viewport, leaving it at the configured size.
+pub async fn apply_viewport(
+    target: &mut crate::cdp::Target,
+    viewport: &Viewport,
+) -> Result<(), String> {
+    target
+        .send(
+            "Emulation.setDeviceMetricsOverride",
+            serde_json::json!({
+                "width": viewport.width,
+                "height": viewport.height,
+                "deviceScaleFactor": viewport.device_scale_factor,
+                "mobile": viewport.mobile,
+            }),
+        )
+        .await?;
+    target
+        .send(
+            "Emulation.setTouchEmulationEnabled",
+            serde_json::json!({"enabled": viewport.touch}),
+        )
+        .await?;
+    Ok(())
+}
+
 /// Resize the viewport to the document's full height, as `resizeToContent` asks.
 ///
 /// Chrome's `--dump-dom` one-shot mode cannot do this: the height is only known once the
 /// document has been parsed. This runs over an open DevTools target instead.
-pub async fn resize_to_content(target: &mut crate::cdp::Target, width: u32) -> Result<u32, String> {
+pub async fn resize_to_content_with(
+    target: &mut crate::cdp::Target,
+    viewport: &Viewport,
+    width: u32,
+) -> Result<u32, String> {
     let metrics = target
         .send("Page.getLayoutMetrics", serde_json::json!({}))
         .await?;
@@ -520,8 +601,8 @@ pub async fn resize_to_content(target: &mut crate::cdp::Target, width: u32) -> R
             serde_json::json!({
                 "width": width,
                 "height": height,
-                "deviceScaleFactor": 1,
-                "mobile": false,
+                "deviceScaleFactor": viewport.device_scale_factor,
+                "mobile": viewport.mobile,
             }),
         )
         .await?;

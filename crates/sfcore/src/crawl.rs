@@ -226,22 +226,19 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                     } else {
                                         None
                                     };
-                                    // `resizeToContent` needs the page's measured height,
-                                    // which the one-shot `--dump-dom` path cannot act on: Chrome
-                                    // sizes its screenshot to the window, so a tall page is cut.
-                                    // That case runs over DevTools instead.
-                                    // `--dump-dom` and `--screenshot` cannot run in one Chrome
-                                    // invocation: measured, asking for both produced no DOM and
-                                    // no PNG. A screenshot therefore needs the DevTools path,
-                                    // which returns the DOM and the capture from one visit.
-                                    let mut rendered = if cfg.render_window.resize_to_content
-                                        || cfg.enable_screenshots
-                                    {
-                                        render::render_with_resize(&cfg, &task.url, shot.as_deref())
-                                            .await
-                                    } else {
-                                        render::render(&cfg, &task.url, shot.as_deref()).await
-                                    };
+                                    // One render path, so the viewport means the same thing
+                                    // everywhere. `--dump-dom` cannot emulate a device: it
+                                    // reported 500x645 as 500x558 (Chrome's own window chrome) and
+                                    // ignored touch and `deviceScaleFactor`, and it cannot capture a
+                                    // screenshot in the same invocation as the DOM dump. DevTools
+                                    // applies the viewport before navigation, so the page's own
+                                    // script sees the configured metrics.
+                                    let mut rendered = render::render_over_devtools(
+                                        &cfg,
+                                        &task.url,
+                                        shot.as_deref(),
+                                    )
+                                    .await;
                                     // `flattenIframes` inlines the child documents' markup; with
                                     // it off the iframe stays an element and its content is not
                                     // extracted here. The function existed and was never called.

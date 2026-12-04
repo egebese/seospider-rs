@@ -935,6 +935,26 @@ a fixture exposed:
     on every CDP render. The drop waits for the process, then retries the removal; measured, the
     render tests now leave zero directories.
 
+46. Turning screenshots on silently turned `resizeToContent` on. `allowRenderScreenShots`
+    routed through `render_with_resize`, which resized unconditionally and discarded the result.
+    Measured on one page with `resizeToContent` false in both runs: a 500x645 viewport with
+    screenshots off and 756x469 with them on.
+
+47. `renderWindowConfig` was never read. The distribution nests it inside `crawlConfig` with
+    `width`, `height`, `deviceScaleFactor`, `isMobile`, `touchEnabled` and `resizeToContent`;
+    this port looked for a sibling `renderConfig`, so a profile's viewport had no effect at all.
+    All six are read now, and the mobile and touch settings, which had never been applied
+    anywhere, reach the browser.
+
+48. The DevTools path set the viewport after navigation. A page's own script had already run
+    against the browser's default metrics: a configured 500x645 reported `inner=756x469` even
+    though the emulation call had succeeded. The viewport is applied before `Page.navigate`.
+
+49. Two render paths disagreed about the viewport. `--dump-dom` cannot emulate a device - it
+    reported 500x645 as 500x558 (its own window chrome) and ignored touch and
+    `deviceScaleFactor` - so a crawl's metrics depended on which path it happened to take.
+    RENDER now has one path, DevTools, so the viewport means the same thing everywhere.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The
