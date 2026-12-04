@@ -54,14 +54,19 @@ async fn serve(site: Site) -> String {
     format!("http://{addr}")
 }
 
-async fn crawl_site(site: Site) -> (Crawl, String) {
+async fn crawl_site_with(site: Site, tweak: impl FnOnce(&mut SpiderConfig)) -> (Crawl, String) {
     let base = serve(site).await;
-    let cfg = SpiderConfig {
+    let mut cfg = SpiderConfig {
         start_urls: vec![format!("{base}/")],
         threads: 4,
         ..SpiderConfig::default()
     };
+    tweak(&mut cfg);
     (crawl::run(cfg, CrawlMode::Spider, None).await, base)
+}
+
+async fn crawl_site(site: Site) -> (Crawl, String) {
+    crawl_site_with(site, |_| {}).await
 }
 
 const COPY: &str = "<p>This paragraph exists so the page has enough words to clear the low \
@@ -163,7 +168,8 @@ async fn canonical_families_fire() {
 
 #[tokio::test]
 async fn pagination_families_fire() {
-    let (crawl, base) = crawl_site(vec![
+    let (crawl, base) = crawl_site_with(
+        vec![
         (
             "/",
             "text/html",
@@ -193,7 +199,11 @@ async fn pagination_families_fire() {
             ),
         ),
         ("/clean", "text/html", clean()),
-    ])
+    ],
+        |cfg| {
+            cfg.crawl_rel_next_prev = true;
+        },
+    )
     .await;
 
     support::fires(
@@ -250,51 +260,56 @@ async fn hreflang_return_families_fire() {
 
 #[tokio::test]
 async fn structured_data_families_fire() {
-    let (crawl, base) = crawl_site(vec![
-        (
-            "/",
-            "text/html",
-            hub(
-                r#"<a href="BASE/broken">broken</a><a href="BASE/none">none</a>
+    let (crawl, base) = crawl_site_with(
+        vec![
+            (
+                "/",
+                "text/html",
+                hub(
+                    r#"<a href="BASE/broken">broken</a><a href="BASE/none">none</a>
 <a href="BASE/clean">clean</a>"#,
-            )
-            .to_string(),
-        ),
-        (
-            "/broken",
-            "text/html",
-            page(
-                "A page with malformed JSON-LD",
-                "BASE/broken",
-                r#"<script type="application/ld+json">{ "not": json }</script>"#,
-                &format!("<h1>Broken</h1>{COPY}"),
+                )
+                .to_string(),
             ),
-        ),
-        (
-            "/none",
-            "text/html",
-            page(
-                "A page without any structured data",
-                "BASE/none",
-                "",
-                &format!("<h1>None</h1>{COPY}"),
+            (
+                "/broken",
+                "text/html",
+                page(
+                    "A page with malformed JSON-LD",
+                    "BASE/broken",
+                    r#"<script type="application/ld+json">{ "not": json }</script>"#,
+                    &format!("<h1>Broken</h1>{COPY}"),
+                ),
             ),
-        ),
-        (
-            "/clean",
-            "text/html",
-            page(
-                "A page with valid structured data",
-                "BASE/clean",
-                r#"<script type="application/ld+json">
+            (
+                "/none",
+                "text/html",
+                page(
+                    "A page without any structured data",
+                    "BASE/none",
+                    "",
+                    &format!("<h1>None</h1>{COPY}"),
+                ),
+            ),
+            (
+                "/clean",
+                "text/html",
+                page(
+                    "A page with valid structured data",
+                    "BASE/clean",
+                    r#"<script type="application/ld+json">
 {"@context":"https://schema.org","@type":"Article","headline":"A title",
  "image":"BASE/a.jpg","datePublished":"2024-01-01",
  "author":{"@type":"Person","name":"A"},"publisher":{"@type":"Organization","name":"A"}}
 </script>"#,
-                &format!("<h1>Clean</h1>{COPY}"),
+                    &format!("<h1>Clean</h1>{COPY}"),
+                ),
             ),
-        ),
-    ])
+        ],
+        |cfg| {
+            cfg.extract_json_ld = true;
+        },
+    )
     .await;
 
     crate::proves!(crawl, base;
@@ -468,8 +483,8 @@ fn link_outlink_volume_and_depth_families_fire() {
         link("http://h/a", "http://h/target", true, Some("a")),
         link("http://h/b", "http://h/target", false, Some("b")),
     ];
-    // 250 internal targets and 60 external ones, both above the default thresholds.
-    for i in 0..250 {
+    // 1005 internal targets and 60 external ones, both above the default thresholds (1000 and 10).
+    for i in 0..1005 {
         links.push(link(
             "http://h/target",
             &format!("http://h/i{i}"),

@@ -530,8 +530,12 @@ pub fn parse(html: &str, base_url: &Url, cfg: &crate::config::SpiderConfig) -> E
                     ex.hreflang_outside_head = true;
                 }
             } else if let Some(media) = attr(&el, "media") {
-                // `crawlMobileAltLinks`: the annotation for a separate mobile URL.
-                if cfg.crawl_mobile_alternate && media.to_ascii_lowercase().contains("max-width") {
+                // `crawlMobileAltLinks` / `storeMobileAltLinks`: the annotation for a separate
+                // mobile URL. Either switch needs the link read; `store_mobile_alternate` then
+                // decides whether it is kept on the page row.
+                if (cfg.crawl_mobile_alternate || cfg.store_mobile_alternate)
+                    && media.to_ascii_lowercase().contains("max-width")
+                {
                     ex.mobile_alternate.push(href.clone());
                 }
             }

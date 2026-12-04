@@ -57,14 +57,19 @@ async fn serve(site: Site) -> String {
     format!("http://{addr}")
 }
 
-async fn crawl_site(site: Site) -> (Crawl, String) {
+async fn crawl_site_with(site: Site, tweak: impl FnOnce(&mut SpiderConfig)) -> (Crawl, String) {
     let base = serve(site).await;
-    let cfg = SpiderConfig {
+    let mut cfg = SpiderConfig {
         start_urls: vec![format!("{base}/")],
         threads: 4,
         ..SpiderConfig::default()
     };
+    tweak(&mut cfg);
     (crawl::run(cfg, CrawlMode::Spider, None).await, base)
+}
+
+async fn crawl_site(site: Site) -> (Crawl, String) {
+    crawl_site_with(site, |_| {}).await
 }
 
 const COPY: &str = "<p>This paragraph exists so the page has enough words to clear the low \
@@ -84,7 +89,7 @@ fn clean() -> String {
 
 #[tokio::test]
 async fn hreflang_annotation_families_fire() {
-    let (crawl, base) = crawl_site(vec![
+    let (crawl, base) = crawl_site_with(vec![
         (
             "/",
             "text/html",
@@ -195,7 +200,9 @@ async fn hreflang_annotation_families_fire() {
             ),
         ),
         ("/clean", "text/html", clean()),
-    ])
+    ], |cfg| {
+        cfg.crawl_hreflang = true;
+    })
     .await;
 
     crate::proves!(crawl, base;

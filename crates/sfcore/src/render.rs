@@ -790,6 +790,10 @@ mod wait_mode_tests {
     #[test]
     fn resize_to_content_pins_the_device_scale() {
         let mut cfg = SpiderConfig::default();
+        // `RenderWindow::default()` matches `RenderWindowSize.GOOGLEBOT_MOBILE`
+        // (`resizeToContent = true`); verify toggling it off drops the flag and turning it on
+        // restores `--force-device-scale-factor=1`.
+        cfg.render_window.resize_to_content = false;
         assert!(!wait_mode_args(&cfg)
             .iter()
             .any(|a| a.contains("device-scale-factor")));

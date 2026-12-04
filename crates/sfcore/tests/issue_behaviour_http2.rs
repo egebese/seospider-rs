@@ -86,14 +86,22 @@ async fn serve(site: Vec<(&'static str, Route)>) -> String {
     format!("http://{addr}")
 }
 
-async fn crawl_site(site: Vec<(&'static str, Route)>) -> (Crawl, String) {
+async fn crawl_site_with(
+    site: Vec<(&'static str, Route)>,
+    tweak: impl FnOnce(&mut SpiderConfig),
+) -> (Crawl, String) {
     let base = serve(site).await;
-    let cfg = SpiderConfig {
+    let mut cfg = SpiderConfig {
         start_urls: vec![format!("{base}/")],
         threads: 4,
         ..SpiderConfig::default()
     };
+    tweak(&mut cfg);
     (crawl::run(cfg, CrawlMode::Spider, None).await, base)
+}
+
+async fn crawl_site(site: Vec<(&'static str, Route)>) -> (Crawl, String) {
+    crawl_site_with(site, |_| {}).await
 }
 
 const COPY: &str = "<p>This paragraph exists so the page has enough words to clear the low \
@@ -454,7 +462,7 @@ async fn validation_structure_families_fire() {
 
 #[tokio::test]
 async fn sitemap_families_fire() {
-    let (crawl, base) = crawl_site(vec![
+    let (crawl, base) = crawl_site_with(vec![
         (
             "/",
             ok(hub(
@@ -506,7 +514,9 @@ async fn sitemap_families_fire() {
                 &format!("<h1>O</h1>{COPY}"),
             )),
         ),
-    ])
+    ], |cfg| {
+        cfg.crawl_sitemaps = true;
+    })
     .await;
 
     support::fires(&crawl, &format!("{base}/orphan"), "SITEMAPS_ORPHAN_URL");
@@ -613,7 +623,7 @@ async fn content_metric_families_fire() {
 
 #[tokio::test]
 async fn mobile_families_fire() {
-    let (crawl, base) = crawl_site(vec![
+    let (crawl, base) = crawl_site_with(vec![
         (
             "/",
             ok(hub(
@@ -638,7 +648,9 @@ async fn mobile_families_fire() {
                 &format!("<h1>C</h1>{COPY}"),
             )),
         ),
-    ])
+    ], |cfg| {
+        cfg.store_mobile_alternate = true;
+    })
     .await;
 
     support::fires(

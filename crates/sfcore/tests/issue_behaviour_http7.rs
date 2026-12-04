@@ -408,6 +408,7 @@ fn severity_filters_select_pages_by_the_worst_issue() {
     let mut crawl = Crawl::default();
     // A noindex page is a WARNING at HIGH priority in the registry.
     let mut p = page_at("http://h/warn");
+    p.meta_robots = vec!["noindex".into()];
     p.indexability = Indexability::NonIndexable;
     p.indexability_status = Some("noindex".into());
     crawl.pages.push(p);

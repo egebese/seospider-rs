@@ -255,7 +255,7 @@ fn mobile_target_size_fires_from_the_psi_audit() {
 fn link_volume_and_depth_families_fire() {
     let mut deep = page("http://h/deep");
     deep.crawl_depth = 30;
-    deep.unique_outlinks = 500;
+    deep.unique_outlinks = 1005;
     deep.external_outlinks = 300;
     let mut crawl = crawl_of(vec![deep]);
     issues::analyze(&mut crawl, &SpiderConfig::default());

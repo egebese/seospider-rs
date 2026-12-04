@@ -58,14 +58,19 @@ async fn serve(site: Site) -> String {
     format!("http://{addr}")
 }
 
-async fn crawl_site(site: Site) -> (Crawl, String) {
+async fn crawl_site_with(site: Site, tweak: impl FnOnce(&mut SpiderConfig)) -> (Crawl, String) {
     let base = serve(site).await;
-    let cfg = SpiderConfig {
+    let mut cfg = SpiderConfig {
         start_urls: vec![format!("{base}/")],
         threads: 4,
         ..SpiderConfig::default()
     };
+    tweak(&mut cfg);
     (crawl::run(cfg, CrawlMode::Spider, None).await, base)
+}
+
+async fn crawl_site(site: Site) -> (Crawl, String) {
+    crawl_site_with(site, |_| {}).await
 }
 
 const COPY: &str = "<p>This paragraph exists so the page has enough words to clear the low \
@@ -347,24 +352,29 @@ fn hreflang_canonical_and_return_families_fire() {
 
 #[tokio::test]
 async fn pagination_edges_fire() {
-    let (crawl, base) = crawl_site(vec![
-        (
-            "/",
-            "text/html",
-            hub(r#"<a href="BASE/p2">p2</a>"#).to_string(),
-        ),
-        (
-            "/p2",
-            "text/html",
-            page(
-                "A paginated page that is non-indexable",
-                "BASE/p2",
-                r#"<link rel="next" href="BASE/p3"><link rel="prev" href="BASE/">
-<meta name="robots" content="noindex">"#,
-                &format!("<h1>P2</h1>{COPY}"),
+    let (crawl, base) = crawl_site_with(
+        vec![
+            (
+                "/",
+                "text/html",
+                hub(r#"<a href="BASE/p2">p2</a>"#).to_string(),
             ),
-        ),
-    ])
+            (
+                "/p2",
+                "text/html",
+                page(
+                    "A paginated page that is non-indexable",
+                    "BASE/p2",
+                    r#"<link rel="next" href="BASE/p3"><link rel="prev" href="BASE/">
+<meta name="robots" content="noindex">"#,
+                    &format!("<h1>P2</h1>{COPY}"),
+                ),
+            ),
+        ],
+        |cfg| {
+            cfg.crawl_rel_next_prev = true;
+        },
+    )
     .await;
 
     support::fires(&crawl, &format!("{base}/p2"), "PAGINATION_NON_INDEXABLE");

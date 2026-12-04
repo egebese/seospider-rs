@@ -576,8 +576,12 @@ fn compute_duplicate_metrics(crawl: &mut Crawl, ctx: &Ctx) {
     }
 }
 
+fn html_ok(page: &Page) -> bool {
+    page.kind == ContentKind::Html && (200..300).contains(&page.status_code)
+}
+
 fn eligible(page: &Page, cfg: &SpiderConfig) -> bool {
-    if page.kind != ContentKind::Html || !(200..300).contains(&page.status_code) {
+    if !html_ok(page) {
         return false;
     }
     if cfg.ignore_non_indexable_urls_for_issues && page.indexability != Indexability::Indexable {
@@ -595,6 +599,7 @@ fn push(out: &mut Vec<String>, key: &str, cond: bool) {
 fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     let cfg = &ctx.cfg;
     let mut out: Vec<String> = Vec::new();
+    let html = html_ok(page);
     let marketing = eligible(page, cfg);
 
     // ---------- response codes ----------
@@ -764,7 +769,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             "SECURITY_HTTP",
             !page.is_https && page.status_code > 0,
         );
-        if marketing {
+        if html {
             push(&mut out, "SECURITY_MIXED_CONTENT", page.mixed_content);
             // "HTTPS" is the presence side of the SECURITY_HTTP issue.
             push(&mut out, "SECURITY_HTTPS", page.is_https);
@@ -821,7 +826,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
                 .unwrap_or(false),
         );
     }
-    if marketing {
+    if html {
         push(
             &mut out,
             "VALIDATION_INVALID_ELEMENTS_IN_HEAD",
@@ -1100,7 +1105,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     }
 
     // ---------- canonicals ----------
-    if marketing {
+    if html {
         let canonical_self = ctx.canonical_targets.get(&page.address).cloned();
         let all_canonicals: Vec<&String> = page
             .canonical_html
@@ -1115,7 +1120,11 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
                 .map(|c| c != page.address)
                 .unwrap_or(false),
         );
-        push(&mut out, "CANONICALS_MISSING", all_canonicals.is_empty());
+        push(
+            &mut out,
+            "CANONICALS_MISSING",
+            marketing && all_canonicals.is_empty(),
+        );
         // STAT filters the tab lists next to "Missing" and "Multiple": the presence of a
         // canonical, and one that points at the page itself. Neither was ever produced.
         push(
@@ -1176,7 +1185,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     }
 
     // ---------- pagination ----------
-    if marketing {
+    if html {
         push(
             &mut out,
             "PAGINATION_MULTIPLE_PAGINATION_URLS",
@@ -1310,7 +1319,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     }
 
     // ---------- directives ----------
-    if marketing {
+    if html {
         let directives: Vec<String> = page
             .meta_robots
             .iter()
@@ -1357,7 +1366,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     }
 
     // ---------- hreflang ----------
-    if marketing {
+    if html {
         let self_target = Some(page.address.clone());
         // "Contains hreflang" is the presence side of the issue below; nothing produced it, so
         // the filter could never select the pages that do carry annotations.
@@ -1833,7 +1842,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     }
 
     // ---------- links ----------
-    if marketing {
+    if html {
         let outs = ctx.outlinks.get(&page.address);
         let ins = ctx.inlinks.get(&page.address);
         let internal_outs: Vec<&LinkRow> = outs
@@ -2146,7 +2155,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     // PageSpeed's mobile audits (PageSpeedMetricsItem.TARGET_SIZE / CONTENT_WIDTH /
     // FONT_DISPLAY_SIZE / OPTIMIZE_VIEWPORT_FOR_MOBILE); the structural checks below run
     // from the served HTML when no PSI row exists.
-    if marketing {
+    if html {
         push(&mut out, "MOBILE_VIEWPORT_NOT_SET", page.viewport.is_none());
         push(
             &mut out,
@@ -2339,7 +2348,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     }
 
     // ---------- analytics (GA4) and Search Console ----------
-    if marketing {
+    if html {
         let ga_views = page
             .extraction
             .get("GA Pageviews")
@@ -2355,7 +2364,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             // no GA data attached
         }
         if cfg.google_analytics_4.enabled {
-            push(&mut out, "GA_NO_GA_DATA", ga_views.is_none());
+            push(&mut out, "GA_NO_GA_DATA", marketing && ga_views.is_none());
             push(
                 &mut out,
                 "GA_ORPHAN_URLS",
@@ -2372,7 +2381,11 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             .get("GSC Impressions")
             .and_then(|v| v.parse::<f64>().ok());
         if cfg.google_search_console.enabled {
-            push(&mut out, "GSC_NO_DATA", gsc_impressions.is_none());
+            push(
+                &mut out,
+                "GSC_NO_DATA",
+                marketing && gsc_impressions.is_none(),
+            );
             push(
                 &mut out,
                 "GSC_ORPHAN_URLS",
@@ -2445,8 +2458,12 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
     }
 
     // ---------- sitemaps ----------
-    if page.is_internal && marketing && !ctx.sitemap_counts.is_empty() {
-        push(&mut out, "SITEMAPS_NOT_IN_SITEMAP", !page.in_sitemap);
+    if page.is_internal && html && !ctx.sitemap_counts.is_empty() {
+        push(
+            &mut out,
+            "SITEMAPS_NOT_IN_SITEMAP",
+            marketing && !page.in_sitemap,
+        );
         push(&mut out, "SITEMAPS_URLS_IN_SITEMAP", page.in_sitemap);
         push(
             &mut out,
@@ -2466,7 +2483,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         // a page discovered, so this asks about hyperlinks rather than the inlink count.
         page.discovery == crate::model::Discovery::Sitemap
             && !ctx.hyperlink_targets.contains(&page.address)
-            && marketing,
+            && html,
     );
 
     // ---------- analytics / search console ----------

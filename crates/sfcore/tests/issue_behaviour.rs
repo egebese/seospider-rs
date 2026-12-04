@@ -60,16 +60,21 @@ async fn serve(site: Site) -> String {
     format!("http://{addr}")
 }
 
-async fn crawl_site(site: Site) -> (Crawl, String) {
+async fn crawl_site_with(site: Site, tweak: impl FnOnce(&mut SpiderConfig)) -> (Crawl, String) {
     let base = serve(site).await;
-    let cfg = SpiderConfig {
+    let mut cfg = SpiderConfig {
         start_urls: vec![format!("{base}/")],
         threads: 4,
         crawl_analysis: true,
         ..SpiderConfig::default()
     };
+    tweak(&mut cfg);
     let crawl = crawl::run(cfg, CrawlMode::Spider, None).await;
     (crawl, base)
+}
+
+async fn crawl_site(site: Site) -> (Crawl, String) {
+    crawl_site_with(site, |_| {}).await
 }
 
 /// A head fragment with a title and enough copy that "low content" does not muddy results.
@@ -87,7 +92,8 @@ filter, and it says nothing interesting about anything at all.</p>";
 
 #[tokio::test]
 async fn structured_data_validation_issues_fire_and_stay_silent() {
-    let (crawl, base) = crawl_site(vec![
+    let (crawl, base) = crawl_site_with(
+        vec![
         // clean: Article with every Google-required property
         (
             "/",
@@ -146,7 +152,9 @@ async fn structured_data_validation_issues_fire_and_stay_silent() {
 <p>A recipe whose structured data omits the required ingredient list, with enough words to pass the filter.</p>
 </body></html>"#.to_string(),
         ),
-    ])
+    ], |cfg| {
+        cfg.extract_json_ld = true;
+    })
     .await;
 
     // Positive

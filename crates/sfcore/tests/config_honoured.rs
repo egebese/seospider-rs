@@ -1420,11 +1420,6 @@ fn distribution_config_keys_sections_and_aliases_all_land() {
     });
 
     let mut cfg = SpiderConfig::default();
-    assert_eq!(cfg.max_url_length, 10_000);
-    assert_eq!(cfg.max_page_size_bytes, 50_000_000);
-    assert_eq!(cfg.max_redirects_to_follow, 10);
-    assert_eq!(cfg.max_links_per_url, 10_000);
-    assert_eq!(cfg.threads, 5);
     cfg.merge_config_file("profile.seospiderconfig", &profile)
         .expect("real profile loads");
 
@@ -1859,4 +1854,233 @@ async fn issue_overrides_control_reports_and_brief_without_hiding_tab_rows() {
         line.contains("OPPORTUNITY") && line.contains("LOW"),
         "override type/priority not reflected in report row: {line}"
     );
+}
+
+#[test]
+fn spider_config_defaults_match_distribution_constructors() {
+    use sfcore::config::{
+        AddRemoveMode, CookieStorage, CrawlerMode, PercentEncodingMode, RenderWaitMode,
+        RobotsTxtMode,
+    };
+
+    // Exhaustive constructor-default parity table against Screaming Frog SEO Spider 25.2.0
+    // (`SpiderCrawlConfig`, `SpiderInternalURLConfig`, `SpiderPerformanceConfig`,
+    // `SpiderFilterWatermarkConfig`, `DuplicateConfig`, `SpiderStructuredDataConfig`,
+    // `ContentConfig`, `SpiderRenderWindowConfig` / `RenderWindowSize.GOOGLEBOT_MOBILE`,
+    // `CrawlAnalysisConfig`, `SpiderURLReWritingConfig`).
+    let d = SpiderConfig::default();
+
+    // --- SpiderCrawlConfig (crawl / store pairs) ---
+    assert_eq!(d.crawler_mode, CrawlerMode::Standard);
+    assert!(d.crawl_images);
+    assert!(d.store_images);
+    assert!(!d.crawl_media);
+    assert!(!d.store_media);
+    assert!(d.crawl_css);
+    assert!(d.store_css);
+    assert!(d.crawl_javascript);
+    assert!(d.store_javascript);
+    assert!(d.crawl_swf);
+    assert!(d.store_swf);
+    assert!(d.crawl_internal_links);
+    assert!(d.store_internal_links);
+    assert!(d.crawl_external_links);
+    assert!(d.store_external_links);
+    assert!(!d.follow_internal_no_follow);
+    assert!(!d.follow_external_no_follow);
+    assert!(d.crawl_canonicals);
+    assert!(d.store_canonicals);
+    assert!(!d.crawl_hreflang);
+    assert!(d.store_hreflang);
+    assert!(!d.crawl_amp);
+    assert!(!d.store_amp);
+    assert!(!d.crawl_rel_next_prev);
+    assert!(d.store_rel_next_prev);
+    assert!(d.crawl_iframes);
+    assert!(d.store_iframes);
+    assert!(d.crawl_meta_refresh);
+    assert!(d.store_meta_refresh);
+    assert!(!d.crawl_mobile_alternate);
+    assert!(!d.store_mobile_alternate);
+    assert!(!d.crawl_sitemaps);
+    assert!(d.auto_discover_sitemaps);
+    assert!(!d.crawl_specified_sitemaps);
+    assert!(!d.crawl_invalid_links);
+    assert!(!d.crawl_fragment_identifiers);
+    assert!(!d.extract_img_srcset);
+    assert!(!d.store_uncrawlable_links);
+
+    // --- SpiderInternalURLConfig & folder scope ---
+    assert!(d.crawl_outside_start_folder);
+    assert!(d.check_links_outside_folder);
+    assert!(!d.crawl_all_subdomains);
+
+    // --- SpiderCrawlConfig limits & retries (licensed defaults) ---
+    assert!(!d.limit_search_depth);
+    assert_eq!(d.search_depth_limit, 0);
+    assert!(!d.limit_max_folder_depth);
+    assert_eq!(d.max_folder_depth, 5);
+    assert!(!d.limit_max_num_query_strings);
+    assert_eq!(d.max_num_query_strings, 5);
+    assert!(d.limit_crawl_total);
+    assert_eq!(d.crawl_total_limit, 5_000_000);
+    assert!(!d.limit_crawl_per_depth);
+    assert_eq!(d.crawl_per_depth_limit, 1_000);
+    assert!(!d.limit_per_subdomain);
+    assert_eq!(d.per_subdomain_limit, 1_000);
+    assert_eq!(d.max_url_length, 10_000);
+    assert_eq!(d.max_page_size_bytes, 50_000_000);
+    assert_eq!(d.max_redirects_to_follow, 10);
+    assert_eq!(d.max_links_per_url, 10_000);
+    assert_eq!(d.threads, 5);
+    assert_eq!(d.response_timeout_in_seconds, 20);
+    assert_eq!(d.connection_failure_retries, 2);
+    assert_eq!(d.five_xx_response_retries, 0);
+
+    // --- SpiderPerformanceConfig ---
+    // `mLimitPerformance = false` -> unthrottled (`urls_per_second == 0.0`).
+    assert_eq!(d.urls_per_second, 0.0);
+    assert!(d.auto_throttle_enabled);
+    assert_eq!(d.rate_limit_retries, 3);
+
+    // --- SpiderCrawlConfig directives, robots & issue scoping ---
+    assert_eq!(d.robots_txt_mode, RobotsTxtMode::Respect);
+    assert!(!d.respect_noindex);
+    assert!(!d.respect_canonicals);
+    assert!(!d.respect_rel_next_prev);
+    assert!(!d.respect_hsts_policy);
+    assert!(!d.respect_self_referencing_meta_refresh);
+    assert!(d.ignore_non_indexable_urls_for_issues);
+    assert!(d.ignore_paginated_urls_for_duplicate_filters);
+    assert!(d.show_internal_blocked_by_robots);
+    assert!(d.show_external_blocked_by_robots);
+    assert!(!d.assume_html);
+
+    // --- SpiderCrawlConfig & SpiderStructuredDataConfig extraction / storage ---
+    assert!(d.extract_page_title);
+    assert!(d.extract_meta_description);
+    assert!(d.extract_h1);
+    assert!(d.extract_h2);
+    assert!(d.extract_meta_keywords);
+    assert!(d.extract_meta_robots);
+    assert!(d.extract_x_robots_tag);
+    assert!(d.extract_social_meta_tags);
+    assert!(!d.extract_http_header);
+    assert!(!d.extract_cookies);
+    assert!(d.extract_forms);
+    assert!(d.extract_readability);
+    assert!(d.extract_word_count);
+    assert!(d.extract_text_to_code_ratio);
+    assert!(d.extract_hash_value);
+    assert!(d.extract_page_size);
+    assert!(d.extract_response_time);
+    assert!(d.extract_last_modified);
+    assert!(!d.extract_json_ld);
+    assert!(!d.extract_microdata);
+    assert!(!d.extract_rdfa);
+    assert!(!d.extract_accessibility);
+    assert!(!d.extract_pdf_info);
+    assert!(d.extract_pdf_links);
+    assert!(!d.extract_pdf_link_text);
+    assert!(!d.store_html);
+    assert!(!d.store_rendered_html);
+    assert!(!d.store_pdf);
+    assert_eq!(d.cookie_storage, CookieStorage::Session);
+
+    // --- Rendering & SpiderRenderWindowConfig (RenderWindowSize.GOOGLEBOT_MOBILE) ---
+    assert_eq!(d.render_wait_mode, RenderWaitMode::PageLoad);
+    assert_eq!(d.ajax_timeout_millis, 5_000);
+    assert!(d.enable_screenshots);
+    assert!(!d.enable_console_log);
+    assert!(d.flatten_shadow_dom_html);
+    assert!(d.flatten_iframes);
+    assert_eq!(d.render_window.width, 411);
+    assert_eq!(d.render_window.height, 731);
+    assert!(d.render_window.mobile);
+    assert!(d.render_window.touch);
+    assert!((d.render_window.scaling_factor - 1.0).abs() < f32::EPSILON);
+    assert!(d.render_window.resize_to_content);
+    assert!(!d.render_window.rotate);
+
+    // --- DuplicateConfig & CrawlAnalysisConfig ---
+    assert!(!d.enable_near_duplicates);
+    assert_eq!(d.near_duplicate_threshold, 90);
+    assert!(d.only_check_indexable_for_duplicates);
+    assert!(!d.green_web_host);
+    assert!(!d.crawl_analysis);
+
+    // --- SpiderFilterWatermarkConfig & ContentConfig ---
+    assert_eq!(d.max_url_length_chars, 115);
+    assert_eq!(d.low_content_word_count, 200);
+    assert_eq!(d.high_crawl_depth, 3);
+    assert_eq!(d.high_internal_outlinks, 1_000);
+    assert_eq!(d.high_external_outlinks, 10);
+    assert!(d.include_hidden_content);
+
+    // --- SpiderURLReWritingConfig ---
+    assert!(!d.url_rewriting.convert_to_lowercase);
+    assert_eq!(
+        d.url_rewriting.percent_encoding_mode,
+        PercentEncodingMode::Upper
+    );
+    assert!(!d.url_rewriting.remove_all_parameters);
+    assert!(d.url_rewriting.remove_parameters.is_empty());
+    assert!(d.url_rewriting.regex_rules.is_empty());
+    assert!(!d.url_rewriting.convert_to_https);
+    assert_eq!(d.url_rewriting.www_mode, AddRemoveMode::AsLinked);
+    assert_eq!(d.url_rewriting.trailing_slash_mode, AddRemoveMode::AsLinked);
+}
+
+#[test]
+fn ignore_non_indexable_urls_gates_only_on_page_filters() {
+    let mut crawl = sfcore::model::Crawl::default();
+    let page = sfcore::model::Page {
+        address: "https://example.com/noindex".into(),
+        is_internal: true,
+        is_https: true,
+        status_code: 200,
+        kind: sfcore::model::ContentKind::Html,
+        indexability: sfcore::model::Indexability::NonIndexable,
+        indexability_status: Some("noindex".into()),
+        meta_robots: vec!["noindex".into()],
+        canonical_html: vec!["https://example.com/other".into()],
+        mixed_content: true,
+        in_sitemap: true,
+        ..Default::default()
+    };
+    crawl.pages.push(page);
+    crawl.sitemaps.push(sfcore::model::SitemapRow {
+        url: "https://example.com/sitemap.xml".into(),
+        urls_count: 1,
+        status_code: 200,
+        ..Default::default()
+    });
+
+    // Default (`ignoreNonIndexableUrlsForIssues = true`): on-page issues like TITLE_MISSING and
+    // H1_MISSING are suppressed, while directive/canonical/security/sitemap non-indexable checks
+    // still fire.
+    let cfg_default = SpiderConfig::default();
+    assert!(cfg_default.ignore_non_indexable_urls_for_issues);
+    sfcore::issues::analyze(&mut crawl, &cfg_default);
+    let issues_on = &crawl.pages[0].issues;
+    assert!(!issues_on.iter().any(|i| i == "TITLE_MISSING"));
+    assert!(!issues_on.iter().any(|i| i == "H1_MISSING"));
+    assert!(!issues_on.iter().any(|i| i == "META_DESCRIPTON_MISSING"));
+    assert!(issues_on.iter().any(|i| i == "DIRECTIVES_NOINDEX"));
+    assert!(issues_on.iter().any(|i| i == "CANONICALS_CANONICALISED"));
+    assert!(issues_on.iter().any(|i| i == "SECURITY_MIXED_CONTENT"));
+    assert!(issues_on
+        .iter()
+        .any(|i| i == "SITEMAPS_NON_INDEXABLE_URL_IN_SITEMAP"));
+
+    // With `ignoreNonIndexableUrlsForIssues = false`, on-page issues fire on the same page too.
+    let cfg_off = SpiderConfig {
+        ignore_non_indexable_urls_for_issues: false,
+        ..SpiderConfig::default()
+    };
+    sfcore::issues::analyze(&mut crawl, &cfg_off);
+    let issues_off = &crawl.pages[0].issues;
+    assert!(issues_off.iter().any(|i| i == "TITLE_MISSING"));
+    assert!(issues_off.iter().any(|i| i == "H1_MISSING"));
+    assert!(issues_off.iter().any(|i| i == "META_DESCRIPTON_MISSING"));
 }

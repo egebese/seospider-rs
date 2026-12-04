@@ -1076,10 +1076,44 @@ a fixture exposed:
     immediately, retrying only when stderr indicates a bind conflict (`hash_rendered` dropped
     from ~96s to ~1.4s).
 
-68. `SpiderConfig::default()` diverged from `SpiderCrawlConfig`'s constructor on `maxURLLength`
-    (`5_000` vs `10_000`) and `maxRedirects` (`5` vs `10`; `5` was only the Java `readObject`
-    fallback for legacy binary profiles). Both now match the 25.2.0 constructor defaults
-    (`10_000` and `10`), and `config_honoured` asserts the default limits explicitly.
+68. Exhaustive constructor-default parity audit across all 25.2.0 config classes
+    (`SpiderCrawlConfig`, `SpiderInternalURLConfig`, `SpiderPerformanceConfig`,
+    `SpiderFilterWatermarkConfig`, `DuplicateConfig`, `SpiderStructuredDataConfig`,
+    `ContentConfig`, `SpiderRenderWindowConfig` / `RenderWindowSize.GOOGLEBOT_MOBILE`,
+    `CrawlAnalysisConfig`, `SpiderURLReWritingConfig`). `SpiderConfig::default()` and
+    `RenderWindow::default()` now match every mapped constructor default (including `crawlSWF` /
+    `storeSWF = true`, `checkLinksOutsideFolder = true`, `crawlOutsideStartFolder = true`,
+    `searchDepthLimit = 0`, `maxNumQueryStrings = 5`, `limitCrawlTotal = true` /
+    `crawlTotalLimit = 5_000_000`, `perDepthCrawlLimit = 1_000`, `maxURLLength = 10_000`,
+    `maxPageSizeBytes = 50_000_000`, `maxRedirects = 10`, `max5xxRetries = 0`,
+    `autoThrottleEnabled = true`, `crawlRelNextPrev = false`, `crawlHreflang = false`,
+    `crawlSitemaps` / `crawlSpecifiedSitemaps = false`, `crawlAmpHtmlLinks` /
+    `storeAmpHtmlLinks = false`, `crawlMobileAltLinks` / `storeMobileAltLinks = false`,
+    `storeUncrawlableLinks = false`, `ignoreNonIndexableUrlsForIssues = true`,
+    `ignorePaginatedUrlsForDuplicateFilters = true`, `extractHttpHeader` / `extractCookies = false`,
+    `calculateReadability = true`, `extractPDFLinks = true`, `extractJsonLd` / `extractMicrodata` /
+    `extractRdfa = false`, `cookieStorage = SESSION`, `allowRenderScreenShots` /
+    `flattenShadowDomHtml` / `flattenIframeHtml = true`, `renderWindowConfig = 411x731 @ 1.0
+    resizeToContent=true`, `highCrawlDepth = 3`, `highInternalOutlinks = 1_000`,
+    `highExternalOutlinks = 10`, `includeHiddenContent = true`).
+    `spider_config_defaults_match_distribution_constructors` pins every mapped default in one
+    table.
+69. Aligning the constructor defaults uncovered two runtime parity bugs that had been masked by the
+    old defaults:
+    - `ignoreNonIndexableUrlsForIssues` in `issues.rs` previously gated *every* HTML issue block
+      through `eligible()`, suppressing non-indexable-specific checks (`DIRECTIVES_*`,
+      `CANONICALS_CANONICALISED`, `CANONICALS_NON_INDEXABLE_CANONICAL`, `PAGINATION_*`,
+      `HREFLANG_*`, `LINKS_*`, `SECURITY_*`, `SITEMAPS_NON_INDEXABLE_URL_IN_SITEMAP`,
+      `GA_NON_INDEXABLE_WITH_GA_DATA`, `GSC_NON_INDEXABLE_WITH_GSC_DATA`) whenever the flag was
+      true. It now gates only the on-page issue families (`TITLE_*`, `META_DESCRIPTON_*`, `H1_*`,
+      `H2_*`, `CANONICALS_MISSING`, `CONTENT_*`, `SOCIAL_*`, `STRUCTURED_DATA_*`, `GA_NO_GA_DATA`,
+      `GSC_NO_DATA`, `SITEMAPS_NOT_IN_SITEMAP`), matching the original tab evaluators.
+      `ignore_non_indexable_urls_gates_only_on_page_filters` proves the split.
+    - `extract.rs` only read `<link rel="alternate" media="...max-width...">` when
+      `crawlMobileAltLinks` was true, so `storeMobileAltLinks = true` with
+      `crawlMobileAltLinks = false` dropped the link. Extraction now runs when either
+      `crawlMobileAltLinks` or `storeMobileAltLinks` is true, with `storeMobileAltLinks` deciding
+      whether it is recorded on the page row.
 
 ## Deliberate differences
 

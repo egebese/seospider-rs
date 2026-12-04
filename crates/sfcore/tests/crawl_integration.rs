@@ -96,6 +96,8 @@ async fn crawls_analyses_and_exports() {
     let cfg = SpiderConfig {
         start_urls: vec![format!("{base}/")],
         threads: 4,
+        crawl_sitemaps: true,
+        crawl_hreflang: true,
         ..SpiderConfig::default()
     };
     let c = crawl::run(cfg.clone(), CrawlMode::Spider, None).await;

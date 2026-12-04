@@ -332,7 +332,9 @@ async fn pagination_family_fires() {
             ),
             ("/clean", "text/html", CLEAN.to_string()),
         ],
-        |_| {},
+        |cfg| {
+            cfg.crawl_rel_next_prev = true;
+        },
     )
     .await;
 
@@ -561,7 +563,9 @@ async fn sitemap_family_fires() {
                 CLEAN.replace("BASE/clean", "BASE/orphan-only"),
             ),
         ],
-        |_| {},
+        |cfg| {
+            cfg.crawl_sitemaps = true;
+        },
     )
     .await;
 
@@ -681,7 +685,9 @@ async fn javascript_link_and_scheme_issues_fire() {
             ),
             ("/clean", "text/html", CLEAN.to_string()),
         ],
-        |_| {},
+        |cfg| {
+            cfg.store_uncrawlable_links = true;
+        },
     )
     .await;
 
@@ -1000,19 +1006,31 @@ async fn ignore_paginated_urls_excludes_them_from_duplicate_filters() {
         ]
     };
 
-    // Default: both paginated pages share a title, so both are flagged.
+    // With the option off: both paginated pages share a title, so both are flagged.
+    // Disable `ignore_non_indexable_urls_for_issues` in both runs to isolate
+    // `ignore_paginated_urls_for_duplicate_filters` (since `rel="prev"` marks p2 Paginated).
     let (crawl, base) = crawl_site(site(), |cfg| {
         cfg.store_rel_next_prev = true;
+        cfg.ignore_non_indexable_urls_for_issues = false;
+        cfg.ignore_paginated_urls_for_duplicate_filters = false;
     })
     .await;
     let flagged = |c: &Crawl, n: &str| has(c, &format!("{base}/{n}"), "TITLE_DUPLICATE");
-    assert!(flagged(&crawl, "p1"), "p1 should be flagged by default");
-    assert!(flagged(&crawl, "p2"), "p2 should be flagged by default");
+    assert!(
+        flagged(&crawl, "p1"),
+        "p1 should be flagged when ignorePaginatedUrlsForDuplicateFilters is false"
+    );
+    assert!(
+        flagged(&crawl, "p2"),
+        "p2 should be flagged when ignorePaginatedUrlsForDuplicateFilters is false"
+    );
 
-    // With the option, paginated pages are left out of the duplicate counts, so neither is.
+    // By default (`ignorePaginatedUrlsForDuplicateFilters = true`), paginated pages are left out
+    // of the duplicate counts, so neither is flagged.
     let (crawl, base) = crawl_site(site(), |cfg| {
         cfg.store_rel_next_prev = true;
-        cfg.ignore_paginated_urls_for_duplicate_filters = true;
+        cfg.ignore_non_indexable_urls_for_issues = false;
+        assert!(cfg.ignore_paginated_urls_for_duplicate_filters);
     })
     .await;
     assert!(
@@ -1227,17 +1245,25 @@ async fn store_mobile_alt_links_gates_the_mobile_alternate_column() {
             .unwrap_or(0)
     };
 
-    let (crawl, _) = crawl_site(site(), |_cfg| {}).await;
-    assert_eq!(alternates(&crawl), 1, "stored by default");
-
+    // `SpiderCrawlConfig` defaults `mStoreMobileAltLinks = false`.
     let (crawl, _) = crawl_site(site(), |cfg| {
-        cfg.store_mobile_alternate = false;
+        assert!(!cfg.store_mobile_alternate);
     })
     .await;
     assert_eq!(
         alternates(&crawl),
         0,
-        "storeMobileAltLinks=false must not record the mobile alternative"
+        "storeMobileAltLinks=false (default) must not record the mobile alternative"
+    );
+
+    let (crawl, _) = crawl_site(site(), |cfg| {
+        cfg.store_mobile_alternate = true;
+    })
+    .await;
+    assert_eq!(
+        alternates(&crawl),
+        1,
+        "storeMobileAltLinks=true must record the mobile alternative"
     );
 }
 

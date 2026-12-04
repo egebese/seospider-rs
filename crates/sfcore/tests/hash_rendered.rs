@@ -171,7 +171,10 @@ fn the_distribution_rendering_keys_are_honoured() {
     assert!(on.flatten_iframes, "flattenIframeHtml was dropped");
 
     let off = load(r#"{"crawlConfig":{"allowRenderScreenShots":false}}"#);
-    assert!(!off.enable_screenshots, "the default must be off");
+    assert!(
+        !off.enable_screenshots,
+        "allowRenderScreenShots=false must disable screenshots"
+    );
 
     // The distribution's `flattenIframeHtml` nests inside `flattenShadowDomHtml`, and its value
     // alone must not turn iframe flattening on.

@@ -215,11 +215,14 @@ fn the_content_section_applies_and_hidden_text_follows_it() {
         <a data-hidden="x">data attribute is not the attribute</a></body></html>"#;
     let base = url::Url::parse("https://example.com/").unwrap();
 
-    let without = sfcore::config::SpiderConfig::default();
+    let without = sfcore::config::SpiderConfig {
+        include_hidden_content: false,
+        ..sfcore::config::SpiderConfig::default()
+    };
     let ex = sfcore::extract::parse(html, &base, &without);
     assert!(
         !ex.text.contains("hidden words here"),
-        "a hidden element is not content by default: {:?}",
+        "a hidden element is excluded when includeHiddenContent is false: {:?}",
         ex.text
     );
     assert!(
@@ -233,10 +236,9 @@ fn the_content_section_applies_and_hidden_text_follows_it() {
         ex.text
     );
 
-    let with = sfcore::config::SpiderConfig {
-        include_hidden_content: true,
-        ..sfcore::config::SpiderConfig::default()
-    };
+    // `ContentConfig` defaults `mIncludeHiddenContent = true`.
+    let with = sfcore::config::SpiderConfig::default();
+    assert!(with.include_hidden_content);
     let ex = sfcore::extract::parse(html, &base, &with);
     assert!(
         ex.text.contains("hidden words here"),
