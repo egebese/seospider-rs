@@ -662,6 +662,12 @@ a fixture exposed:
   information, tabs, filters and detail panel mirror the original; the window chrome does not.
 - CLI flags, filter keys, report names, column names and MCP tool names match the
   original, so scripts and agent integrations port unchanged.
+- `spec/mcp_tools.json` carries every tool's name and description but not its input schema: the
+  distribution builds each schema from a `%s` template filled at run time, sometimes from
+  expressions rather than literals, so a general extractor would guess. The argument names were
+  read by hand where they matter and the two crawl tools are covered by a test (`crawl_url`,
+  `config_path`, `auth_config_path`, `project_name`, `crawl_name`); the rest of the surface is
+  this port's own. This is recorded rather than papered over with partial data.
 ## Why 95 axe rules cannot all be firing-verified
 
 Eleven of the mapped rules are reported by axe as **incomplete**, never as a violation. Axe's
