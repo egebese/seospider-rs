@@ -361,11 +361,16 @@ pub struct Page {
     pub sitemap_count: u32,
     pub hreflang_return_links: Vec<String>,
     pub lorem_ipsum_count: u32,
-    pub spelling_errors: u32,
-    pub grammar_errors: u32,
-    pub total_language_errors: u32,
+    #[serde(default)]
+    pub spelling_errors: Option<u32>,
+    #[serde(default)]
+    pub grammar_errors: Option<u32>,
+    #[serde(default)]
+    pub total_language_errors: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub language_errors: Vec<LanguageError>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language_check_error: Option<String>,
     pub language: Option<String>,
     // links
     pub unique_inlinks: u32,
@@ -539,10 +544,11 @@ impl Page {
             sitemap_count: 0,
             hreflang_return_links: Vec::new(),
             lorem_ipsum_count: 0,
-            spelling_errors: 0,
-            grammar_errors: 0,
-            total_language_errors: 0,
+            spelling_errors: None,
+            grammar_errors: None,
+            total_language_errors: None,
             language_errors: Vec::new(),
+            language_check_error: None,
             language: None,
             unique_inlinks: 0,
             unique_js_inlinks: 0,
@@ -794,6 +800,21 @@ impl Crawl {
             .iter()
             .filter(|p| p.issues.iter().any(|i| i == filter_key))
             .collect()
+    }
+
+    /// First spelling/grammar check failure recorded on any page or in `crawl.errors`, if any.
+    pub fn language_check_failure(&self) -> Option<String> {
+        if let Some(page) = self.pages.iter().find(|p| p.language_check_error.is_some()) {
+            return Some(format!(
+                "{}: {}",
+                page.address,
+                page.language_check_error.as_deref().unwrap_or_default()
+            ));
+        }
+        self.errors
+            .iter()
+            .find(|e| e.starts_with("spelling/grammar:"))
+            .cloned()
     }
 
     pub fn recompute_inlink_percentages(&mut self) {

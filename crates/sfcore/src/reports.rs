@@ -164,8 +164,18 @@ pub fn generate(
         "semantic_similarity" => semantic_similarity_table(crawl),
         "orphan_pages" => orphan_table(crawl),
         "serp_summary" => serp_table(crawl),
-        "language_error" | "language_errors" => language_errors_table(crawl),
-        "language_error_summary" => language_summary_table(crawl),
+        "language_error" | "language_errors" => {
+            if let Some(err) = crawl.language_check_failure() {
+                return Err(format!("spelling/grammar check failed: {err}"));
+            }
+            language_errors_table(crawl)
+        }
+        "language_error_summary" => {
+            if let Some(err) = crawl.language_check_failure() {
+                return Err(format!("spelling/grammar check failed: {err}"));
+            }
+            language_summary_table(crawl)
+        }
         "duplicate_content" => duplicate_table(crawl),
         "near_duplicates" => near_duplicate_table(crawl),
         "accessibility" => accessibility_table(crawl),
@@ -832,13 +842,18 @@ fn language_errors_table(crawl: &Crawl) -> Rows {
     let rows = crawl
         .pages
         .iter()
-        .filter(|p| p.spelling_errors + p.grammar_errors > 0)
+        .filter(|p| p.spelling_errors.unwrap_or(0) + p.grammar_errors.unwrap_or(0) > 0)
         .map(|p| {
+            let spelling = p.spelling_errors.unwrap_or(0);
+            let grammar = p.grammar_errors.unwrap_or(0);
+            let total = p
+                .total_language_errors
+                .unwrap_or_else(|| spelling.saturating_add(grammar));
             vec![
                 p.address.clone(),
-                p.spelling_errors.to_string(),
-                p.grammar_errors.to_string(),
-                p.total_language_errors.to_string(),
+                spelling.to_string(),
+                grammar.to_string(),
+                total.to_string(),
                 p.language.clone().unwrap_or_default(),
             ]
         })
@@ -859,11 +874,13 @@ fn language_summary_table(crawl: &Crawl) -> Rows {
         let lang = p.language.clone().unwrap_or_else(|| "unknown".into());
         let entry = by_lang.entry(lang).or_insert((0, 0, 0, 0));
         entry.0 += 1;
-        if p.spelling_errors + p.grammar_errors > 0 {
+        let spelling = p.spelling_errors.unwrap_or(0);
+        let grammar = p.grammar_errors.unwrap_or(0);
+        if spelling + grammar > 0 {
             entry.1 += 1;
         }
-        entry.2 += p.spelling_errors;
-        entry.3 += p.grammar_errors;
+        entry.2 += spelling;
+        entry.3 += grammar;
     }
     let rows = by_lang
         .into_iter()

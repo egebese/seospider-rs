@@ -646,9 +646,21 @@ pub fn cell_for_row(page: &Page, column: &str, row_image: Option<&ImageRow>) -> 
             .map(|s| s.to_string())
             .unwrap_or_default(),
         "Lorem Ipsum Occurrences" => page.lorem_ipsum_count.to_string(),
-        "Spelling Errors" => page.spelling_errors.to_string(),
-        "Grammar Errors" => page.grammar_errors.to_string(),
-        "Total Language Errors" => page.total_language_errors.to_string(),
+        "Spelling Errors" => match (&page.language_check_error, page.spelling_errors) {
+            (Some(_), _) => "Error".to_string(),
+            (None, Some(n)) => n.to_string(),
+            (None, None) => String::new(),
+        },
+        "Grammar Errors" => match (&page.language_check_error, page.grammar_errors) {
+            (Some(_), _) => "Error".to_string(),
+            (None, Some(n)) => n.to_string(),
+            (None, None) => String::new(),
+        },
+        "Total Language Errors" => match (&page.language_check_error, page.total_language_errors) {
+            (Some(_), _) => "Error".to_string(),
+            (None, Some(n)) => n.to_string(),
+            (None, None) => String::new(),
+        },
         "Language" => page.language.clone().unwrap_or_default(),
         "Response Time" => page
             .response_time_ms
@@ -1872,6 +1884,9 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
             (cols, rows)
         }
         "all_spelling_errors" => {
+            if let Some(err) = crawl.language_check_failure() {
+                return Err(format!("spelling/grammar check failed: {err}"));
+            }
             let cols = vec![
                 "Address".into(),
                 "Spelling Errors".into(),
@@ -1881,7 +1896,7 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
             let rows = crawl
                 .pages
                 .iter()
-                .filter(|p| p.spelling_errors > 0)
+                .filter(|p| p.spelling_errors.unwrap_or(0) > 0)
                 .map(|p| {
                     let details = p
                         .language_errors
@@ -1895,7 +1910,7 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
                         .join("; ");
                     vec![
                         p.address.clone(),
-                        p.spelling_errors.to_string(),
+                        p.spelling_errors.unwrap_or(0).to_string(),
                         p.language.clone().unwrap_or_default(),
                         details,
                     ]
@@ -1904,6 +1919,9 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
             (cols, rows)
         }
         "all_grammar_errors" => {
+            if let Some(err) = crawl.language_check_failure() {
+                return Err(format!("spelling/grammar check failed: {err}"));
+            }
             let cols = vec![
                 "Address".into(),
                 "Grammar Errors".into(),
@@ -1913,7 +1931,7 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
             let rows = crawl
                 .pages
                 .iter()
-                .filter(|p| p.grammar_errors > 0)
+                .filter(|p| p.grammar_errors.unwrap_or(0) > 0)
                 .map(|p| {
                     let details = p
                         .language_errors
@@ -1929,7 +1947,7 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
                         .join("; ");
                     vec![
                         p.address.clone(),
-                        p.grammar_errors.to_string(),
+                        p.grammar_errors.unwrap_or(0).to_string(),
                         p.language.clone().unwrap_or_default(),
                         details,
                     ]

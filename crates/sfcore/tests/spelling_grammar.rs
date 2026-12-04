@@ -257,9 +257,10 @@ async fn spelling_and_grammar_is_off_by_default_and_fires_via_languagetool() {
         off_crawl.errors
     );
     for page in &off_crawl.pages {
-        assert_eq!(page.spelling_errors, 0);
-        assert_eq!(page.grammar_errors, 0);
-        assert_eq!(page.total_language_errors, 0);
+        assert_eq!(page.spelling_errors, None);
+        assert_eq!(page.grammar_errors, None);
+        assert_eq!(page.total_language_errors, None);
+        assert_eq!(page.language_check_error, None);
         assert!(!page
             .issues
             .iter()
@@ -287,19 +288,21 @@ async fn spelling_and_grammar_is_off_by_default_and_fires_via_languagetool() {
     let clean = on_crawl
         .by_url(&format!("{base}/clean"))
         .expect("clean page");
-    assert_eq!(clean.spelling_errors, 0);
-    assert_eq!(clean.grammar_errors, 0);
+    assert_eq!(clean.spelling_errors, Some(0));
+    assert_eq!(clean.grammar_errors, Some(0));
+    assert_eq!(clean.language_check_error, None);
 
     let misspelt = on_crawl
         .by_url(&format!("{base}/misspelt"))
         .expect("misspelt page");
     assert_eq!(
-        misspelt.spelling_errors, 5,
+        misspelt.spelling_errors,
+        Some(5),
         "expected Welcme + recieve + artical + seperate + occured: {:?}",
         misspelt.language_errors
     );
-    assert_eq!(misspelt.grammar_errors, 0);
-    assert_eq!(misspelt.total_language_errors, 5);
+    assert_eq!(misspelt.grammar_errors, Some(0));
+    assert_eq!(misspelt.total_language_errors, Some(5));
     assert!(misspelt
         .issues
         .iter()
@@ -316,13 +319,14 @@ async fn spelling_and_grammar_is_off_by_default_and_fires_via_languagetool() {
     let grammar = on_crawl
         .by_url(&format!("{base}/grammar"))
         .expect("grammar page");
-    assert_eq!(grammar.spelling_errors, 0);
+    assert_eq!(grammar.spelling_errors, Some(0));
     assert_eq!(
-        grammar.grammar_errors, 3,
+        grammar.grammar_errors,
+        Some(3),
         "expected a apple + the the + should of: {:?}",
         grammar.language_errors
     );
-    assert_eq!(grammar.total_language_errors, 3);
+    assert_eq!(grammar.total_language_errors, Some(3));
     assert!(grammar
         .issues
         .iter()
@@ -399,13 +403,14 @@ async fn spelling_and_grammar_is_off_by_default_and_fires_via_languagetool() {
 async fn missing_or_failing_languagetool_surfaces_error_without_silent_fallback() {
     let base = serve(fixture_app()).await;
 
-    // 1. No LanguageTool server configured -> must surface error in crawl.errors, NOT run heuristics.
+    // 1. No LanguageTool server configured -> must mark page failed (None counts, NOT 0),
+    // record the error, render "Error" in tab columns, and refuse spelling/grammar exports & reports.
     let missing_cfg = SpiderConfig {
         start_urls: vec![format!("{base}/misspelt")],
         spelling_and_grammar_mode: SpellingGrammarMode::Auto,
         ..Default::default()
     };
-    let missing_crawl = crawl::run(missing_cfg, CrawlMode::Spider, None).await;
+    let missing_crawl = crawl::run(missing_cfg.clone(), CrawlMode::Spider, None).await;
     assert!(
         missing_crawl
             .errors
@@ -418,11 +423,71 @@ async fn missing_or_failing_languagetool_surfaces_error_without_silent_fallback(
         .by_url(&format!("{base}/misspelt"))
         .expect("page crawled");
     assert_eq!(
-        page.spelling_errors, 0,
-        "must not silently fall back to built-in heuristics when LanguageTool is absent"
+        page.spelling_errors, None,
+        "failed check must leave spelling_errors unavailable (None), not 0"
+    );
+    assert_eq!(page.grammar_errors, None);
+    assert_eq!(page.total_language_errors, None);
+    assert!(
+        page.language_check_error
+            .as_deref()
+            .is_some_and(|e| e.contains("SF_LANGUAGETOOL_URL")),
+        "page must carry language_check_error, got: {:?}",
+        page.language_check_error
+    );
+    let (_, cols, rows) =
+        exports::tab_rows(&missing_crawl, &missing_cfg, "content", "All").expect("content tab");
+    let spell_i = cols.iter().position(|c| c == "Spelling Errors").unwrap();
+    let gram_i = cols.iter().position(|c| c == "Grammar Errors").unwrap();
+    let tot_i = cols
+        .iter()
+        .position(|c| c == "Total Language Errors")
+        .unwrap();
+    assert_eq!(rows[0][spell_i], "Error");
+    assert_eq!(rows[0][gram_i], "Error");
+    assert_eq!(rows[0][tot_i], "Error");
+
+    assert!(
+        exports::bulk_rows(&missing_crawl, &missing_cfg, "all_spelling_errors").is_err(),
+        "all_spelling_errors bulk export must fail closed on missing LanguageTool"
+    );
+    assert!(
+        exports::bulk_rows(&missing_crawl, &missing_cfg, "all_grammar_errors").is_err(),
+        "all_grammar_errors bulk export must fail closed on missing LanguageTool"
+    );
+    let tmp_missing = TempDir::new("sf-spelling-missing-reports");
+    assert!(
+        reports::generate(
+            &missing_crawl,
+            &missing_cfg,
+            "language_error",
+            OutFormat::Csv,
+            tmp_missing.path(),
+        )
+        .is_err(),
+        "language_error report must fail closed on missing LanguageTool"
+    );
+    assert!(
+        reports::generate(
+            &missing_crawl,
+            &missing_cfg,
+            "language_error_summary",
+            OutFormat::Csv,
+            tmp_missing.path(),
+        )
+        .is_err(),
+        "language_error_summary report must fail closed on missing LanguageTool"
+    );
+    assert!(
+        !tmp_missing.path().join("language_error.csv").exists()
+            && !tmp_missing
+                .path()
+                .join("language_error_summary.csv")
+                .exists(),
+        "no 0-error language report files may be written on failure"
     );
 
-    // 2. LanguageTool server returning HTTP 500 -> must surface HTTP error and NEVER fall back.
+    // 2. LanguageTool server returning HTTP 500 -> must fail closed, NEVER fall back, and refuse reports.
     let broken_lt = serve(Router::new().route(
         "/v2/check",
         post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "service unavailable") }),
@@ -443,13 +508,58 @@ async fn missing_or_failing_languagetool_surfaces_error_without_silent_fallback(
         "LanguageTool HTTP 500 must surface in crawl.errors, got: {:?}",
         failing_crawl.errors
     );
+    let failing_page = failing_crawl
+        .by_url(&format!("{base}/misspelt"))
+        .expect("page crawled");
     assert_eq!(
-        failing_crawl
-            .by_url(&format!("{base}/misspelt"))
-            .unwrap()
-            .spelling_errors,
-        0,
-        "must not fall back to heuristics on server error"
+        failing_page.spelling_errors, None,
+        "failed LanguageTool check must leave spelling_errors unavailable (None), not 0"
+    );
+    assert_eq!(failing_page.grammar_errors, None);
+    assert_eq!(failing_page.total_language_errors, None);
+    assert!(
+        failing_page
+            .language_check_error
+            .as_deref()
+            .is_some_and(|e| e.contains("500")),
+        "page must carry HTTP 500 language_check_error, got: {:?}",
+        failing_page.language_check_error
+    );
+    assert!(
+        exports::bulk_rows(&failing_crawl, &failing_cfg, "all_spelling_errors").is_err(),
+        "all_spelling_errors must refuse HTTP 500 crawl"
+    );
+    assert!(
+        exports::bulk_rows(&failing_crawl, &failing_cfg, "all_grammar_errors").is_err(),
+        "all_grammar_errors must refuse HTTP 500 crawl"
+    );
+    let tmp_500 = TempDir::new("sf-spelling-500-reports");
+    assert!(
+        reports::generate(
+            &failing_crawl,
+            &failing_cfg,
+            "language_error",
+            OutFormat::Csv,
+            tmp_500.path(),
+        )
+        .is_err(),
+        "language_error report must fail closed on HTTP 500"
+    );
+    assert!(
+        reports::generate(
+            &failing_crawl,
+            &failing_cfg,
+            "language_error_summary",
+            OutFormat::Csv,
+            tmp_500.path(),
+        )
+        .is_err(),
+        "language_error_summary report must fail closed on HTTP 500"
+    );
+    assert!(
+        !tmp_500.path().join("language_error.csv").exists()
+            && !tmp_500.path().join("language_error_summary.csv").exists(),
+        "no 0-error language report files may be written on HTTP 500"
     );
 
     // Even with allow_heuristic=true, an explicitly configured failing LanguageTool server
@@ -495,13 +605,14 @@ async fn languagetool_profile_toggles_spell_and_grammar_independently() {
         c1.by_url(&format!("{base}/misspelt"))
             .unwrap()
             .spelling_errors
+            .unwrap_or(0)
             > 0
     );
     assert_eq!(
         c1.by_url(&format!("{base}/grammar"))
             .unwrap()
             .grammar_errors,
-        0
+        None
     );
 
     // Grammar-only profile
@@ -526,12 +637,13 @@ async fn languagetool_profile_toggles_spell_and_grammar_independently() {
         c2.by_url(&format!("{base}/misspelt"))
             .unwrap()
             .spelling_errors,
-        0
+        None
     );
     assert!(
         c2.by_url(&format!("{base}/grammar"))
             .unwrap()
             .grammar_errors
+            .unwrap_or(0)
             > 0
     );
 }
@@ -595,7 +707,8 @@ async fn ignore_words_and_disabled_grammar_rules_work_in_real_crawl() {
 
     let home = c.by_url(&format!("{base}/")).expect("home");
     assert_eq!(
-        home.spelling_errors, 1,
+        home.spelling_errors,
+        Some(1),
         "only lowercase 'seperate' should fire: {:?}",
         home.language_errors
     );
@@ -608,7 +721,8 @@ async fn ignore_words_and_disabled_grammar_rules_work_in_real_crawl() {
         "seperate"
     );
     assert_eq!(
-        home.grammar_errors, 1,
+        home.grammar_errors,
+        Some(1),
         "EN_A_VS_AN disabled so only repeat rule fires: {:?}",
         home.language_errors
     );
@@ -623,7 +737,8 @@ async fn ignore_words_and_disabled_grammar_rules_work_in_real_crawl() {
 
     let gb = c.by_url(&format!("{base}/gb")).expect("gb");
     assert_eq!(
-        gb.spelling_errors, 0,
+        gb.spelling_errors,
+        Some(0),
         "en-GB accepts 'colour' and disables OXFORD_SPELLING_Z_NOT_S by default: {:?}",
         gb.language_errors
     );
@@ -650,7 +765,7 @@ async fn ignore_words_and_disabled_grammar_rules_work_in_real_crawl() {
     let c_ox = crawl::run(oxford_cfg, CrawlMode::Spider, None).await;
     assert!(c_ox.errors.is_empty(), "errors: {:?}", c_ox.errors);
     let gb_ox = c_ox.by_url(&format!("{base}/gb")).expect("gb");
-    assert_eq!(gb_ox.spelling_errors, 1);
+    assert_eq!(gb_ox.spelling_errors, Some(1));
     assert_eq!(gb_ox.language_errors[0].rule_id, "OXFORD_SPELLING_Z_NOT_S");
 }
 
@@ -693,10 +808,15 @@ async fn auto_vs_manual_language_mode_respects_html_lang_and_dialect() {
     assert!(c_auto.errors.is_empty(), "errors: {:?}", c_auto.errors);
     assert_eq!(
         c_auto.by_url(&format!("{base}/")).unwrap().spelling_errors,
-        0
+        Some(0)
     );
     let fr = c_auto.by_url(&format!("{base}/fr")).unwrap();
-    assert_eq!(fr.spelling_errors, 1, "errors: {:?}", fr.language_errors);
+    assert_eq!(
+        fr.spelling_errors,
+        Some(1),
+        "errors: {:?}",
+        fr.language_errors
+    );
     assert_eq!(fr.language_errors[0].text, "bonjoru");
 
     // MANUAL with en-US: UK page is checked in en-US and flags favourite + colour.
@@ -711,7 +831,7 @@ async fn auto_vs_manual_language_mode_respects_html_lang_and_dialect() {
     assert!(c_manual.errors.is_empty(), "errors: {:?}", c_manual.errors);
     let uk_as_us = c_manual.by_url(&format!("{base}/")).unwrap();
     assert!(
-        uk_as_us.spelling_errors >= 2,
+        uk_as_us.spelling_errors.unwrap_or(0) >= 2,
         "en-US manual mode should flag UK spellings: {:?}",
         uk_as_us.language_errors
     );

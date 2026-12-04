@@ -1129,10 +1129,13 @@ a fixture exposed:
       `all_spelling_errors` / `all_grammar_errors` bulk exports and `language_error` /
       `language_error_summary` reports.
     - Requires a LanguageTool `/v2/check` HTTP server (`SF_LANGUAGETOOL_URL`) when enabled and
-      fails closed (surfacing missing-server or HTTP/transport failures in `crawl.errors` and CLI
-      stderr rather than silently falling back or reporting pages clean). An explicit non-parity
-      opt-in (`SF_SPELLING_HEURISTIC=1`) runs an English-only (`en-*`) offline heuristic and
-      errors on non-English languages instead of reporting them clean.
+      fails closed: failed/unavailable checks leave `page.{spelling,grammar,total_language}_errors`
+      as `None` (never `0`), record `page.language_check_error` and `crawl.errors`, render
+      `"Error"` in Content tab columns, refuse `all_spelling_errors` / `all_grammar_errors` bulk
+      exports and `language_error` / `language_error_summary` reports, fail MCP crawl tasks, and
+      cause `sf` to exit nonzero before writing exports or reports. An explicit non-parity opt-in
+      (`SF_SPELLING_HEURISTIC=1`) runs an English-only (`en-*`) offline heuristic and errors on
+      non-English languages instead of reporting them clean.
     - Verified end-to-end against a local LanguageTool `/v2/check` server and failure paths in
       `crates/sfcore/tests/spelling_grammar.rs` and
       `cli_spelling_flag_populates_language_errors_and_reports` in `crates/sfcli/tests/cli_parity.rs`.

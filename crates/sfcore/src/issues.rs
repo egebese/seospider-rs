@@ -1814,12 +1814,12 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         push(
             &mut out,
             "CONTENT_LANGUAGE_ERRORS_MISSPELT",
-            page.spelling_errors > 0,
+            page.spelling_errors.unwrap_or(0) > 0,
         );
         push(
             &mut out,
             "CONTENT_LANGUAGE_ERRORS_GRAMMAR",
-            page.grammar_errors > 0,
+            page.grammar_errors.unwrap_or(0) > 0,
         );
         push(&mut out, "CONTENT_SOFT_404_PAGES", is_soft_404(page, cfg));
         push(

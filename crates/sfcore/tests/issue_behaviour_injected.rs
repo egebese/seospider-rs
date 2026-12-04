@@ -148,8 +148,8 @@ fn readability_content_metrics_fire() {
 #[test]
 fn spelling_and_grammar_content_metrics_fire() {
     let mut p = page("http://h/lang");
-    p.spelling_errors = 3;
-    p.grammar_errors = 1;
+    p.spelling_errors = Some(3);
+    p.grammar_errors = Some(1);
     let mut crawl = crawl_of(vec![p]);
     issues::analyze(&mut crawl, &SpiderConfig::default());
     assert!(fires(&crawl.pages[0], "CONTENT_LANGUAGE_ERRORS_MISSPELT"));

@@ -553,8 +553,8 @@ fn injected_metric_families_fire() {
     let mut very = page_at("http://h/very");
     very.readability = Some(10.0);
     let mut lang = page_at("http://h/lang");
-    lang.spelling_errors = 4;
-    lang.grammar_errors = 2;
+    lang.spelling_errors = Some(4);
+    lang.grammar_errors = Some(2);
     let mut ai = page_at("http://h/ai");
     ai.ai = Some(AiRow {
         semantically_similar_count: 3,

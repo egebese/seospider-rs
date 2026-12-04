@@ -316,12 +316,18 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                     .await
                                     {
                                         Ok(outcome) => {
-                                            ex.spelling_errors = outcome.spelling_errors;
-                                            ex.grammar_errors = outcome.grammar_errors;
+                                            ex.spelling_errors = cfg
+                                                .spell_check_active()
+                                                .then_some(outcome.spelling_errors);
+                                            ex.grammar_errors = cfg
+                                                .grammar_check_active()
+                                                .then_some(outcome.grammar_errors);
                                             ex.language_errors = outcome.errors;
                                             ex.checked_language = Some(outcome.language);
                                         }
                                         Err(err) => {
+                                            ex.spelling_errors = None;
+                                            ex.grammar_errors = None;
                                             ex.language_check_error = Some(err);
                                         }
                                     }
@@ -1653,8 +1659,14 @@ fn apply_extraction(
     page.lorem_ipsum_count = crate::content::lorem_ipsum_count(&ex.text);
     page.spelling_errors = ex.spelling_errors;
     page.grammar_errors = ex.grammar_errors;
-    page.total_language_errors = ex.spelling_errors.saturating_add(ex.grammar_errors);
+    page.total_language_errors = match (ex.spelling_errors, ex.grammar_errors) {
+        (Some(s), Some(g)) => Some(s.saturating_add(g)),
+        (Some(s), None) => Some(s),
+        (None, Some(g)) => Some(g),
+        (None, None) => None,
+    };
     page.language_errors = ex.language_errors.clone();
+    page.language_check_error = ex.language_check_error.clone();
     page.language = Some(
         ex.html_lang
             .clone()

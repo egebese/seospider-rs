@@ -658,8 +658,18 @@ fn cli_spelling_flag_populates_language_errors_and_reports() {
     let bad = crawl
         .by_url(&format!("{base}bad"))
         .expect("/bad page must be crawled");
-    assert_eq!(bad.spelling_errors, 2, "errors: {:?}", bad.language_errors);
-    assert_eq!(bad.grammar_errors, 2, "errors: {:?}", bad.language_errors);
+    assert_eq!(
+        bad.spelling_errors,
+        Some(2),
+        "errors: {:?}",
+        bad.language_errors
+    );
+    assert_eq!(
+        bad.grammar_errors,
+        Some(2),
+        "errors: {:?}",
+        bad.language_errors
+    );
     assert!(bad
         .issues
         .iter()
@@ -683,7 +693,8 @@ fn cli_spelling_flag_populates_language_errors_and_reports() {
         std::fs::read_to_string(out.join("language_error.csv")).expect("language_error.csv");
     assert!(report_csv.contains(&format!("{base}bad,2,2,4,en-US")));
 
-    // Without SF_LANGUAGETOOL_URL, --spelling must fail closed and surface the missing server error.
+    // Without SF_LANGUAGETOOL_URL, --spelling must fail closed with nonzero exit status
+    // and emit NO misleading "0 errors" reports, exports, or crawl files.
     let out_missing = dir.join("out-missing");
     let run_missing = Command::new(binary())
         .env_remove("SF_LANGUAGETOOL_URL")
@@ -695,23 +706,94 @@ fn cli_spelling_flag_populates_language_errors_and_reports() {
             "--save-crawl",
             "--output-folder",
             &out_missing.to_string_lossy(),
+            "--bulk-export",
+            "all_spelling_errors,all_grammar_errors",
+            "--save-report",
+            "language_error",
         ])
         .output()
         .expect("run sf --spelling without LT");
-    assert!(run_missing.status.success());
+    assert!(
+        !run_missing.status.success(),
+        "sf --spelling without SF_LANGUAGETOOL_URL must exit nonzero"
+    );
     let stderr_missing = String::from_utf8_lossy(&run_missing.stderr);
     assert!(
         stderr_missing.contains("SF_LANGUAGETOOL_URL"),
         "missing LanguageTool must be surfaced on stderr, got: {stderr_missing}"
     );
-    let crawl_missing = sfcore::store::load_crawl_file(&out_missing.join("crawl.json.gz"))
-        .expect("load missing crawl");
+    for forbidden in [
+        "crawl.json.gz",
+        "language_error.csv",
+        "all_spelling_errors.csv",
+        "all_grammar_errors.csv",
+        "report.html",
+        "brief.md",
+    ] {
+        assert!(
+            !out_missing.join(forbidden).exists(),
+            "missing LanguageTool must not emit {forbidden}"
+        );
+    }
+
+    // Against an HTTP 500 LanguageTool server, --spelling must ALSO exit nonzero
+    // and abort before emitting any exports or "0 errors" reports.
+    let broken_lt = serve_failing_languagetool();
+    let out_500 = dir.join("out-500");
+    let run_500 = Command::new(binary())
+        .env("SF_LANGUAGETOOL_URL", &broken_lt)
+        .env_remove("SF_SPELLING_HEURISTIC")
+        .args([
+            "--crawl",
+            &base,
+            "--spelling",
+            "--save-crawl",
+            "--output-folder",
+            &out_500.to_string_lossy(),
+            "--bulk-export",
+            "all_spelling_errors,all_grammar_errors",
+            "--save-report",
+            "language_error",
+        ])
+        .output()
+        .expect("run sf --spelling against 500 LT");
     assert!(
-        crawl_missing
-            .errors
-            .iter()
-            .any(|e| e.contains("SF_LANGUAGETOOL_URL")),
-        "missing LanguageTool must be recorded in crawl.errors: {:?}",
-        crawl_missing.errors
+        !run_500.status.success(),
+        "sf --spelling against failing LanguageTool must exit nonzero"
     );
+    let stderr_500 = String::from_utf8_lossy(&run_500.stderr);
+    assert!(
+        stderr_500.contains("500"),
+        "HTTP 500 LanguageTool failure must be surfaced on stderr, got: {stderr_500}"
+    );
+    for forbidden in [
+        "crawl.json.gz",
+        "language_error.csv",
+        "all_spelling_errors.csv",
+        "all_grammar_errors.csv",
+        "report.html",
+        "brief.md",
+    ] {
+        assert!(
+            !out_500.join(forbidden).exists(),
+            "failing LanguageTool must not emit {forbidden}"
+        );
+    }
+}
+
+fn serve_failing_languagetool() -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind failing LT");
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut s = stream;
+            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf);
+            let resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: 19\r\nConnection: close\r\n\r\nservice unavailable";
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    format!("http://127.0.0.1:{port}")
 }

@@ -814,6 +814,7 @@ use --crawl-list with a CSV export of the sheet instead"
     if cfg.start_urls.is_empty() && cfg.list_mode_file.is_empty() {
         return Err("please supply a URL (--crawl <url>), a list (--crawl-list) or a sitemap (--crawl-sitemap)".into());
     }
+    sfcore::spelling::validate_configuration(&cfg)?;
     if args.load_crawl.is_some() || args.resume_crawl.is_some() {
         let path = args
             .load_crawl
@@ -885,6 +886,11 @@ async fn finish(
     mode: crawl::CrawlMode,
 ) -> Result<(), String> {
     let mut crawl = crawl;
+    if cfg.spelling_and_grammar_active() {
+        if let Some(err) = crawl.language_check_failure() {
+            return Err(format!("spelling/grammar check failed: {err}"));
+        }
+    }
     // post-crawl API work
     if cfg.pagespeed.enabled || args.use_pagespeed {
         match sfcore::psi::analyze_crawl(&mut crawl, cfg, None).await {
@@ -1253,6 +1259,7 @@ async fn run_cmd(cmd: &Cmd, args: &Args) -> Result<(), String> {
                 cfg.limit_crawl_total = true;
                 cfg.crawl_total_limit = *n;
             }
+            sfcore::spelling::validate_configuration(&cfg)?;
             let c = crawl::run(
                 cfg.clone(),
                 crawl::CrawlMode::Spider,

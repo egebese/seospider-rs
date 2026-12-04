@@ -147,6 +147,36 @@ fn heuristic_opted_in() -> bool {
         })
 }
 
+fn configured_endpoint(cfg: &SpiderConfig) -> Option<String> {
+    cfg.language_tool_config
+        .server_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            std::env::var("SF_LANGUAGETOOL_URL")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+}
+
+/// Pre-flight check that enabled spelling/grammar checking has a configured backend.
+///
+/// Returns `Ok(())` when spelling/grammar checking is disabled, when a LanguageTool
+/// server URL is configured (`cfg.language_tool_config.server_url` or
+/// `SF_LANGUAGETOOL_URL`), or when `SF_SPELLING_HEURISTIC=1` is explicitly opted in.
+pub fn validate_configuration(cfg: &SpiderConfig) -> Result<(), String> {
+    if !cfg.spelling_and_grammar_active() {
+        return Ok(());
+    }
+    if configured_endpoint(cfg).is_some() || heuristic_opted_in() {
+        return Ok(());
+    }
+    Err("spelling/grammar checking requires a LanguageTool server (set SF_LANGUAGETOOL_URL); set SF_SPELLING_HEURISTIC=1 to opt into the non-parity English-only heuristic".to_string())
+}
+
 /// Check a page's titles, meta descriptions and content text against the configured
 /// LanguageTool server (`cfg.language_tool_config.server_url` or `SF_LANGUAGETOOL_URL`).
 ///
@@ -161,19 +191,7 @@ pub async fn check_page(
     html_lang: Option<&str>,
     cfg: &SpiderConfig,
 ) -> Result<CheckOutcome, String> {
-    let endpoint = cfg
-        .language_tool_config
-        .server_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        .or_else(|| {
-            std::env::var("SF_LANGUAGETOOL_URL")
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        });
+    let endpoint = configured_endpoint(cfg);
     check_page_with_options(
         titles,
         meta_descriptions,

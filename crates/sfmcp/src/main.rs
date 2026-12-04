@@ -1250,6 +1250,15 @@ async fn monitor(handle: tokio::task::JoinHandle<Crawl>, state: Arc<Mutex<State>
             st.progress.phase = "Complete".into();
             st.progress.done = crawl.pages.len() as u32;
             st.progress.issues = crawl.issue_counts_for(&st.cfg).values().sum();
+            if st.cfg.spelling_and_grammar_active() {
+                if let Some(err) = crawl.language_check_failure() {
+                    st.task.status = "failed".into();
+                    st.task.error = Some(format!("spelling/grammar check failed: {err}"));
+                    st.task.result = None;
+                    st.crawl = Some(crawl);
+                    return;
+                }
+            }
             st.task.status = "succeeded".into();
             st.task.result = Some(summary);
             st.crawl = Some(crawl);
