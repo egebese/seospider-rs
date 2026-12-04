@@ -836,6 +836,16 @@ a fixture exposed:
     call was skipped. Correcting it moved the measured figure from 201 to 225 without adding
     a single test — the tests already existed.
 
+33. The Sitemaps tab routed filters to the wrong kind of row. `SITEMAPS_URLS_IN_SITEMAP`
+    is a `STAT` filter, and routing keyed on `stat` sent it to the sitemap *file* list, so it
+    exported the file instead of the URLs inside it. The same rule went the other way for
+    `SITEMAPS_OVER_50K_URLS` and `SITEMAPS_OVER_50_MB`: they are issue filters about the file,
+    so they were routed to pages and could never select anything. The key decides now, and the
+    two limit filters apply their own predicate. Measured on a fixture whose sitemap lists two
+    of three pages: `URLs in Sitemap` went from `sitemap.xml` to `index.html`,
+    `sitemap-only.html`, and the two limit filters went from "every file" to the file that is
+    actually over the limit.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The
