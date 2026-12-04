@@ -113,7 +113,7 @@ async fn a_screenshot_does_not_change_the_viewport() {
             };
             let result = sfcore::render::render_over_devtools(&cfg, &url, path.as_deref()).await;
             assert!(result.error.is_none(), "render failed: {:?}", result.error);
-            let viewport = result.viewport.expect("the engine viewport is reported");
+            let viewport = result.observed.expect("the page reported its viewport");
             (viewport.width, viewport.height, result.screenshot.is_some())
         }
     };
@@ -172,5 +172,86 @@ async fn a_failed_resize_is_an_error_naming_the_setting() {
     assert!(
         mapped.contains("no content height"),
         "the error must keep the cause: {mapped}"
+    );
+}
+
+/// A mobile render reports what the page observed, not the configured flags.
+///
+/// The result used to talk a `Viewport`: `deviceScaleFactor` came from
+/// `cssVisualViewport.scale` (the pinch-zoom scale, always 1) and `mobile`/`touch` were hardcoded
+/// false. Measured on a 390x844 profile with `deviceScaleFactor: 3` and `touchEnabled: true`, the
+/// page saw `dpr=3, touch=true` and the result said `dsf=1, touch=false`.
+#[tokio::test]
+async fn a_mobile_render_reports_what_the_page_saw() {
+    if sfcore::render::find_browser().is_none() {
+        eprintln!("SKIPPED: no Chrome/Chromium binary");
+        return;
+    }
+    const PAGE: &str = "<!doctype html><html><head><title>Mobile probe</title>\
+                        <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>\
+                        <body><p>mobile</p></body></html>";
+    let url = serve(PAGE).await;
+
+    let mut cfg = SpiderConfig {
+        crawler_mode: sfcore::config::CrawlerMode::Render,
+        ..SpiderConfig::default()
+    };
+    cfg.render_window.width = 390;
+    cfg.render_window.height = 844;
+    cfg.render_window.scaling_factor = 3.0;
+    cfg.render_window.mobile = true;
+    cfg.render_window.touch = true;
+    cfg.render_window.resize_to_content = false;
+
+    let result = sfcore::render::render_over_devtools(&cfg, &url, None).await;
+    assert!(result.error.is_none(), "render failed: {:?}", result.error);
+    let observed = result.observed.expect("the page reported its viewport");
+    assert_eq!(
+        (observed.width, observed.height),
+        (390, 844),
+        "the configured size did not reach the page: {observed:?}"
+    );
+    assert_eq!(
+        observed.device_pixel_ratio, 3.0,
+        "the device scale factor was not applied: {observed:?}"
+    );
+    assert!(
+        observed.touch,
+        "touch emulation was not applied: {observed:?}"
+    );
+}
+
+/// The result of a failed resize carries the error, and a successful one does not.
+///
+/// This is the branch that was a `let _ =` and lost the failure. Chrome always reports a content
+/// height, so a live render cannot reach it; the mapping is asserted directly, and the error's
+/// origin (`resize_checked` against a dead browser) is measured separately.
+#[test]
+fn a_failed_resize_becomes_the_render_error() {
+    let failed = sfcore::render::after_resize(
+        "<html></html>".into(),
+        Err(sfcore::render::resize_error(
+            "the page reported no content height",
+        )),
+    );
+    assert!(
+        failed
+            .error
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("resizeToContent: "),
+        "a failed resize must be the render error: {:?}",
+        failed.error
+    );
+    assert_eq!(
+        failed.html, "<html></html>",
+        "the markup must survive the failure"
+    );
+
+    let ok = sfcore::render::after_resize("<html></html>".into(), Ok(4016));
+    assert!(
+        ok.error.is_none(),
+        "a successful resize must not report an error: {:?}",
+        ok.error
     );
 }

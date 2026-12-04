@@ -982,12 +982,25 @@ a fixture exposed:
     The test uses a 4,000 px fixture and asserts the unresized run stays short; injecting a short
     page fails it with `did not grow the viewport on a 4,000 px page: (500, 645, true)`.
 
-{n}. A resize that ran but did not fit the page was invisible. `resizeToContent` is now also
-    checked from its result: if the engine viewport is no taller than the configured one after
-    the resize, the render carries an error saying so. Before this, the only defence was the
-    error the resize returns, and a resize that silently did nothing left a clean-looking result
-    with the configured viewport. Injecting "the resize cannot run and the failure is discarded"
-    now fails the viewport test with `the viewport stayed at 500x645 after the resize`.
+{n}. A resize that ran but did not fit the page was invisible. A first attempt compared the
+    resulting height against the configured one and called it a failure, which was wrong: a short
+    page legitimately stays at the configured height, measured 500x645 with `resizeToContent` both
+    on and off. That heuristic is gone. What replaced it is a named branch, `after_resize`, whose
+    failure case is asserted directly, plus the measured fact that `resize_checked` against a dead
+    browser returns an error instead of a clean result.
+
+
+55. The reported viewport claimed things it had not observed. It returned a `Viewport` built
+    from `Page.getLayoutMetrics`: `deviceScaleFactor` came from `cssVisualViewport.scale` (the
+    pinch-zoom scale, always 1) and `mobile`/`touch` were hardcoded false. Measured on a 390x844,
+    three-times-scale mobile profile, the page saw `dpr=3, touch=true` while the result said
+    `dsf=1, touch=false`. The result is an `ObservedViewport` read from the page's own runtime,
+    with no `mobile` field, because DevTools cannot read that flag back.
+
+56. Two render tests launching Chrome at once could pick the same port. `free_port` closes its
+    probe socket before Chrome binds, so a parallel crawl loses the race with `Chrome DevTools
+    endpoint did not start on port ...`. Launch retries with a fresh port, which is what a caller
+    running two crawls needs anyway.
 
 ## Deliberate differences
 

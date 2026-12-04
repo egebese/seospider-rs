@@ -131,6 +131,23 @@ impl Drop for Browser {
 
 impl Browser {
     pub async fn launch() -> Result<Browser, String> {
+        // `free_port` closes its probe socket before Chrome binds, so two crawls starting at the
+        // same moment can pick the same port and one of them loses the race. That is not a test
+        // artefact: a caller running two crawls hits it too. A fresh port is cheap, so retry.
+        let mut last = String::new();
+        for attempt in 0..3 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(100 * attempt as u64)).await;
+            }
+            match Self::launch_once().await {
+                Ok(browser) => return Ok(browser),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    async fn launch_once() -> Result<Browser, String> {
         let chrome = find_chrome().ok_or_else(|| {
             "no Chrome/Chromium found; install Google Chrome or set SF_CHROME".to_string()
         })?;

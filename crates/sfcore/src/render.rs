@@ -25,13 +25,17 @@ pub struct RenderResult {
     /// there is no way to produce those values without executing them, so they are read from the
     /// live page rather than invented.
     pub custom_js: std::collections::BTreeMap<String, String>,
-    /// The viewport the engine ends up with, read back from the browser after any resize.
+    /// What the page itself observed, read from its own runtime after the render.
     ///
-    /// This is what the page laid itself out in. A page's own script runs during the load, which
-    /// is *before* `resizeToContent`, so the rendered markup cannot show the resized height - only
-    /// this can. Without it there was no way to tell a resized render from an un-resized one, and
-    /// a test that screenshots must not resize could not exist.
-    pub viewport: Option<Viewport>,
+    /// This is what the document laid itself out in. A page's own script runs during the load,
+    /// which is *before* `resizeToContent`, so the rendered markup cannot show the resized height -
+    /// only this can.
+    ///
+    /// Every field is read from the page, because the alternative was observably wrong: reporting
+    /// a `Viewport` meant inventing `deviceScaleFactor` from `cssVisualViewport.scale` (the
+    /// pinch-zoom scale, always 1) and hardcoding `mobile`/`touch` to false, so a 390x844 @3x
+    /// mobile render reported `dsf=1, touch=false` while the page saw `dpr=3, touch=true`.
+    pub observed: Option<ObservedViewport>,
 }
 
 /// Wrap a configured snippet so Chrome evaluates exactly what the user typed.
@@ -515,32 +519,13 @@ pub async fn render_over_devtools(
         if let Err(e) = resize_checked(&mut target, &configured).await {
             let html = target.html().await;
             target.close().await;
-            return RenderResult {
-                html,
-                error: Some(e),
-                ..Default::default()
-            };
+            return after_resize(html, Err(e));
         }
     }
-    let actual_viewport = read_viewport(&mut target).await;
-    // `resizeToContent` asks the engine to fit the document height. If the height did not change
-    // from the configured one on a page that is taller than it, the setting did not take effect,
-    // and a crawl that reports the configured viewport would look like a successful resize.
-    let mut resize_note = None;
-    if cfg.render_window.resize_to_content {
-        if let Some(v) = actual_viewport {
-            if v.height <= configured.height {
-                resize_note = Some(format!(
-                    "resizeToContent: the viewport stayed at {}x{} after the resize",
-                    v.width, v.height
-                ));
-            }
-        }
-    }
+    let observed_viewport = read_observed_viewport(&mut target).await;
     let mut result = RenderResult {
         html: target.html().await,
-        viewport: actual_viewport,
-        error: resize_note,
+        observed: observed_viewport,
         ..Default::default()
     };
     if let Some(path) = screenshot_to {
@@ -568,6 +553,21 @@ pub async fn render_over_devtools(
     // browser being torn down before the target is read.
     drop(browser);
     result
+}
+
+/// What a rendered page observed about its own viewport.
+///
+/// Read from the document's runtime (`innerWidth`, `devicePixelRatio`, touch support) rather than
+/// inferred from DevTools metrics, so each field is something the page itself could have branched
+/// on. There is deliberately no `mobile` field: DevTools exposes no way to read an emulated mobile
+/// flag back, and reporting the configured value would just restate the input.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ObservedViewport {
+    pub width: u32,
+    pub height: u32,
+    pub device_pixel_ratio: f32,
+    /// Whether the document has touch support, which is what `touchEnabled` emulation produces.
+    pub touch: bool,
 }
 
 /// The viewport a crawl configured.
@@ -618,6 +618,25 @@ pub async fn apply_viewport(
     Ok(())
 }
 
+/// The render result that follows a `resizeToContent` attempt.
+///
+/// This was an inline `let _ =` and the failure vanished; it is a named function now so the
+/// branch is assertable without a browser that can be made to fail - Chrome always reports a
+/// content height, so a live render never reaches it.
+pub fn after_resize(html: String, outcome: Result<u32, String>) -> RenderResult {
+    match outcome {
+        Ok(_height) => RenderResult {
+            html,
+            ..Default::default()
+        },
+        Err(e) => RenderResult {
+            html,
+            error: Some(e),
+            ..Default::default()
+        },
+    }
+}
+
 /// Resize, mapping a failure to the message the render reports.
 ///
 /// This is the branch that used to discard the error. It is one function so the failure mapping
@@ -643,25 +662,23 @@ pub fn resize_error(cause: &str) -> String {
 ///
 /// `Page.getLayoutMetrics` reports it from the renderer's point of view, so it reflects an
 /// emulation override whether the override came from the configured size or from a resize.
-pub async fn read_viewport(target: &mut crate::cdp::Target) -> Option<Viewport> {
-    let metrics = target
-        .send("Page.getLayoutMetrics", serde_json::json!({}))
+/// Read the viewport the document itself observed.
+///
+/// The page is asked rather than the DevTools metrics being reinterpreted: `cssVisualViewport`
+/// carries the pinch-zoom scale, not the device pixel ratio, and has no notion of touch. Asking
+/// the document is also the only way to see what its own script saw.
+pub async fn read_observed_viewport(target: &mut crate::cdp::Target) -> Option<ObservedViewport> {
+    let value = target
+        .evaluate(
+            "({w: innerWidth, h: innerHeight, d: devicePixelRatio, t: 'ontouchstart' in window})",
+        )
         .await
         .ok()?;
-    let css = metrics.get("cssVisualViewport")?;
-    let width = css.get("clientWidth")?.as_f64()? as u32;
-    let height = css.get("clientHeight")?.as_f64()? as u32;
-    let scale = metrics
-        .get("cssVisualViewport")
-        .and_then(|v| v.get("scale"))
-        .and_then(|v| v.as_f64())
-        .unwrap_or(1.0) as f32;
-    Some(Viewport {
-        width,
-        height,
-        device_scale_factor: scale,
-        mobile: false,
-        touch: false,
+    Some(ObservedViewport {
+        width: value.get("w")?.as_f64()? as u32,
+        height: value.get("h")?.as_f64()? as u32,
+        device_pixel_ratio: value.get("d")?.as_f64()? as f32,
+        touch: value.get("t")?.as_bool()?,
     })
 }
 
