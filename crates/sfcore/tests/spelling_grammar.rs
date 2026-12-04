@@ -937,3 +937,121 @@ async fn external_languagetool_http_endpoint_integrates_end_to_end() {
         Some("SOME_DISABLED_RULE")
     );
 }
+
+#[tokio::test]
+async fn render_mode_language_check_uses_rendered_title_meta_and_content_without_storing_html() {
+    if sfcore::cdp::find_chrome().is_none() {
+        eprintln!("SKIPPED render-mode spelling test: no Chrome/Chromium found");
+        return;
+    }
+
+    // Served markup has one set of typos (`seperate`, `occured`, `favourite`); client-side JS
+    // replaces all three (title, meta description, body) with a completely different set
+    // (`Welcme`, `recieve`, `artical` + `a apple`).
+    let app = Router::new().route(
+        "/",
+        get(|| async {
+            Html(
+                r#"<!doctype html><html lang="en-US"><head>
+<title>Seperate Served Title</title>
+<meta name="description" content="An error occured in served markup.">
+</head><body>
+<p id="copy">Served favourite paragraph.</p>
+<script>
+document.title = "Welcme Rendered Title";
+document.querySelector('meta[name="description"]').setAttribute("content", "We recieve rendered orders.");
+document.getElementById("copy").textContent = "This artical describes a apple.";
+</script>
+</body></html>"#,
+            )
+        }),
+    );
+    let base = serve(app).await;
+    let lt_url = serve(mock_languagetool_app(Arc::new(Mutex::new(Vec::new())))).await;
+
+    // 1. STANDARD mode inspects served markup -> flags served typos only.
+    let mut std_cfg = SpiderConfig {
+        start_urls: vec![format!("{base}/")],
+        spelling_and_grammar_mode: SpellingGrammarMode::Auto,
+        store_rendered_html: false,
+        ..Default::default()
+    };
+    std_cfg.language_tool_config.server_url = Some(lt_url.clone());
+    let std_crawl = crawl::run(std_cfg, CrawlMode::Spider, None).await;
+    assert!(
+        std_crawl.errors.is_empty(),
+        "errors: {:?}",
+        std_crawl.errors
+    );
+    let std_page = std_crawl.by_url(&format!("{base}/")).expect("served page");
+    assert_eq!(std_page.spelling_errors, Some(3));
+    assert_eq!(std_page.grammar_errors, Some(0));
+    let std_words: Vec<&str> = std_page
+        .language_errors
+        .iter()
+        .map(|e| e.text.as_str())
+        .collect();
+    assert!(std_words.contains(&"Seperate"), "{std_words:?}");
+    assert!(std_words.contains(&"occured"), "{std_words:?}");
+    assert!(std_words.contains(&"favourite"), "{std_words:?}");
+
+    // 2. RENDER mode with `store_rendered_html = false` (default) must inspect the rendered
+    // title, meta description, and content area -> catches all 3 rendered sources and none
+    // of the overwritten served typos.
+    let mut render_cfg = SpiderConfig {
+        start_urls: vec![format!("{base}/")],
+        crawler_mode: sfcore::config::CrawlerMode::Render,
+        spelling_and_grammar_mode: SpellingGrammarMode::Auto,
+        store_rendered_html: false,
+        enable_screenshots: false,
+        ..Default::default()
+    };
+    render_cfg.language_tool_config.server_url = Some(lt_url);
+    let render_crawl = crawl::run(render_cfg, CrawlMode::Spider, None).await;
+    assert!(
+        render_crawl.errors.is_empty(),
+        "errors: {:?}",
+        render_crawl.errors
+    );
+    let page = render_crawl
+        .by_url(&format!("{base}/"))
+        .expect("rendered page");
+    assert_eq!(
+        page.spelling_errors,
+        Some(3),
+        "expected rendered Welcme (Title), recieve (Meta Description), artical (Content): {:?}",
+        page.language_errors
+    );
+    assert_eq!(
+        page.grammar_errors,
+        Some(1),
+        "expected rendered 'a apple' (Content): {:?}",
+        page.language_errors
+    );
+    let rendered_words: Vec<&str> = page
+        .language_errors
+        .iter()
+        .map(|e| e.text.as_str())
+        .collect();
+    assert!(rendered_words.contains(&"Welcme"), "{rendered_words:?}");
+    assert!(rendered_words.contains(&"recieve"), "{rendered_words:?}");
+    assert!(rendered_words.contains(&"artical"), "{rendered_words:?}");
+    assert!(rendered_words.contains(&"a apple"), "{rendered_words:?}");
+    for stale in ["Seperate", "occured", "favourite"] {
+        assert!(
+            !rendered_words.contains(&stale),
+            "served typo `{stale}` leaked into RENDER-mode language check: {rendered_words:?}"
+        );
+    }
+    let sources: Vec<&str> = page
+        .language_errors
+        .iter()
+        .map(|e| e.source.as_str())
+        .collect();
+    assert!(sources.contains(&"Title"), "missing Title: {sources:?}");
+    assert!(
+        sources.contains(&"Meta Description"),
+        "missing Meta Description: {sources:?}"
+    );
+    assert!(sources.contains(&"Content"), "missing Content: {sources:?}");
+}

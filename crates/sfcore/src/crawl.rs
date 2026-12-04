@@ -212,6 +212,7 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                 let html = String::from_utf8_lossy(body).to_string();
                                 let mut ex = extract::parse(&html, &base, &cfg);
                                 apply_custom(&cfg, &html, &mut ex);
+                                let mut rendered_ex: Option<extract::Extraction> = None;
                                 if cfg.crawler_mode == CrawlerMode::Render {
                                     // One directory per crawl. A fixed `sf-rendered` shared by
                                     // every run meant two crawls of the same URL wrote the same
@@ -303,14 +304,19 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                             ex.text = rex.text.clone();
                                         }
                                         ex.set_js(js);
+                                        rendered_ex = Some(rex);
                                     }
                                 }
                                 if cfg.spelling_and_grammar_active() {
+                                    // In RENDER mode, spelling & grammar inspect the rendered
+                                    // title, meta description, content area and lang attribute
+                                    // independently of `storeRenderedHtml`.
+                                    let lang_src = rendered_ex.as_ref().unwrap_or(&ex);
                                     match crate::spelling::check_page(
-                                        &ex.titles,
-                                        &ex.meta_descriptions,
-                                        &ex.text,
-                                        ex.html_lang.as_deref(),
+                                        &lang_src.titles,
+                                        &lang_src.meta_descriptions,
+                                        &lang_src.text,
+                                        lang_src.html_lang.as_deref().or(ex.html_lang.as_deref()),
                                         &cfg,
                                     )
                                     .await

@@ -1122,12 +1122,13 @@ a fixture exposed:
       defaults including `spellCheckEnabled = false`, `grammarCheckEnabled = false`, and
       `disabledGrammarRules["en-GB"] = ["OXFORD_SPELLING_GRAM", "OXFORD_SPELLING_Z_NOT_S"]`).
     - Wired checking into `crawl.rs` over each HTML page's titles, meta descriptions and
-      extracted content area, populating `page.spelling_errors`, `page.grammar_errors`,
-      `page.total_language_errors` and structured `page.language_errors` (`Title` /
-      `Meta Description` / `Content` sources), firing `CONTENT_LANGUAGE_ERRORS_MISSPELT` and
-      `CONTENT_LANGUAGE_ERRORS_GRAMMAR`, and populating the Content tab columns,
-      `all_spelling_errors` / `all_grammar_errors` bulk exports and `language_error` /
-      `language_error_summary` reports.
+      extracted content area — using the rendered DOM's title, meta description, content area and
+      `lang` attribute whenever `RENDER` mode succeeds, independently of `storeRenderedHtml` —
+      populating `page.spelling_errors`, `page.grammar_errors`, `page.total_language_errors` and
+      structured `page.language_errors` (`Title` / `Meta Description` / `Content` sources), firing
+      `CONTENT_LANGUAGE_ERRORS_MISSPELT` and `CONTENT_LANGUAGE_ERRORS_GRAMMAR`, and populating the
+      Content tab columns, `all_spelling_errors` / `all_grammar_errors` bulk exports and
+      `language_error` / `language_error_summary` reports.
     - Requires a LanguageTool `/v2/check` HTTP server (`SF_LANGUAGETOOL_URL`) when enabled and
       fails closed: failed/unavailable checks leave `page.{spelling,grammar,total_language}_errors`
       as `None` (never `0`), record `page.language_check_error` and `crawl.errors`, render
@@ -1173,8 +1174,10 @@ a fixture exposed:
   a configured LanguageTool server).
 - Custom JavaScript snippets run over DevTools in RENDER mode only; a STANDARD crawl has no
   page to evaluate them against, so their columns stay empty there. Paths passed to
-  `seoSpider.saveText` and `seoSpider.saveUrls` are strictly confined beneath `outputFolder`
-  (absolute paths, `..` traversal, and symlinks resolving outside `outputFolder` are rejected).
+  `seoSpider.saveText` and `seoSpider.saveUrls` are confined beneath `outputFolder`
+  (absolute paths, `..` traversal, and symlinks beneath `outputFolder` are rejected; on Unix,
+  directory traversal and file opens run relative to an opened `outputFolder` directory fd via
+  `mkdirat` + `openat(..., O_NOFOLLOW | O_CLOEXEC)` to prevent symlink-swap TOCTOU races).
 - `spec/mcp_tools.json` carries every tool's name and description but not its input schema: the
   distribution builds each schema from a `%s` template filled at run time, sometimes from
   expressions rather than literals, so a general extractor would guess. The argument names were
