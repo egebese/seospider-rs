@@ -31,6 +31,9 @@ struct State {
     mode: String,
     progress: ProgressState,
     task: TaskState,
+    /// Set when the current background write is cancelled. The writer checks it before
+    /// committing, so a cancel is observed rather than overwritten by `succeeded`.
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Default, Clone)]
@@ -92,17 +95,25 @@ struct Server {
 type RpcResult = Result<Value, String>;
 
 impl Server {
-    /// Record a finished task, so `sf_task_status` describes the last thing that ran rather than
-    /// whatever ran before it.
-    async fn record_task(&self, kind: &str, result: Value) -> String {
-        let task_id = format!(
-            "{}-{}",
-            kind,
+    /// Allocate a task id. Every task carries one, and a task only writes back while its id is
+    /// still the current one, so a slower earlier task cannot overwrite a newer one's result.
+    fn next_task_id(kind: &str) -> String {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        format!(
+            "{kind}-{}-{}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis())
-                .unwrap_or(0)
-        );
+                .unwrap_or(0),
+            SEQ.fetch_add(1, Ordering::Relaxed),
+        )
+    }
+
+    /// Record a finished task, so `sf_task_status` describes the last thing that ran rather than
+    /// whatever ran before it. Returns the id it published.
+    async fn record_task(&self, kind: &str, result: Value) -> String {
+        let task_id = Self::next_task_id(kind);
         let mut st = self.state.lock().await;
         st.task = TaskState {
             id: task_id.clone(),
@@ -112,11 +123,17 @@ impl Server {
             result: Some(result),
             error: None,
         };
+        st.cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         task_id
     }
 
     /// Write a payload in the background and return the metadata the tools promise: a task id,
-    /// the row count and (for NDJSON) nothing else — the caller follows the task.
+    /// the row count and (for NDJSON) nothing else - the caller follows the task.
+    ///
+    /// The write is cancellable and id-guarded. It writes a sibling temporary file and only
+    /// renames it into place after checking for cancellation, so a cancelled export leaves no
+    /// partial output at the caller's path. It publishes its result only while its own id is
+    /// still current, so an earlier task finishing late cannot overwrite a newer one's status.
     async fn spawn_write(
         &self,
         kind: &str,
@@ -124,14 +141,8 @@ impl Server {
         body: String,
         rows: Option<usize>,
     ) -> Value {
-        let task_id = format!(
-            "{}-{}",
-            kind,
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0)
-        );
+        let task_id = Self::next_task_id(kind);
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let state = self.state.clone();
         // The task is registered before the write starts, so a caller that polls straight away
         // sees `running` rather than the previous task.
@@ -144,25 +155,45 @@ impl Server {
                 started: chrono::Local::now().to_rfc3339(),
                 ..TaskState::default()
             };
+            st.cancel = cancel.clone();
         }
+
         let written = path.clone();
+        let my_id = task_id.clone();
+        let token = cancel.clone();
         tokio::spawn(async move {
-            let outcome = tokio::fs::write(&written, body).await;
+            use std::sync::atomic::Ordering;
+            // A sibling temporary file is renamed into place only on success, so a cancelled or
+            // failed export never appears at the caller's path.
+            let outcome = sfcore::background::write_atomically(&written, &body, &token).await;
             let mut st = state.lock().await;
+            let cancelled = token.load(Ordering::SeqCst);
+            // Only the current task publishes; a late finisher from before a newer task started
+            // must not report its own outcome as that task's.
+            let Some(status) =
+                sfcore::background::publish(&st.task.id, &my_id, cancelled, &outcome)
+            else {
+                return;
+            };
+            st.task.status = status.to_string();
             match outcome {
-                Ok(()) => {
-                    st.task.status = "succeeded".into();
+                sfcore::background::WriteResult::Committed => {
                     st.task.result = Some(json!({
                         "exported": written.display().to_string(),
                         "rows": rows,
                     }));
                 }
-                Err(e) => {
-                    st.task.status = "failed".into();
-                    st.task.error = Some(e.to_string());
+                sfcore::background::WriteResult::Cancelled => {
+                    st.task.result = None;
+                    st.task.error = None;
+                }
+                sfcore::background::WriteResult::Failed(e) => {
+                    st.task.result = None;
+                    st.task.error = Some(e);
                 }
             }
         });
+
         json!({
             "taskId": task_id,
             "status": "running",
@@ -460,8 +491,22 @@ impl Server {
                 let mut state = self.state.lock().await;
                 state.progress.cancelled = true;
                 state.progress.running = false;
-                state.task.status = "cancelled".into();
-                Ok(json!({"cancelled": true}))
+                // Flip the token the writer is watching. Setting the status here alone was not a
+                // cancel: the write carried on, kept its partial file, and then overwrote
+                // `cancelled` with `succeeded` when it finished.
+                let was_running = state.task.status == "running";
+                state
+                    .cancel
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                let task_id = state.task.id.clone();
+                if was_running {
+                    state.task.status = "cancelling".into();
+                }
+                Ok(json!({
+                    "cancelled": was_running,
+                    "taskId": task_id,
+                    "status": state.task.status,
+                }))
             }
 
             // ---------------- URL data ----------------
@@ -626,7 +671,20 @@ impl Server {
                     // Through `tab_rows`, so the tab decides what a row is: the Sitemaps tab
                     // mixes sitemap files with the URLs inside them, and `rows_for` only ever
                     // produced pages, so the file filters exported nothing.
-                    let (_, columns, rows) = exports::tab_rows(crawl, &cfg, &tab, &filter)?;
+                    // Built only as far as `max_rows` needs: building everything and slicing
+                    // made a three-row export cost the same as a full one.
+                    let (_, columns, all_rows) = exports::tab_rows(crawl, &cfg, &tab, &filter)?;
+                    let rows: Vec<Vec<String>> = match max_rows {
+                        Some(limit) => exports::page_rows(
+                            crawl,
+                            &cfg,
+                            &exports::tab_from_title(&element).unwrap_or(element.clone()),
+                            exports::find_filter_key(&tab, &filter).as_deref(),
+                            &columns,
+                            Some(limit),
+                        ),
+                        None => all_rows,
+                    };
                     let positions: Vec<Option<usize>> = fields
                         .iter()
                         .map(|f| columns.iter().position(|c| c == f))

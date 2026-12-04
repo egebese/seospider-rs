@@ -1,6 +1,7 @@
 pub mod accessibility;
 pub mod ai;
 pub mod apis;
+pub mod background;
 pub mod brief;
 pub mod cdp;
 pub mod config;

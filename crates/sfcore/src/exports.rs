@@ -1359,28 +1359,46 @@ pub fn tab_rows(
         let rows = sitemap_file_rows(crawl, filter_key.as_deref(), &columns);
         return Ok((stem, columns, rows));
     }
-    let pages = rows_for_filter(crawl, &tab, filter_key.as_deref());
+    let rows = page_rows(crawl, cfg, &tab, filter_key.as_deref(), &columns, None);
+    Ok((stem, columns, rows))
+}
+
+/// Build the rows for a tab, stopping after `limit` rows when one is given.
+///
+/// `limit` exists for the MCP `max_rows`, and it has to apply while the rows are built rather than
+/// afterwards: the previous code built every row and then sliced, so asking for three rows of a
+/// 60,000-row crawl cost the same as asking for all of them, and two overlapping exports finished
+/// at almost the same moment instead of racing.
+pub fn page_rows(
+    crawl: &Crawl,
+    cfg: &SpiderConfig,
+    tab: &str,
+    filter_key: Option<&str>,
+    columns: &[String],
+    limit: Option<usize>,
+) -> Vec<Vec<String>> {
+    let pages = rows_for_filter(crawl, tab, filter_key);
     // The Images tab lists image URLs, and one URL can be embedded by several pages with
     // different alt text, so its row carries the values from the embedding that matched.
     if tab == "images" {
-        let rows: Vec<Vec<String>> = pages
+        return pages
             .iter()
             .filter(|p| p.kind == ContentKind::Image)
+            .take(limit.unwrap_or(usize::MAX))
             .map(|p| {
-                let embedding = image_row_for(crawl, p, filter_key.as_deref(), cfg);
+                let embedding = image_row_for(crawl, p, filter_key, cfg);
                 columns
                     .iter()
                     .map(|c| cell_for_row(p, c, embedding.as_ref()))
                     .collect()
             })
             .collect();
-        return Ok((stem, columns, rows));
     }
-    let rows: Vec<Vec<String>> = pages
+    pages
         .iter()
+        .take(limit.unwrap_or(usize::MAX))
         .map(|p| columns.iter().map(|c| cell(p, c)).collect())
-        .collect();
-    Ok((stem, columns, rows))
+        .collect()
 }
 
 /// The embedded-image row that points at `image` and matches `filter_key`.
@@ -1454,26 +1472,8 @@ pub fn export_tab(
         .unwrap_or(false);
     let rows: Vec<Vec<String>> = if tab == "sitemaps" && !sitemap_filter_selects_pages {
         sitemap_file_rows(crawl, filter_key.as_deref(), &columns)
-    } else if tab == "images" {
-        // One row per image URL, carrying the values from the embedding that matched it.
-        let pages = rows_for_filter(crawl, &tab, filter_key.as_deref());
-        pages
-            .iter()
-            .filter(|p| p.kind == ContentKind::Image)
-            .map(|p| {
-                let embedding = image_row_for(crawl, p, filter_key.as_deref(), cfg);
-                columns
-                    .iter()
-                    .map(|c| cell_for_row(p, c, embedding.as_ref()))
-                    .collect()
-            })
-            .collect()
     } else {
-        let pages = rows_for_filter(crawl, &tab, filter_key.as_deref());
-        pages
-            .iter()
-            .map(|p| columns.iter().map(|c| cell(p, c)).collect())
-            .collect()
+        page_rows(crawl, cfg, &tab, filter_key.as_deref(), &columns, None)
     };
     let stem = format!(
         "{}_{}",

@@ -105,7 +105,26 @@ impl Drop for Browser {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
             let _ = child.start_kill();
-            let _ = std::fs::remove_dir_all(&self.user_data);
+            // Chrome keeps writing into its profile directory while it shuts down, so removing it
+            // straight after the signal leaves a partly deleted tree behind - that is where the
+            // stray `sf-cdp-*` directories came from. Wait for the process to go, then remove
+            // what is left, retrying briefly because the last handles close just after exit.
+            let _ = child.try_wait();
+            for _ in 0..20 {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            for attempt in 0..10 {
+                match std::fs::remove_dir_all(&self.user_data) {
+                    Ok(()) => break,
+                    Err(_) if attempt < 9 => {
+                        std::thread::sleep(std::time::Duration::from_millis(50))
+                    }
+                    Err(_) => break,
+                }
+            }
         }
     }
 }

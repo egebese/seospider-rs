@@ -913,6 +913,28 @@ a fixture exposed:
     a screenshot is wanted, and removed when the crawl finishes. Measured after the fix: zero
     directories left by a full suite, and the screenshot still stored on the page.
 
+42. `sf_cancel_task` did not cancel anything. It set a status string while the write carried
+    on; the partial file stayed at the caller's path, and the writer then overwrote `cancelled`
+    with `succeeded` when it finished. A write is now chunked and cancellable between chunks,
+    goes to a `<path>.part` sibling that is renamed into place only after the last cancellation
+    check, and a cancelled write leaves nothing behind. Measured with a 60,000-page crawl:
+    `running` -> `cancelling` -> `cancelled`, and no file at the requested path.
+
+43. A late-finishing older export could publish over a newer task. Task ids were generated
+    but never compared, so the state was written unconditionally; measured, a 103 MB export
+    finishing after a three-row one reported its own row count and path on the newer task's id.
+    A write now publishes only while its own id is still current, and the rule is a pure
+    function so it is pinned without a timing race.
+
+44. `max_rows` built every row and then sliced. Asking for three rows of a 60,000-row crawl
+    cost the same as asking for all of them, which is why two overlapping exports finished at
+    almost the same moment instead of racing. The limit is applied while the rows are built.
+
+45. Chrome's profile directory was deleted immediately after the kill signal, while Chrome was
+    still writing into it, so `remove_dir_all` failed part-way and left an `sf-cdp-*` tree behind
+    on every CDP render. The drop waits for the process, then retries the removal; measured, the
+    render tests now leave zero directories.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The

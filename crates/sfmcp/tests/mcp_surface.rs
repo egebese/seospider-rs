@@ -109,6 +109,38 @@ fn free_port() -> u16 {
     listener.local_addr().expect("addr").port()
 }
 
+/// Wait until the background task reaches a terminal state.
+///
+/// `sf_export_seo_element_urls` writes in the background and returns a task id, so a file it was
+/// asked to write does not exist yet when the call returns. Asserting on the file straight away
+/// worked only while the write was synchronous.
+async fn wait_for_task(client: &reqwest::Client, base: &str) -> String {
+    let mut last = String::new();
+    for _ in 0..600 {
+        let status = rpc(
+            client,
+            base,
+            serde_json::json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "sf_task_status", "arguments": {}}
+            }),
+        )
+        .await;
+        last = status["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        if last.contains("\"succeeded\"")
+            || last.contains("\"failed\"")
+            || last.contains("\"cancelled\"")
+        {
+            return last;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    last
+}
+
 async fn rpc(client: &reqwest::Client, base: &str, body: Value) -> Value {
     client
         .post(format!("{base}/mcp"))
@@ -634,6 +666,12 @@ async fn the_allowed_directory_accepts_a_new_file_inside_it_and_refuses_one_outs
         ok["result"]["isError"], false,
         "a path inside the allowed directory was refused: {body}"
     );
+    // The write is in the background, so the file appears only once the task ends.
+    let finished = wait_for_task(&client, &base_url).await;
+    assert!(
+        finished.contains("\"succeeded\""),
+        "the export task did not finish: {finished}"
+    );
     assert!(
         target.exists(),
         "no file was written at {}",
@@ -1057,5 +1095,164 @@ fn every_path_argument_is_resolved_against_the_allowed_directory() {
     assert!(
         unchecked.is_empty(),
         "these path arguments are read without resolve_path: {unchecked:?}"
+    );
+}
+
+/// A cancelled export stops, publishes `cancelled`, and leaves nothing at the caller's path.
+///
+/// `sf_cancel_task` used to only set a status string: the write carried on, kept its partial
+/// file, and then overwrote `cancelled` with `succeeded`. The fixture is large enough that the
+/// write is still in flight when the cancel arrives.
+#[tokio::test]
+async fn a_cancelled_export_leaves_no_partial_file_and_reports_cancelled() {
+    let _serial = HOME_LOCK.lock().await;
+    let home = sfcore::tempdir::TempDir::new("mcp-cancel");
+
+    let mut crawl = sfcore::model::Crawl::default();
+    crawl.meta.name = "big".into();
+    crawl.meta.start_urls = vec!["https://example.com/".into()];
+    for i in 0..40_000u32 {
+        let mut p = sfcore::model::Page::new(&format!("https://example.com/page-{i}"));
+        p.status_code = 200;
+        p.status = "OK".into();
+        p.content_type = Some("text/html".into());
+        p.kind = sfcore::model::ContentKind::Html;
+        p.is_internal = true;
+        p.titles = vec![format!("Page {i}")];
+        crawl.pages.push(p);
+    }
+    let crawl_file = home.join("big.json.gz");
+    sfcore::store::save_crawl_file(&crawl, &crawl_file).expect("save crawl");
+
+    let port = free_port();
+    let mut server = Server::start_in(port, home.path()).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    server.wait_ready(&client, &base).await;
+
+    let call = |name: String, args: serde_json::Value| {
+        let client = client.clone();
+        let base = base.clone();
+        async move {
+            rpc(
+                &client,
+                &base,
+                serde_json::json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": name, "arguments": args}
+                }),
+            )
+            .await
+        }
+    };
+    let text_of = |v: &serde_json::Value| -> String {
+        v["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    let loaded = call(
+        "sf_load_crawl".into(),
+        serde_json::json!({"path": crawl_file.to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(
+        loaded["result"]["isError"],
+        false,
+        "load failed: {}",
+        text_of(&loaded)
+    );
+
+    let out = home.join("export.ndjson");
+    let started = call(
+        "sf_export_seo_element_urls".into(),
+        serde_json::json!({
+            "seo_element": "Internal",
+            "filter_name": "All",
+            "output_path": out.to_string_lossy(),
+        }),
+    )
+    .await;
+    assert_eq!(
+        started["result"]["isError"],
+        false,
+        "export failed to start: {}",
+        text_of(&started)
+    );
+    let meta: serde_json::Value = serde_json::from_str(&text_of(&started)).expect("metadata");
+    let task_id = meta["taskId"].as_str().expect("taskId").to_string();
+
+    let cancelled = call("sf_cancel_task".into(), serde_json::json!({})).await;
+    let meta: serde_json::Value = serde_json::from_str(&text_of(&cancelled)).expect("cancel meta");
+    assert_eq!(
+        meta["cancelled"], true,
+        "the running export was not cancellable"
+    );
+    assert_eq!(meta["taskId"], task_id, "the cancel named a different task");
+
+    // Wait for the writer to observe the token.
+    let mut final_status = String::new();
+    for _ in 0..100 {
+        let status = call("sf_task_status".into(), serde_json::json!({})).await;
+        let text = text_of(&status);
+        if text.contains("\"cancelled\"")
+            || text.contains("\"failed\"")
+            || text.contains("\"succeeded\"")
+        {
+            final_status = text;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(
+        final_status.contains("\"cancelled\""),
+        "the export did not end cancelled: {final_status}"
+    );
+    assert!(
+        !out.exists(),
+        "a cancelled export left a partial file at the caller's path"
+    );
+    assert!(
+        !out.with_extension("part").exists(),
+        "a cancelled export left its temporary file behind"
+    );
+}
+
+/// A late-finishing older export must not publish its result as the newer task's.
+///
+/// The window at the MCP level is a few hundred milliseconds, and the first export only starts
+/// after a several-hundred-thousand-page crawl is loaded, which made a 50-second test that still
+/// depended on timing. The publish rule is a pure function, so it is pinned directly; the
+/// MCP-level cancel regression covers the wiring.
+#[test]
+fn a_late_older_export_does_not_overwrite_the_newer_task() {
+    use sfcore::background::{publish, WriteResult};
+
+    // The newer task owns the state; a late older writer must publish nothing.
+    assert_eq!(
+        publish("export-2", "export-1", false, &WriteResult::Committed),
+        None,
+        "the older export overwrote the newer task"
+    );
+    assert_eq!(
+        publish("export-2", "export-1", true, &WriteResult::Cancelled),
+        None,
+        "a cancelled older export published over the newer task"
+    );
+    assert_eq!(
+        publish(
+            "export-2",
+            "export-1",
+            false,
+            &WriteResult::Failed("disk full".into())
+        ),
+        None,
+        "a failed older export published over the newer task"
+    );
+    // The owner still publishes.
+    assert_eq!(
+        publish("export-2", "export-2", false, &WriteResult::Committed),
+        Some("succeeded")
     );
 }
