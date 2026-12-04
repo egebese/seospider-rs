@@ -4,6 +4,9 @@ on:
   push:
     branches: [master, main]
   pull_request:
+  # A push event is occasionally dropped; this lets a maintainer re-run the gate against the
+  # current tree without inventing a commit.
+  workflow_dispatch:
 
 jobs:
   test:
