@@ -460,12 +460,18 @@ fn build_config(args: &Args) -> Result<SpiderConfig, String> {
         }
         cfg.export_format = f.clone();
     }
-    cfg.overwrite_output = args.overwrite;
-    cfg.timestamped_output = args.timestamped;
+    if args.overwrite {
+        cfg.overwrite_output = true;
+    }
+    if args.timestamped {
+        cfg.timestamped_output = true;
+    }
     if let Some(p) = &args.filename_pattern {
         cfg.filename_pattern = p.clone();
     }
-    cfg.save_crawl = args.save_crawl;
+    if args.save_crawl {
+        cfg.save_crawl = true;
+    }
     if let Some(t) = &args.export_tabs {
         cfg.export_tabs = t.split(',').map(|s| s.trim().to_string()).collect();
     }
@@ -475,8 +481,12 @@ fn build_config(args: &Args) -> Result<SpiderConfig, String> {
     if let Some(t) = &args.save_report {
         cfg.save_reports = t.split(',').map(|s| s.trim().to_string()).collect();
     }
-    cfg.create_sitemap = args.create_sitemap;
-    cfg.create_images_sitemap = args.create_images_sitemap;
+    if args.create_sitemap {
+        cfg.create_sitemap = true;
+    }
+    if args.create_images_sitemap {
+        cfg.create_images_sitemap = true;
+    }
     if args.render {
         cfg.crawler_mode = sfcore::config::CrawlerMode::Render;
     }
@@ -500,8 +510,12 @@ fn build_config(args: &Args) -> Result<SpiderConfig, String> {
     if !args.exclude_url.is_empty() {
         cfg.exclude_urls = args.exclude_url.clone();
     }
-    cfg.respect_noindex = args.respect_noindex;
-    cfg.respect_canonicals = args.respect_canonicals;
+    if args.respect_noindex {
+        cfg.respect_noindex = true;
+    }
+    if args.respect_canonicals {
+        cfg.respect_canonicals = true;
+    }
     if args.ignore_robots {
         cfg.robots_txt_mode = sfcore::config::RobotsTxtMode::Ignore;
     }
@@ -526,15 +540,33 @@ fn build_config(args: &Args) -> Result<SpiderConfig, String> {
     if let Some(s) = &args.psi_strategy {
         cfg.pagespeed.strategy = s.clone();
     }
-    cfg.google_search_console.enabled = args.use_gsc;
-    cfg.google_analytics_4.enabled = args.use_ga4;
-    cfg.ahrefs.enabled = args.use_ahrefs;
-    cfg.moz.enabled = args.use_moz;
-    cfg.majestic.enabled = args.use_majestic;
-    cfg.openai.enabled = args.use_openai;
-    cfg.gemini.enabled = args.use_gemini;
-    cfg.anthropic.enabled = args.use_anthropic;
-    cfg.ollama.enabled = args.use_ollama;
+    if args.use_gsc {
+        cfg.google_search_console.enabled = true;
+    }
+    if args.use_ga4 {
+        cfg.google_analytics_4.enabled = true;
+    }
+    if args.use_ahrefs {
+        cfg.ahrefs.enabled = true;
+    }
+    if args.use_moz {
+        cfg.moz.enabled = true;
+    }
+    if args.use_majestic {
+        cfg.majestic.enabled = true;
+    }
+    if args.use_openai {
+        cfg.openai.enabled = true;
+    }
+    if args.use_gemini {
+        cfg.gemini.enabled = true;
+    }
+    if args.use_anthropic {
+        cfg.anthropic.enabled = true;
+    }
+    if args.use_ollama {
+        cfg.ollama.enabled = true;
+    }
     if args.use_openai {
         cfg.ai.provider = "openai".into();
     } else if args.use_gemini {
@@ -551,7 +583,9 @@ fn build_config(args: &Args) -> Result<SpiderConfig, String> {
     if let Some(t) = &args.ai_target {
         cfg.ai.prompt_target = t.clone();
     }
-    cfg.ai.embeddings_enabled = args.embeddings;
+    if args.embeddings {
+        cfg.ai.embeddings_enabled = true;
+    }
     Ok(cfg)
 }
 
@@ -918,7 +952,7 @@ async fn finish(
     if cfg.save_crawl || cfg.storage_mode == sfcore::config::StorageMode::Database {
         let file = out_dir.join("crawl.json.gz");
         store::save_crawl_file(&crawl, &file)?;
-        let mut db = store::Store::open_default()?;
+        let mut db = store::Store::open_for_config(cfg)?;
         let id = db.save_crawl(&crawl, None)?;
         crawl.meta.id = id;
         if !args.quiet {
@@ -1077,7 +1111,7 @@ async fn finish(
         ));
         log.push_str(&format!(
             "issues: {}\n",
-            serde_json::to_string(&crawl.issue_counts()).unwrap_or_default()
+            serde_json::to_string(&crawl.issue_counts_for(cfg)).unwrap_or_default()
         ));
         log.push_str(&format!("errors: {:?}\n", crawl.errors));
         let path = out_dir.join("sf-logs.txt");
@@ -1091,7 +1125,7 @@ async fn finish(
             crawl.meta.name,
             crawl.meta.urls_encountered,
             crawl.meta.indexable_urls,
-            crawl.issue_counts().len(),
+            crawl.issue_counts_for(cfg).len(),
             out_dir.display()
         );
         match send_mail(
@@ -1109,7 +1143,7 @@ async fn finish(
     if args.json {
         let value = serde_json::json!({
             "meta": crawl.meta,
-            "issues": crawl.issue_counts(),
+            "issues": crawl.issue_counts_for(cfg),
             "exports": out_dir.display().to_string(),
             "brief": b.markdown,
             "report": dash_path.display().to_string(),
@@ -1132,7 +1166,7 @@ fn print_summary(
     report: &std::path::Path,
 ) {
     let m = &crawl.meta;
-    let counts = crawl.issue_counts();
+    let counts = crawl.issue_counts_for(cfg);
     println!();
     println!(
         "  \u{1b}[1mSEO Spider crawl complete\u{1b}[0m  ({})",

@@ -982,27 +982,26 @@ a fixture exposed:
     The test uses a 4,000 px fixture and asserts the unresized run stays short; injecting a short
     page fails it with `did not grow the viewport on a 4,000 px page: (500, 645, true)`.
 
-{n}. A resize that ran but did not fit the page was invisible. A first attempt compared the
+55. A resize that ran but did not fit the page was invisible. A first attempt compared the
     resulting height against the configured one and called it a failure, which was wrong: a short
     page legitimately stays at the configured height, measured 500x645 with `resizeToContent` both
     on and off. That heuristic is gone. What replaced it is a named branch, `after_resize`, whose
     failure case is asserted directly, plus the measured fact that `resize_checked` against a dead
     browser returns an error instead of a clean result.
 
-
-55. The reported viewport claimed things it had not observed. It returned a `Viewport` built
+56. The reported viewport claimed things it had not observed. It returned a `Viewport` built
     from `Page.getLayoutMetrics`: `deviceScaleFactor` came from `cssVisualViewport.scale` (the
     pinch-zoom scale, always 1) and `mobile`/`touch` were hardcoded false. Measured on a 390x844,
     three-times-scale mobile profile, the page saw `dpr=3, touch=true` while the result said
     `dsf=1, touch=false`. The result is an `ObservedViewport` read from the page's own runtime,
     with no `mobile` field, because DevTools cannot read that flag back.
 
-56. Two render tests launching Chrome at once could pick the same port. `free_port` closes its
+57. Two render tests launching Chrome at once could pick the same port. `free_port` closes its
     probe socket before Chrome binds, so a parallel crawl loses the race with `Chrome DevTools
     endpoint did not start on port ...`. Launch retries with a fresh port, which is what a caller
     running two crawls needs anyway.
 
-57. Concurrent Chrome launches shared a profile directory. The name was
+58. Concurrent Chrome launches shared a profile directory. The name was
     `sf-cdp-{pid}-{millis}`, and launches in one process share both: measured, 500
     simultaneous calls produced 2 unique names. The second Chrome was handed the first one's
     profile, refused to start, and the launch then waited out the full endpoint timeout before
@@ -1010,12 +1009,12 @@ a fixture exposed:
     `--test-threads=1`. An atomic sequence in the name fixed it: the suite's render time went
     from 32s to 1.2s.
 
-58. The launch retry was unconditional. A missing or unusable browser cannot be fixed by a
+59. The launch retry was unconditional. A missing or unusable browser cannot be fixed by a
     different port, but every failure was retried three times, so a certain fault could take up
     to 90s to report. Only an endpoint that did not come up, or an explicit bind failure, is
     retried now; a missing browser is reported in under a millisecond.
 
-59. Thirteen settings were accepted that the distribution has no setting for. No class in
+60. Thirteen settings were accepted that the distribution has no setting for. No class in
     `seo.spider.config` declares a `@JsonProperty` for `maxTitleLengthChars`,
     `maxMetaDescriptionLength`, `maxH1Length`, `maxImageAltText`, `maxImageSizeKb`,
     `maxValidDocumentSize`, `maxValidResourceSize`, `renderTimeoutMillis` or their siblings, and
@@ -1024,6 +1023,51 @@ a fixture exposed:
     (30-60 characters and 561 px for a title, 70-155 and 985 px for a description, 100 kB, 2 MB,
     30 s), and the config no longer claims to configure them. The count went from 187 keys to
     174, and `the_thresholds_with_no_setting_are_not_config_keys` fails if one comes back.
+
+61. Twenty-two distribution keys were misnamed, three unused keys were invented, `merge_json`
+    failed on aliases, and ten profile sections were unread. Keys like `maxThreads`,
+    `urlRequestsPerSecond`, `maxURLLength`, `maxPageSizeBytes`, `maxLinks`, `maxRedirects`,
+    `max5xxRetries`, `perDepthCrawlLimit`, `respectCanonical`, `respectHsts`,
+    `respectSelfRefMetaRefresh`, `crawlAmpHtmlLinks`, `storeAmpHtmlLinks`, `extractPageTitles`,
+    `extractXRobots`, `calculateReadability`, `inspectAccessibility`, `storeOriginalHtml`,
+    `isGreenWebHost`, `nearDuplicateChecking`, `onlyIndexableForDuplicates`,
+    `searchAllSubdomains` and `uriMaxCharacters` now serialize under the distribution's own
+    names with legacy aliases normalised before merge (previously `merge_json` inserted both the
+    canonical key and the alias and failed serde with `duplicate field`). Three invented unused
+    keys (`confirmDirectives`, `issueSettings`, `crawlSubdomains`) are gone, `category_keys`
+    tracks the renamed keys, and `merge_config_file` now reads `crawlAnalysisConfig`,
+    `spiderStructuredDataConfig`, `userAgentConfig`, `excludeManager`, `customHttpHeadersConfig`,
+    `issueOverridesConfig`, `filterWatermarkConfig`, `linksFilterConfig`, `urlRewritingConfig`
+    and `internalUrlConfig.{crawlOutsideStartFolder,rawInternalString}`.
+
+62. `maxLinks` (`max_links_per_url`) was never enforced. A page with more links than `maxLinks`
+    stored and queued every one of them; `crawl.rs` now truncates discovered links per page to
+    `maxLinks` before storing or crawling.
+
+63. `searchAllSubdomains` did not classify subdomain links as internal. `extract.rs` marked
+    links internal only on exact host equality and `crawl.rs` never recomputed `link.is_internal`
+    against `cfg.is_internal`, so with `crawlExternalLinks` off sibling subdomains were dropped
+    and link rows were recorded as external. HTML links, PDF links and meta refresh targets now
+    use `cfg.is_internal`.
+
+64. `urlRewritingConfig` (previously `urlRewritingRules`) was parsed and never applied.
+    `urls::rewrite` now runs the seven distribution steps in exact order (`convertToHttps`,
+    `wwwMode`, `trailingSlashMode`, `convertToLowercase`, `percentEncodingMode`, parameter
+    removal from query and `;name=value` path segments, then chained `regexRules`) across list
+    URLs, discovered links, redirects, meta refreshes and sitemap entries.
+
+65. `issueOverrides` was parsed and never applied, and used invented field names (`enabled`,
+    `type`, `priority`) instead of the distribution's `disabled`, `typeOverride` and
+    `priorityOverride`. Disabled issues are now omitted from Issues Overview, crawl summaries,
+    briefs and dashboards while remaining in their tab filters, and type/priority overrides apply
+    everywhere issues are summarized.
+
+66. Omitted CLI boolean flags clobbered `true` values from `--config`, and `databasePath` was
+    never read. `sfcli` assigned `cfg.respect_noindex = args.respect_noindex` (and likewise for
+    `respect_canonicals`, `save_crawl`, `overwrite_output`, `timestamped_output`, sitemaps,
+    connectors and embeddings) unconditionally, resetting profile settings back to `false`, and
+    always opened the default SQLite path. Flags now only override when passed, and
+    `Store::open_for_config` honours `databasePath`.
 
 ## Deliberate differences
 

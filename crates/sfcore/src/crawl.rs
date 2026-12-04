@@ -572,7 +572,8 @@ async fn collect_start_urls(cfg: &SpiderConfig, mode: CrawlMode, state: &mut Sta
             }
             list.extend(cfg.start_urls.clone());
             for s in list {
-                push(state, &s, 0, Discovery::List, &mut hosts);
+                let rewritten = urls::rewrite(&s, &cfg.url_rewriting);
+                push(state, &rewritten, 0, Discovery::List, &mut hosts);
             }
         }
     }
@@ -677,15 +678,16 @@ fn handle_sitemap(
         }
     } else {
         for u in &parsed.urls {
-            *state.sitemap_urls.entry(u.loc.clone()).or_insert(0) += 1;
-            if cfg.crawl_sitemaps && !state.seen.contains(&u.loc) {
-                let mut t = Task::new(&u.loc, 1, Discovery::Sitemap, TaskKind::Document);
-                if let Some(host) = Url::parse(&u.loc)
+            let loc = urls::rewrite(&u.loc, &cfg.url_rewriting);
+            *state.sitemap_urls.entry(loc.clone()).or_insert(0) += 1;
+            if cfg.crawl_sitemaps && !state.seen.contains(&loc) {
+                let mut t = Task::new(&loc, 1, Discovery::Sitemap, TaskKind::Document);
+                if let Some(host) = Url::parse(&loc)
                     .ok()
                     .and_then(|x| x.host_str().map(|h| h.to_string()))
                 {
                     if let Some(robots) = state.robots.get(&host) {
-                        let decision = robots.decision_for(&cfg.user_agent, &path_of(&u.loc));
+                        let decision = robots.decision_for(&cfg.user_agent, &path_of(&loc));
                         if !decision.allowed {
                             t.blocked = cfg.robots_txt_mode != RobotsTxtMode::Ignore;
                         }
@@ -959,7 +961,7 @@ fn handle_result(
         if let Some(location) = page.redirect_url.clone() {
             if let Ok(base) = Url::parse(&res.url) {
                 if let Ok(target) = base.join(&location) {
-                    let target = urls::normalize(&target);
+                    let target = urls::rewrite(&urls::normalize(&target), &cfg.url_rewriting);
                     page.redirect_url = Some(target.clone());
                     let hops = redirect_hops(state, &res.url);
                     if hops >= cfg.max_redirects_to_follow {
@@ -985,9 +987,26 @@ fn handle_result(
         }
     }
 
+    let start_host = cfg
+        .start_url()
+        .and_then(|s| Url::parse(s).ok())
+        .and_then(|u| u.host_str().map(str::to_string));
+
     // record & queue discovered links
     if page.kind == ContentKind::Html && (200..300).contains(&page.status_code) {
-        for link in discovered_links {
+        // `maxLinks`: "Most links read from one page, counting every type: hyperlinks, head
+        // links, images, CSS, JavaScript, iframes. Links past it are neither stored nor crawled."
+        if cfg.max_links_per_url > 0 && discovered_links.len() > cfg.max_links_per_url as usize {
+            discovered_links.truncate(cfg.max_links_per_url as usize);
+        }
+        let rewriting = cfg.url_rewriting.is_active();
+        for mut link in discovered_links {
+            if rewriting {
+                link.to = urls::rewrite(&link.to, &cfg.url_rewriting);
+            }
+            if let (Some(sh), Ok(parsed)) = (start_host.as_deref(), Url::parse(&link.to)) {
+                link.is_internal = cfg.is_internal(&parsed, sh);
+            }
             let discovery = discovery_for(&link);
             let store = should_store_link(cfg, &link, &page);
             if store {
@@ -1020,13 +1039,15 @@ fn handle_result(
             let resolved = Url::parse(&page.address)
                 .ok()
                 .and_then(|b| crate::urls::resolve(&b, &l.target, false));
-            let Some(target) = resolved.map(|u| crate::urls::normalize(&u)) else {
+            let Some(target) =
+                resolved.map(|u| urls::rewrite(&crate::urls::normalize(&u), &cfg.url_rewriting))
+            else {
                 continue;
             };
-            let internal = cfg
-                .start_url()
-                .map(|s| crate::urls::host_of(s) == crate::urls::host_of(&target))
-                .unwrap_or(false);
+            let internal = match (start_host.as_deref(), Url::parse(&target)) {
+                (Some(sh), Ok(parsed)) => cfg.is_internal(&parsed, sh),
+                _ => false,
+            };
             state.links.push(LinkRow {
                 from: page.address.clone(),
                 to: target.clone(),
@@ -1204,13 +1225,20 @@ fn queue_meta_refresh_target(
     if target.is_empty() || !cfg.crawl_meta_refresh {
         return;
     }
+    let target = urls::rewrite(target, &cfg.url_rewriting);
+    let target = target.as_str();
     if state.seen.contains(target) || state.queued_urls.contains(target) {
         return;
     }
-    let internal = cfg
-        .start_url()
-        .map(|s| urls::host_of(s) == urls::host_of(target))
-        .unwrap_or(true);
+    let internal = match (
+        cfg.start_url()
+            .and_then(|s| Url::parse(s).ok())
+            .and_then(|u| u.host_str().map(str::to_string)),
+        Url::parse(target),
+    ) {
+        (Some(sh), Ok(parsed)) => cfg.is_internal(&parsed, &sh),
+        _ => true,
+    };
     if !internal {
         return;
     }

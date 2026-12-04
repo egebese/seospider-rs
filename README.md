@@ -37,7 +37,7 @@ sf-mcp --transport stdio   # 44 MCP tools for agents
 | Extraction | Every title/description/H1/H2, meta keywords/robots, X-Robots-Tag, canonical (HTML + HTTP, relative, fragment, invalid attributes), hreflang, rel next/prev, amphtml, mobile alternate, Open Graph, X cards, JSON-LD/microdata/RDFa + Google rich-result features, images (alt/title/dimensions/bytes/status), forms, PDF properties, HTTP headers, cookies, HTML structure (head/body counts, invalid head elements), security headers, mixed content |
 | Content | Word count, text/code ratio, Flesch readability, sentences, MD5 exact duplicates, MinHash near duplicates, carbon grams and the A+–F rating, lorem ipsum, spelling/grammar counters, custom search |
 | Link analysis | Unique inlinks/outlinks (incl. JS), external outlinks, link score, non-descriptive anchor text, empty anchors, uncrawlable links, localhost links, orphan detection |
-| Analysis | Indexability + 10 reasons and all 351 issue filters across 24 tabs. **86 of 351 (24%) are behaviourally verified** by fixture tests; the rest have a code path but no test pinning the behaviour. See `docs/PARITY.md`. |
+| Analysis | Indexability + 10 reasons and all 351 issue filters across 24 tabs. **335 of 351 (95%) are gate-enforced behaviourally verified** by fixture tests; see `docs/PARITY.md` for the remaining 16 axe rules. |
 | Exports | Tab exports (csv/xlsx/json/ndjson/html), 43 bulk exports, custom summary, XML + image sitemap, crawl diff, Google Sheets (consolidated tabs, append mode) and Google Drive upload |
 | Reports | Single-file HTML dashboard (KPIs, charts, issue explorer, URL explorer, link graph, sitemaps, AI brief with copy-to-clipboard), JSON report, and **all 62 report names** routed: 55 dedicated tables with the report's own columns, 3 dashboard forms, 1 two-crawl comparison |
 | Agents | MCP server (stdio + streamable HTTP) with the original's 44 `sf_*` tools plus 6 ergonomic extras; NDJSON exports; `brief.md` + `sf brief --json` |
@@ -177,7 +177,7 @@ gated by tests. See [docs/PARITY.md](docs/PARITY.md) for the per-tab numbers.
 - **Accessibility**: axe-core runs in headless Chrome over every internal HTML page
   (`--extract-accessibility`), all 95 rules mapped to their filters. Verified against a page
   with deliberate violations (7 found) and clean pages (only real landmark issues).
-- **Behavioural proof**: 407 tests (362 integration, 45 unit). 23 serve fixture sites over
+- **Behavioural proof**: 413 tests (368 integration, 45 unit). 23 serve fixture sites over
   HTTP; 9 populate
   the `page.psi` / `page.extraction` fields the PageSpeed, GA4 and GSC connectors write. A
   filter pinned to a literal fails the build (`no_issue_predicate_is_hardcoded_dead`), and

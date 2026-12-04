@@ -286,7 +286,8 @@ impl Server {
             // ---------------- crawl lifecycle ----------------
             "sf_list_crawls" => {
                 let limit = arg_i64("limit").unwrap_or(10).max(1) as u32;
-                let store = store::Store::open_default()?;
+                let cfg = self.state.lock().await.cfg.clone();
+                let store = store::Store::open_for_config(&cfg)?;
                 let crawls = store.list_crawls(limit)?;
                 if crawls.is_empty() {
                     return Err("No crawls are available on the SEO Spider".into());
@@ -309,12 +310,13 @@ impl Server {
                         .ok_or_else(|| "sf_load_crawl needs database_id or path".to_string())?;
                     store::resolve_crawl(&arg)?
                 };
-                let summary = crawl_summary(&crawl);
-                {
+                let summary = {
                     let mut state = self.state.lock().await;
+                    let summary = crawl_summary(&crawl, &state.cfg);
                     state.crawls_len_update(&crawl);
                     state.crawl = Some(crawl);
-                }
+                    summary
+                };
                 let task_id = self
                     .record_task("load_crawl", json!({"loaded": true}))
                     .await;
@@ -458,7 +460,7 @@ impl Server {
                 let issues = state
                     .crawl
                     .as_ref()
-                    .map(|c| c.issue_counts().values().sum::<u32>())
+                    .map(|c| c.issue_counts_for(&state.cfg).values().sum::<u32>())
                     .unwrap_or(0);
                 Ok(json!({
                     "crawlRunning": p.running,
@@ -1078,7 +1080,7 @@ impl Server {
             "sf_crawl_summary" => {
                 let state = self.state.lock().await;
                 let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
-                Ok(crawl_summary(crawl))
+                Ok(crawl_summary(crawl, &state.cfg))
             }
             "sf_brief" => {
                 let state = self.state.lock().await;
@@ -1167,12 +1169,15 @@ fn find_page<'a>(crawl: &'a Crawl, url: &str) -> Result<&'a sfcore::model::Page,
         .ok_or_else(|| format!("URL not found in the loaded crawl: {url}"))
 }
 
-fn crawl_summary(crawl: &Crawl) -> Value {
-    let counts = crawl.issue_counts();
+fn crawl_summary(crawl: &Crawl, cfg: &SpiderConfig) -> Value {
+    let counts = crawl.issue_counts_for(cfg);
     let by_priority = |p: &str| -> u32 {
         counts
             .iter()
-            .filter(|(k, _)| spec::issue(k).map(|i| i.priority == p).unwrap_or(false))
+            .filter(|(k, _)| {
+                let def = spec::issue(k).map(|i| i.priority.as_str()).unwrap_or("");
+                cfg.issue_priority(k, def) == p
+            })
             .map(|(_, v)| *v)
             .sum()
     };
@@ -1195,7 +1200,17 @@ fn crawl_summary(crawl: &Crawl) -> Value {
         "mediumPriorityHits": by_priority("MEDIUM"),
         "lowPriorityHits": by_priority("LOW"),
         "sitemaps": crawl.sitemaps.len(),
-        "topIssues": counts.iter().take(10).map(|(k, v)| json!({"issue": spec::filter_label(k), "key": k, "urls": v})).collect::<Vec<_>>(),
+        "topIssues": counts.iter().take(10).map(|(k, v)| {
+            let def_sev = spec::issue(k).map(|i| i.severity.as_str()).unwrap_or("");
+            let def_pri = spec::issue(k).map(|i| i.priority.as_str()).unwrap_or("");
+            json!({
+                "issue": spec::filter_label(k),
+                "key": k,
+                "urls": v,
+                "type": cfg.issue_severity(k, def_sev),
+                "priority": cfg.issue_priority(k, def_pri),
+            })
+        }).collect::<Vec<_>>(),
     })
 }
 
@@ -1229,12 +1244,12 @@ fn self_progress_handle(state: &Arc<Mutex<State>>) -> Arc<Mutex<State>> {
 async fn monitor(handle: tokio::task::JoinHandle<Crawl>, state: Arc<Mutex<State>>) {
     match handle.await {
         Ok(crawl) => {
-            let summary = crawl_summary(&crawl);
             let mut st = state.lock().await;
+            let summary = crawl_summary(&crawl, &st.cfg);
             st.progress.running = false;
             st.progress.phase = "Complete".into();
             st.progress.done = crawl.pages.len() as u32;
-            st.progress.issues = crawl.issue_counts().values().sum();
+            st.progress.issues = crawl.issue_counts_for(&st.cfg).values().sum();
             st.task.status = "succeeded".into();
             st.task.result = Some(summary);
             st.crawl = Some(crawl);

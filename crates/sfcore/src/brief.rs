@@ -29,7 +29,7 @@ struct IssueGroup {
 fn issue_groups(crawl: &Crawl, cfg: &SpiderConfig) -> Vec<IssueGroup> {
     let total = crawl.pages.len().max(1) as f64;
     let mut groups: Vec<IssueGroup> = crawl
-        .issue_counts()
+        .issue_counts_for(cfg)
         .into_iter()
         .filter_map(|(key, count)| {
             let info = spec::issue(&key)?;
@@ -43,8 +43,8 @@ fn issue_groups(crawl: &Crawl, cfg: &SpiderConfig) -> Vec<IssueGroup> {
             Some(IssueGroup {
                 name: spec::issue_label(&key, Some(cfg)),
                 tab: info.tab.clone(),
-                severity: info.severity.clone(),
-                priority: info.priority.clone(),
+                severity: cfg.issue_severity(&key, &info.severity).to_string(),
+                priority: cfg.issue_priority(&key, &info.priority).to_string(),
                 count,
                 pct: count as f64 / total * 100.0,
                 description: info.description.clone(),
@@ -78,7 +78,7 @@ pub fn build(crawl: &Crawl, cfg: &SpiderConfig) -> Brief {
         .cloned()
         .unwrap_or_else(|| crawl.meta.name.clone());
     let groups = issue_groups(crawl, cfg);
-    let total_issues: u32 = crawl.issue_counts().values().sum();
+    let total_issues: u32 = crawl.issue_counts_for(cfg).values().sum();
     let html_pages: Vec<_> = crawl
         .pages
         .iter()

@@ -64,7 +64,7 @@ pub fn apply(page: &mut Page, cfg: &SpiderConfig, blocked: bool, self_url: &str)
     if page.status == REASON_MAX_PAGE_SIZE
         || page
             .size_bytes
-            .map(|s| s > cfg.max_page_size_kb * 1024)
+            .map(|s| s > cfg.max_page_size_bytes)
             .unwrap_or(false)
     {
         page.indexability = Indexability::NonIndexable;

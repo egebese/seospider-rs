@@ -1737,14 +1737,16 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
             ];
             let total = crawl.pages.len().max(1) as f64;
             let rows = crawl
-                .issue_counts()
+                .issue_counts_for(cfg)
                 .into_iter()
                 .map(|(k, count)| {
                     let info = spec::issue(&k);
+                    let default_sev = info.map(|i| i.severity.as_str()).unwrap_or("");
+                    let default_pri = info.map(|i| i.priority.as_str()).unwrap_or("");
                     vec![
                         spec::filter_label(&k),
-                        info.map(|i| i.severity.clone()).unwrap_or_default(),
-                        info.map(|i| i.priority.clone()).unwrap_or_default(),
+                        cfg.issue_severity(&k, default_sev).to_string(),
+                        cfg.issue_priority(&k, default_pri).to_string(),
                         count.to_string(),
                         format!("{:.2}", count as f64 / total * 100.0),
                         info.map(|i| i.tab.clone()).unwrap_or_default(),
@@ -1761,14 +1763,16 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
                 "URLs".into(),
             ];
             let rows = crawl
-                .issue_counts()
+                .issue_counts_for(cfg)
                 .into_iter()
                 .map(|(k, count)| {
                     let info = spec::issue(&k);
+                    let default_sev = info.map(|i| i.severity.as_str()).unwrap_or("");
+                    let default_pri = info.map(|i| i.priority.as_str()).unwrap_or("");
                     vec![
                         spec::filter_label(&k),
-                        info.map(|i| i.severity.clone()).unwrap_or_default(),
-                        info.map(|i| i.priority.clone()).unwrap_or_default(),
+                        cfg.issue_severity(&k, default_sev).to_string(),
+                        cfg.issue_priority(&k, default_pri).to_string(),
                         count.to_string(),
                     ]
                 })

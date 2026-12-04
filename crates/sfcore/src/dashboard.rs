@@ -65,13 +65,15 @@ fn dash_page(p: &Page) -> DashPage<'_> {
 fn issue_rows(crawl: &Crawl, cfg: &SpiderConfig) -> Vec<serde_json::Value> {
     let total = crawl.pages.len().max(1) as f64;
     let mut rows: Vec<(u32, serde_json::Value)> = crawl
-        .issue_counts()
+        .issue_counts_for(cfg)
         .into_iter()
         .map(|(key, count)| {
             let info = spec::issue(&key);
             let tab = info.map(|i| i.tab.clone()).unwrap_or_default();
-            let severity = info.map(|i| i.severity.clone()).unwrap_or_default();
-            let priority = info.map(|i| i.priority.clone()).unwrap_or_default();
+            let default_sev = info.map(|i| i.severity.as_str()).unwrap_or("");
+            let default_pri = info.map(|i| i.priority.as_str()).unwrap_or("");
+            let severity = cfg.issue_severity(&key, default_sev).to_string();
+            let priority = cfg.issue_priority(&key, default_pri).to_string();
             let label = spec::issue_label(&key, Some(cfg));
             let description = info.map(|i| i.description.clone()).unwrap_or_default();
             let tip = info.map(|i| i.tip.clone()).unwrap_or_default();
@@ -188,7 +190,7 @@ pub fn render_html(crawl: &Crawl, cfg: &SpiderConfig, brief: &str) -> String {
         .unwrap_or_else(|| crawl.meta.name.clone());
     let title = format!("SEO Crawl Report — {site}");
     let summary = exports::content_stats(crawl);
-    let total_issues: u32 = crawl.issue_counts().values().sum();
+    let total_issues: u32 = crawl.issue_counts_for(cfg).values().sum();
     let high = issue_rows(crawl, cfg)
         .iter()
         .filter(|r| r["priority"] == "HIGH")

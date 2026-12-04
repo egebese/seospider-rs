@@ -509,7 +509,7 @@ impl Fetcher {
                         continue;
                     }
 
-                    let cap = (self.cfg.max_page_size_kb.max(1) * 1024) as usize;
+                    let cap = self.cfg.max_page_size_bytes.max(1) as usize;
                     let (body, truncated, body_len) = if keep_body {
                         let bytes = resp.bytes().await?;
                         let len = bytes.len();

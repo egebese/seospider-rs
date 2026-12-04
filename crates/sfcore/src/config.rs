@@ -306,23 +306,84 @@ pub struct ApiCredentials {
     pub website: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct IssueOverride {
-    pub enabled: bool,
-    #[serde(rename = "type")]
-    pub issue_type: String,
-    pub priority: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AddRemoveMode {
+    #[default]
+    AsLinked,
+    Add,
+    Remove,
 }
 
-impl Default for IssueOverride {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PercentEncodingMode {
+    #[default]
+    Upper,
+    None,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UrlRegexRule {
+    pub regex: String,
+    pub replace: String,
+}
+
+/// URL rewriting (`SpiderURLReWritingConfig`): rewrites discovered URLs (links, redirects,
+/// sitemap entries) and list-mode URLs before they are requested.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UrlRewritingConfig {
+    pub convert_to_https: bool,
+    pub www_mode: AddRemoveMode,
+    pub trailing_slash_mode: AddRemoveMode,
+    pub convert_to_lowercase: bool,
+    pub percent_encoding_mode: PercentEncodingMode,
+    pub remove_parameters: Vec<String>,
+    pub remove_all_parameters: bool,
+    pub regex_rules: Vec<UrlRegexRule>,
+}
+
+impl Default for UrlRewritingConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
-            issue_type: "ISSUE".into(),
-            priority: "MEDIUM".into(),
+            convert_to_https: false,
+            www_mode: AddRemoveMode::AsLinked,
+            trailing_slash_mode: AddRemoveMode::AsLinked,
+            convert_to_lowercase: false,
+            percent_encoding_mode: PercentEncodingMode::Upper,
+            remove_parameters: Vec::new(),
+            remove_all_parameters: false,
+            regex_rules: Vec::new(),
         }
     }
+}
+
+impl UrlRewritingConfig {
+    /// True when any active rewriting step could change a URL.
+    pub fn is_active(&self) -> bool {
+        self.convert_to_https
+            || self.www_mode != AddRemoveMode::AsLinked
+            || self.trailing_slash_mode != AddRemoveMode::AsLinked
+            || self.convert_to_lowercase
+            || self.remove_all_parameters
+            || !self.remove_parameters.is_empty()
+            || !self.regex_rules.is_empty()
+    }
+}
+
+/// Per-issue overrides (`IssueOverride`): hides disabled issues from the Issues overview,
+/// summary and reports, or replaces their built-in type/priority, without changing what is
+/// crawled or which URLs appear under a tab filter.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct IssueOverride {
+    pub disabled: bool,
+    #[serde(rename = "typeOverride", alias = "type")]
+    pub type_override: Option<String>,
+    #[serde(rename = "priorityOverride", alias = "priority")]
+    pub priority_override: Option<String>,
 }
 
 /// The crawl configuration. One flat object; `category_names` groups it the way the
@@ -364,7 +425,9 @@ pub struct SpiderConfig {
     pub store_canonicals: bool,
     pub crawl_hreflang: bool,
     pub store_hreflang: bool,
+    #[serde(rename = "crawlAmpHtmlLinks", alias = "crawlAmp")]
     pub crawl_amp: bool,
+    #[serde(rename = "storeAmpHtmlLinks", alias = "storeAmp")]
     pub store_amp: bool,
     pub crawl_rel_next_prev: bool,
     pub store_rel_next_prev: bool,
@@ -402,8 +465,12 @@ pub struct SpiderConfig {
     // ---------- scope ----------
     pub crawl_outside_start_folder: bool,
     pub check_links_outside_folder: bool,
+    #[serde(
+        rename = "searchAllSubdomains",
+        alias = "crawlAllSubdomains",
+        alias = "crawlSubdomains"
+    )]
     pub crawl_all_subdomains: bool,
-    pub crawl_subdomains: bool,
 
     // ---------- limits ----------
     pub limit_search_depth: bool,
@@ -415,21 +482,29 @@ pub struct SpiderConfig {
     pub limit_crawl_total: bool,
     pub crawl_total_limit: u32,
     pub limit_crawl_per_depth: bool,
+    #[serde(rename = "perDepthCrawlLimit", alias = "crawlPerDepthLimit")]
     pub crawl_per_depth_limit: u32,
     pub limit_per_subdomain: bool,
     pub per_subdomain_limit: u32,
+    #[serde(rename = "maxURLLength", alias = "maxUrlLength")]
     pub max_url_length: u32,
-    pub max_page_size_kb: u64,
+    #[serde(rename = "maxPageSizeBytes")]
+    pub max_page_size_bytes: u64,
+    #[serde(rename = "maxRedirects", alias = "maxRedirectsToFollow")]
     pub max_redirects_to_follow: u32,
+    #[serde(rename = "maxLinks", alias = "maxLinksPerUrl")]
     pub max_links_per_url: u32,
 
     // ---------- performance ----------
+    #[serde(rename = "maxThreads", alias = "threads")]
     pub threads: u32,
     pub response_timeout_in_seconds: u32,
     pub connection_failure_retries: u32,
+    #[serde(rename = "max5xxRetries", alias = "fiveXxResponseRetries")]
     pub five_xx_response_retries: u32,
     /// `urlRequestsPerSecond` in the distribution, which is a decimal: 2.5 per second is a
     /// rate, and rounding it to 2 would change the throttle a profile asked for.
+    #[serde(rename = "urlRequestsPerSecond", alias = "urlsPerSecond")]
     pub urls_per_second: f64,
     pub auto_throttle_enabled: bool,
     pub rate_limit_retries: u32,
@@ -437,9 +512,15 @@ pub struct SpiderConfig {
     // ---------- robots / respect ----------
     pub robots_txt_mode: RobotsTxtMode,
     pub respect_noindex: bool,
+    #[serde(rename = "respectCanonical", alias = "respectCanonicals")]
     pub respect_canonicals: bool,
     pub respect_rel_next_prev: bool,
+    #[serde(rename = "respectHsts", alias = "respectHstsPolicy")]
     pub respect_hsts_policy: bool,
+    #[serde(
+        rename = "respectSelfRefMetaRefresh",
+        alias = "respectSelfReferencingMetaRefresh"
+    )]
     pub respect_self_referencing_meta_refresh: bool,
     pub ignore_non_indexable_urls_for_issues: bool,
     pub ignore_paginated_urls_for_duplicate_filters: bool,
@@ -448,17 +529,20 @@ pub struct SpiderConfig {
     pub assume_html: bool,
 
     // ---------- extraction ----------
+    #[serde(rename = "extractPageTitles", alias = "extractPageTitle")]
     pub extract_page_title: bool,
     pub extract_meta_description: bool,
     pub extract_h1: bool,
     pub extract_h2: bool,
     pub extract_meta_keywords: bool,
     pub extract_meta_robots: bool,
+    #[serde(rename = "extractXRobots", alias = "extractXRobotsTag")]
     pub extract_x_robots_tag: bool,
     pub extract_social_meta_tags: bool,
     pub extract_http_header: bool,
     pub extract_cookies: bool,
     pub extract_forms: bool,
+    #[serde(rename = "calculateReadability", alias = "extractReadability")]
     pub extract_readability: bool,
     pub extract_word_count: bool,
     pub extract_text_to_code_ratio: bool,
@@ -469,6 +553,7 @@ pub struct SpiderConfig {
     pub extract_json_ld: bool,
     pub extract_microdata: bool,
     pub extract_rdfa: bool,
+    #[serde(rename = "inspectAccessibility", alias = "extractAccessibility")]
     pub extract_accessibility: bool,
     /// `extractPDFInfo` - a PDF's page count, subject, author and created/modified dates.
     /// The distribution spells the acronym in capitals, which is why a snake_case search for
@@ -481,12 +566,12 @@ pub struct SpiderConfig {
     /// `extractPDFLinkText` - the text of each PDF link; needs `extractPDFLinks`.
     #[serde(rename = "extractPDFLinkText")]
     pub extract_pdf_link_text: bool,
+    #[serde(rename = "storeOriginalHtml", alias = "storeHtml")]
     pub store_html: bool,
     pub store_rendered_html: bool,
     /// `storePDF` - keep the PDF body.
     #[serde(rename = "storePDF")]
     pub store_pdf: bool,
-    pub confirm_directives: bool,
 
     // ---------- rendering ----------
     pub render_wait_mode: RenderWaitMode,
@@ -508,12 +593,17 @@ pub struct SpiderConfig {
     pub flatten_iframes: bool,
 
     // ---------- content ----------
+    #[serde(rename = "nearDuplicateChecking", alias = "enableNearDuplicates")]
     pub enable_near_duplicates: bool,
     pub near_duplicate_threshold: u32,
+    #[serde(
+        rename = "onlyIndexableForDuplicates",
+        alias = "onlyCheckIndexableForDuplicates"
+    )]
     pub only_check_indexable_for_duplicates: bool,
     /// `crawlConfig.isGreenWebHost`: whether the host is served by green hosting, which
     /// switches the carbon model's per-byte constant (`HostGreenType.GREEN_TRUE`).
-    #[serde(alias = "isGreenWebHost")]
+    #[serde(rename = "isGreenWebHost", alias = "greenWebHost")]
     pub green_web_host: bool,
     pub spelling_and_grammar_mode: SpellingGrammarMode,
     pub spelling_and_grammar_language: String,
@@ -521,6 +611,7 @@ pub struct SpiderConfig {
     // ---------- preferences ----------
     // Thresholds the distribution does not expose as settings live in
     // `crate::content::thresholds`, not here.
+    #[serde(rename = "uriMaxCharacters", alias = "maxUrlLengthChars")]
     pub max_url_length_chars: u32,
     pub low_content_word_count: u32,
     pub high_crawl_depth: u32,
@@ -535,7 +626,8 @@ pub struct SpiderConfig {
     // ---------- scope filters ----------
     pub include_urls: Vec<String>,
     pub exclude_urls: Vec<String>,
-    pub url_rewriting_rules: Vec<String>,
+    #[serde(rename = "urlRewritingConfig", alias = "urlRewriting")]
+    pub url_rewriting: UrlRewritingConfig,
     pub custom_extraction: Vec<CustomExtraction>,
     pub custom_search: Vec<CustomSearch>,
     pub custom_javascript: Vec<CustomJavascript>,
@@ -567,7 +659,6 @@ pub struct SpiderConfig {
     pub crawl_analysis: bool,
     pub segment: String,
     pub issue_overrides: BTreeMap<String, IssueOverride>,
-    pub issue_settings: BTreeMap<String, bool>,
 
     // ---------- storage / output ----------
     pub storage_mode: StorageMode,
@@ -637,7 +728,6 @@ impl Default for SpiderConfig {
             crawl_outside_start_folder: false,
             check_links_outside_folder: false,
             crawl_all_subdomains: false,
-            crawl_subdomains: false,
 
             limit_search_depth: false,
             search_depth_limit: 5,
@@ -652,7 +742,7 @@ impl Default for SpiderConfig {
             limit_per_subdomain: false,
             per_subdomain_limit: 1_000,
             max_url_length: 5_000,
-            max_page_size_kb: 5_000,
+            max_page_size_bytes: 50_000_000,
             max_redirects_to_follow: 5,
             max_links_per_url: 10_000,
 
@@ -706,7 +796,6 @@ impl Default for SpiderConfig {
             store_html: false,
             store_rendered_html: false,
             store_pdf: false,
-            confirm_directives: true,
 
             render_wait_mode: RenderWaitMode::PageLoad,
             ajax_timeout_millis: 5_000,
@@ -754,7 +843,7 @@ impl Default for SpiderConfig {
 
             include_urls: Vec::new(),
             exclude_urls: Vec::new(),
-            url_rewriting_rules: Vec::new(),
+            url_rewriting: UrlRewritingConfig::default(),
             custom_extraction: Vec::new(),
             custom_search: Vec::new(),
             custom_javascript: Vec::new(),
@@ -783,7 +872,6 @@ impl Default for SpiderConfig {
             crawl_analysis: false,
             segment: String::new(),
             issue_overrides: BTreeMap::new(),
-            issue_settings: BTreeMap::new(),
 
             storage_mode: StorageMode::Memory,
             database_path: String::new(),
@@ -825,6 +913,55 @@ pub const CONFIG_CATEGORIES: &[&str] = &[
     "storage",
 ];
 
+/// Legacy/alternative JSON keys mapped to their canonical (distribution) key names.
+///
+/// `merge_json` serialises the current config under canonical names before merging a patch.
+/// Without rewriting alias keys first, a patch carrying an alias would produce both keys in the
+/// same JSON object and fail `serde_json::from_value` with `duplicate field`.
+const CONFIG_ALIASES: &[(&str, &str)] = &[
+    ("crawlAmp", "crawlAmpHtmlLinks"),
+    ("storeAmp", "storeAmpHtmlLinks"),
+    ("crawlAllSubdomains", "searchAllSubdomains"),
+    ("crawlSubdomains", "searchAllSubdomains"),
+    ("crawlPerDepthLimit", "perDepthCrawlLimit"),
+    ("maxUrlLength", "maxURLLength"),
+    ("maxRedirectsToFollow", "maxRedirects"),
+    ("maxLinksPerUrl", "maxLinks"),
+    ("threads", "maxThreads"),
+    ("fiveXxResponseRetries", "max5xxRetries"),
+    ("urlsPerSecond", "urlRequestsPerSecond"),
+    ("respectCanonicals", "respectCanonical"),
+    ("respectHstsPolicy", "respectHsts"),
+    (
+        "respectSelfReferencingMetaRefresh",
+        "respectSelfRefMetaRefresh",
+    ),
+    ("extractPageTitle", "extractPageTitles"),
+    ("extractXRobotsTag", "extractXRobots"),
+    ("extractReadability", "calculateReadability"),
+    ("extractAccessibility", "inspectAccessibility"),
+    ("storeHtml", "storeOriginalHtml"),
+    ("greenWebHost", "isGreenWebHost"),
+    ("enableNearDuplicates", "nearDuplicateChecking"),
+    (
+        "onlyCheckIndexableForDuplicates",
+        "onlyIndexableForDuplicates",
+    ),
+    ("maxUrlLengthChars", "uriMaxCharacters"),
+    ("urlRewriting", "urlRewritingConfig"),
+    // Older flat names for the rendering booleans (before the distribution renames).
+    ("enableScreenshots", "allowRenderScreenShots"),
+    ("enableConsoleLog", "storeChromeConsoleLog"),
+    ("flattenIframes", "flattenIframeHtml"),
+];
+
+fn canonical_key(key: &str) -> &str {
+    CONFIG_ALIASES
+        .iter()
+        .find_map(|(alias, canon)| (*alias == key).then_some(*canon))
+        .unwrap_or(key)
+}
+
 /// Prefixes of the keys that belong to each category (used for the category views).
 pub fn category_keys(category: &str) -> Vec<String> {
     let prefixes: &[&str] = match category {
@@ -841,8 +978,9 @@ pub fn category_keys(category: &str) -> Vec<String> {
             "respect",
             "show",
             "assume",
-            // SpiderCrawlConfig.isGreenWebHost: green hosting lowers the carbon figure.
-            "greenWebHost",
+            "searchAllSubdomains",
+            "checkLinksOutsideFolder",
+            "isGreenWebHost",
         ],
         "limits" => &[
             "limit",
@@ -850,44 +988,44 @@ pub fn category_keys(category: &str) -> Vec<String> {
             "maxFolderDepth",
             "maxNumQueryStrings",
             "crawlTotal",
-            "crawlPerDepth",
+            "perDepthCrawlLimit",
             "perSubdomain",
-            "maxUrlLength",
+            "maxURLLength",
             "maxPageSize",
             "maxRedirects",
             "maxLinks",
+            "maxThreads",
+            "max5xxRetries",
+            "responseTimeout",
+            "connectionFailureRetries",
+            "urlRequestsPerSecond",
+            "autoThrottle",
+            "rateLimitRetries",
         ],
         "rendering" => &[
             "render",
             "ajax",
             "flatten",
-            "enableScreenshots",
-            "enableConsoleLog",
+            "allowRenderScreenShots",
+            "storeChromeConsoleLog",
             "window",
         ],
         "extraction" => &[
             "extract",
-            "storeHtml",
+            "calculateReadability",
+            "inspectAccessibility",
+            "storeOriginalHtml",
             "storeRendered",
-            "storePdf",
-            "confirmDirectives",
-            "maxValid",
+            "storePDF",
         ],
         "content" => &[
-            "enableNearDuplicates",
             "nearDuplicate",
-            "onlyCheckIndexable",
+            "onlyIndexableForDuplicates",
             "spelling",
+            "includeHiddenContent",
         ],
         "preferences" => &[
-            "maxTitle",
-            "minTitle",
-            "maxMeta",
-            "minMeta",
-            "maxH1",
-            "maxH2",
-            "maxImage",
-            "maxUrl",
+            "uriMaxCharacters",
             "lowContent",
             "highCrawl",
             "highInternal",
@@ -900,12 +1038,12 @@ pub fn category_keys(category: &str) -> Vec<String> {
             "ignorePaginated",
             "respectHsts",
             "crawlFragment",
-            "extractImages",
+            "extractImgSrcSet",
             "crawlInvalid",
         ],
         "includes" => &["includeUrls"],
         "excludes" => &["excludeUrls"],
-        "urlRewriting" => &["urlRewriting"],
+        "urlRewriting" => &["urlRewritingConfig"],
         "authentication" => &[
             "userAgent",
             "acceptLanguage",
@@ -925,6 +1063,7 @@ pub fn category_keys(category: &str) -> Vec<String> {
             "majestic",
             "googleSearchConsole",
             "googleAnalytics4",
+            "googleSheets",
             "openai",
             "gemini",
             "anthropic",
@@ -988,22 +1127,28 @@ impl SpiderConfig {
         };
         // A profile written by the original has a `configVersion` and one object per section.
         // Keying the shape off `crawlConfig` alone refused a file that configured only custom
-        // rules, and then read none of them.
-        const SECTIONS: [&str; 7] = [
+        // rules or another section, and then read none of them.
+        const SECTIONS: [&str; 17] = [
             "crawlConfig",
+            "internalUrlConfig",
             "customExtractionConfig",
             "customSearchConfig",
             "customJavaScriptConfig",
             "performanceConfig",
             "duplicateConfig",
             "contentConfig",
+            "crawlAnalysisConfig",
+            "spiderStructuredDataConfig",
+            "userAgentConfig",
+            "excludeManager",
+            "customHttpHeadersConfig",
+            "issueOverridesConfig",
+            "filterWatermarkConfig",
+            "linksFilterConfig",
+            "urlRewritingConfig",
         ];
-        let state = map.contains_key("configVersion")
-            || SECTIONS.iter().any(|s| map.contains_key(*s))
-            || map.contains_key("internalUrlConfig")
-            || map.contains_key("performanceConfig")
-            || map.contains_key("duplicateConfig")
-            || map.contains_key("contentConfig");
+        let state =
+            map.contains_key("configVersion") || SECTIONS.iter().any(|s| map.contains_key(*s));
         // The three custom rule sets are siblings of `crawlConfig`, each in its own object with
         // its own list key. They are not flat crawl settings, and reading only `crawlConfig` left
         // every custom extraction, search and JavaScript rule silently unconfigured.
@@ -1013,22 +1158,16 @@ impl SpiderConfig {
                 .filter(|v| v.is_array())
                 .cloned()
         };
-        // Two more sections the original keeps apart from `crawlConfig`: the performance knobs
-        // (`urlRequestsPerSecond`, `autoThrottleEnabled`, ...) and the duplicate settings
-        // (`similarityThreshold`, `autoAnalyse`, ...). Reading only `crawlConfig` meant a profile
-        // that set a rate limit silently crawled at the default speed.
         let mut section: serde_json::Map<String, serde_json::Value> = Default::default();
         if let Some(perf) = map.get("performanceConfig").and_then(|v| v.as_object()) {
             for (k, v) in perf {
                 // `limitPerformance` needs no field here: a rate of zero already means "no
                 // limit", which is the same statement. Inventing a second switch for it would
                 // let the two disagree.
-                let ours = match k.as_str() {
-                    "urlRequestsPerSecond" => "urlsPerSecond",
-                    "limitPerformance" => continue,
-                    other => other,
-                };
-                section.insert(ours.to_string(), v.clone());
+                if k == "limitPerformance" {
+                    continue;
+                }
+                section.insert(canonical_key(k).to_string(), v.clone());
             }
         }
         if let Some(content) = map.get("contentConfig").and_then(|v| v.as_object()) {
@@ -1048,10 +1187,89 @@ impl SpiderConfig {
                 let ours = match k.as_str() {
                     "similarityThreshold" => "nearDuplicateThreshold",
                     "autoAnalyse" => "crawlAnalysis",
-                    other => other,
+                    other => canonical_key(other),
                 };
                 section.insert(ours.to_string(), v.clone());
             }
+        }
+        if let Some(analysis) = map.get("crawlAnalysisConfig").and_then(|v| v.as_object()) {
+            if let Some(v) = analysis.get("autoAnalyse") {
+                section.insert("crawlAnalysis".into(), v.clone());
+            }
+        }
+        if let Some(sd) = map
+            .get("spiderStructuredDataConfig")
+            .and_then(|v| v.as_object())
+        {
+            for key in ["extractJsonLd", "extractMicrodata", "extractRdfa"] {
+                if let Some(v) = sd.get(key) {
+                    section.insert(key.into(), v.clone());
+                }
+            }
+        }
+        if let Some(ua) = map.get("userAgentConfig").and_then(|v| v.as_object()) {
+            if let Some(v) = ua.get("userAgent") {
+                section.insert("userAgent".into(), v.clone());
+            }
+        }
+        if let Some(ex) = map.get("excludeManager").and_then(|v| v.as_object()) {
+            if let Some(raw) = ex.get("rawExcludeListString").and_then(|v| v.as_str()) {
+                let lines: Vec<serde_json::Value> = raw
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(|l| serde_json::Value::String(l.to_string()))
+                    .collect();
+                section.insert("excludeUrls".into(), serde_json::Value::Array(lines));
+            }
+        }
+        if let Some(hdrs) = map
+            .get("customHttpHeadersConfig")
+            .and_then(|v| v.as_object())
+        {
+            if let Some(arr) = hdrs.get("httpHeaders").and_then(|v| v.as_array()) {
+                let pairs: Vec<serde_json::Value> = arr
+                    .iter()
+                    .filter_map(|item| {
+                        let o = item.as_object()?;
+                        let name = o.get("name")?.as_str()?;
+                        let val = o.get("value")?.as_str()?;
+                        Some(serde_json::json!([name, val]))
+                    })
+                    .collect();
+                section.insert("customHttpHeaders".into(), serde_json::Value::Array(pairs));
+            }
+        }
+        if let Some(ov) = map
+            .get("issueOverridesConfig")
+            .and_then(|v| v.as_object())
+            .and_then(|o| o.get("overrides"))
+        {
+            section.insert("issueOverrides".into(), ov.clone());
+        }
+        if let Some(wm) = map.get("filterWatermarkConfig").and_then(|v| v.as_object()) {
+            for key in [
+                "uriMaxCharacters",
+                "lowContentWordCount",
+                "highCrawlDepth",
+                "highInternalOutlinks",
+                "highExternalOutlinks",
+            ] {
+                if let Some(v) = wm.get(key) {
+                    section.insert(key.into(), v.clone());
+                }
+            }
+        }
+        if let Some(lf) = map.get("linksFilterConfig").and_then(|v| v.as_object()) {
+            if let Some(v) = lf.get("nonDescriptiveAnchorText") {
+                section.insert("nonDescriptiveAnchorText".into(), v.clone());
+            }
+        }
+        if let Some(rw) = map.get("urlRewritingConfig").and_then(|v| v.as_object()) {
+            section.insert(
+                "urlRewritingConfig".into(),
+                serde_json::Value::Object(rw.clone()),
+            );
         }
 
         let mut custom: Vec<(&str, serde_json::Value)> = Vec::new();
@@ -1080,17 +1298,31 @@ impl SpiderConfig {
                         section.insert("renderWindow".into(), v.clone());
                         continue;
                     }
-                    flat.insert(k.clone(), v.clone());
+                    flat.insert(canonical_key(k).to_string(), v.clone());
                 }
             }
             if let Some(internal) = map
                 .get("internalUrlConfig")
                 .and_then(serde_json::Value::as_object)
             {
-                // `SpiderInternalURLConfig.searchAllSubdomains` widens the crawl to the whole
-                // base domain.
+                // `SpiderInternalURLConfig`: subdomain scope, start-folder scope, and include
+                // patterns (`rawInternalString`).
                 if let Some(v) = internal.get("searchAllSubdomains") {
-                    flat.insert("crawlAllSubdomains".into(), v.clone());
+                    flat.insert("searchAllSubdomains".into(), v.clone());
+                }
+                if let Some(v) = internal.get("crawlOutsideStartFolder") {
+                    flat.insert("crawlOutsideStartFolder".into(), v.clone());
+                }
+                if let Some(raw) = internal.get("rawInternalString").and_then(|v| v.as_str()) {
+                    let lines: Vec<serde_json::Value> = raw
+                        .lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty())
+                        .map(|l| serde_json::Value::String(l.to_string()))
+                        .collect();
+                    if !lines.is_empty() {
+                        section.insert("includeUrls".into(), serde_json::Value::Array(lines));
+                    }
                 }
             }
             if flat.is_empty() && custom.is_empty() && section.is_empty() {
@@ -1121,19 +1353,27 @@ impl SpiderConfig {
         self.merge_json(&flat)
     }
 
-    /// The JSON names of every setting, as this configuration serialises them.
+    /// The JSON names of every setting, as this configuration serialises them, plus every
+    /// accepted alias so a flat config file written with either spelling is recognised.
     fn known_keys() -> std::collections::BTreeSet<String> {
-        match serde_json::to_value(SpiderConfig::default()) {
+        let mut keys = match serde_json::to_value(SpiderConfig::default()) {
             Ok(serde_json::Value::Object(map)) => map.keys().cloned().collect(),
-            _ => Default::default(),
+            _ => std::collections::BTreeSet::new(),
+        };
+        for (alias, _) in CONFIG_ALIASES {
+            keys.insert((*alias).to_string());
         }
+        keys.insert("maxPageSizeKb".to_string());
+        keys.insert("urlRewritingRules".to_string());
+        keys
     }
 
     /// Merge a partial JSON configuration into this one (unknown keys are ignored).
     pub fn merge_json(&mut self, value: &serde_json::Value) -> Result<(), String> {
+        let normalized = normalize_patch(value);
         let merged = {
             let mut base = serde_json::to_value(&*self).map_err(|e| e.to_string())?;
-            merge_values(&mut base, value);
+            merge_values(&mut base, &normalized);
             base
         };
         match serde_json::from_value::<SpiderConfig>(merged) {
@@ -1143,6 +1383,32 @@ impl SpiderConfig {
             }
             Err(e) => Err(format!("invalid configuration: {e}")),
         }
+    }
+
+    /// Whether an issue filter key is suppressed by `issueOverrides`.
+    pub fn issue_disabled(&self, key: &str) -> bool {
+        self.issue_overrides
+            .get(key)
+            .map(|o| o.disabled)
+            .unwrap_or(false)
+    }
+
+    /// Effective issue type (`ISSUE` / `WARNING` / `OPPORTUNITY`) after applying `issueOverrides`.
+    pub fn issue_severity<'a>(&'a self, key: &str, default: &'a str) -> &'a str {
+        self.issue_overrides
+            .get(key)
+            .and_then(|o| o.type_override.as_deref())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(default)
+    }
+
+    /// Effective issue priority (`HIGH` / `MEDIUM` / `LOW`) after applying `issueOverrides`.
+    pub fn issue_priority<'a>(&'a self, key: &str, default: &'a str) -> &'a str {
+        self.issue_overrides
+            .get(key)
+            .and_then(|o| o.priority_override.as_deref())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(default)
     }
 
     /// The configuration as JSON, optionally restricted to one category.
@@ -1167,10 +1433,10 @@ impl SpiderConfig {
 
     pub fn is_internal(&self, url: &url::Url, start_host: &str) -> bool {
         let host = url.host_str().unwrap_or("");
-        if host == start_host {
+        if host.eq_ignore_ascii_case(start_host) {
             return true;
         }
-        if self.crawl_all_subdomains || self.crawl_subdomains {
+        if self.crawl_all_subdomains {
             if let Some(base) = base_domain(start_host) {
                 return base_domain(host).as_deref() == Some(base.as_str());
             }
@@ -1208,6 +1474,75 @@ impl SpiderConfig {
             self.output_folder.clone()
         }
     }
+}
+
+fn normalize_patch(value: &serde_json::Value) -> serde_json::Value {
+    let Some(map) = value.as_object() else {
+        return value.clone();
+    };
+    let mut out = serde_json::Map::with_capacity(map.len());
+    // First pass: copy canonical keys as-is so explicit canonical names take precedence over aliases.
+    for (k, v) in map {
+        if canonical_key(k) == k && k != "maxPageSizeKb" && k != "urlRewritingRules" {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    // Second pass: rewrite legacy aliases into their canonical slots.
+    for (k, v) in map {
+        if k == "maxPageSizeKb" {
+            if !out.contains_key("maxPageSizeBytes") {
+                if let Some(kb) = v.as_u64() {
+                    out.insert(
+                        "maxPageSizeBytes".into(),
+                        serde_json::Value::from(kb.saturating_mul(1000)),
+                    );
+                }
+            }
+            continue;
+        }
+        if k == "urlRewritingRules" {
+            if !out.contains_key("urlRewritingConfig") {
+                if let Some(arr) = v.as_array() {
+                    let rules: Vec<serde_json::Value> = arr
+                        .iter()
+                        .filter_map(|item| item.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| {
+                            let (regex, replace) = s.split_once("=>").unwrap_or((s, ""));
+                            serde_json::json!({ "regex": regex, "replace": replace })
+                        })
+                        .collect();
+                    out.insert(
+                        "urlRewritingConfig".into(),
+                        serde_json::json!({ "regexRules": rules }),
+                    );
+                }
+            }
+            continue;
+        }
+        let canon = canonical_key(k);
+        if canon != k {
+            out.entry(canon.to_string()).or_insert_with(|| v.clone());
+        }
+    }
+    // Normalise legacy `IssueOverride` keys (`enabled`, `type`, `priority`) inside `issueOverrides`.
+    if let Some(serde_json::Value::Object(ov_map)) = out.get_mut("issueOverrides") {
+        for val in ov_map.values_mut() {
+            if let Some(obj) = val.as_object_mut() {
+                if let Some(enabled) = obj.remove("enabled").and_then(|v| v.as_bool()) {
+                    obj.entry("disabled".to_string())
+                        .or_insert_with(|| serde_json::Value::Bool(!enabled));
+                }
+                if let Some(t) = obj.remove("type") {
+                    obj.entry("typeOverride".to_string()).or_insert(t);
+                }
+                if let Some(p) = obj.remove("priority") {
+                    obj.entry("priorityOverride".to_string()).or_insert(p);
+                }
+            }
+        }
+    }
+    serde_json::Value::Object(out)
 }
 
 fn merge_values(base: &mut serde_json::Value, patch: &serde_json::Value) {

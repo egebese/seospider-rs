@@ -133,7 +133,7 @@ pub fn generate(
     }
     let (columns, rows) = match key.as_str() {
         "custom_summary_report" => return custom_summary(crawl, cfg, format, out_dir),
-        "issues_overview" | "issues_bulk_export" | "issues_diff_summary" => issue_table(crawl),
+        "issues_overview" | "issues_bulk_export" | "issues_diff_summary" => issue_table(crawl, cfg),
         "coverage" => coverage_table(crawl),
         "path_type" => path_type_table(crawl),
         "crawl_path" => crawl_path_table(crawl),
@@ -221,7 +221,7 @@ fn overview(
         .map_err(|e| e.to_string())?;
         return Ok(path);
     }
-    let (columns, rows) = overview_rows(crawl);
+    let (columns, rows) = overview_rows(crawl, cfg);
     let file = exports::filename(cfg, crawl, name, format.extension());
     exports::write_rows(&out_dir.join(file), &columns, &rows, format)
 }
@@ -238,7 +238,7 @@ fn custom_summary(
 
 // ---------------- dedicated tables ----------------
 
-fn issue_table(crawl: &Crawl) -> Rows {
+fn issue_table(crawl: &Crawl, cfg: &SpiderConfig) -> Rows {
     let columns = vec![
         "Issue Name".into(),
         "Issue Type".into(),
@@ -249,14 +249,16 @@ fn issue_table(crawl: &Crawl) -> Rows {
     ];
     let total = crawl.pages.len().max(1) as f64;
     let rows = crawl
-        .issue_counts()
+        .issue_counts_for(cfg)
         .into_iter()
         .map(|(key, count)| {
             let info = spec::issue(&key);
+            let default_sev = info.map(|i| i.severity.as_str()).unwrap_or("");
+            let default_pri = info.map(|i| i.priority.as_str()).unwrap_or("");
             vec![
                 spec::filter_label(&key),
-                info.map(|i| i.severity.clone()).unwrap_or_default(),
-                info.map(|i| i.priority.clone()).unwrap_or_default(),
+                cfg.issue_severity(&key, default_sev).to_string(),
+                cfg.issue_priority(&key, default_pri).to_string(),
                 count.to_string(),
                 format!("{:.2}", count as f64 / total * 100.0),
                 info.map(|i| i.tab.clone()).unwrap_or_default(),
@@ -1312,10 +1314,10 @@ tr.added td:first-child{{color:#1a7f5a}}tr.removed td:first-child{{color:#b42318
     Ok(file)
 }
 
-fn overview_rows(crawl: &Crawl) -> Rows {
+fn overview_rows(crawl: &Crawl, cfg: &SpiderConfig) -> Rows {
     let columns = vec!["Metric".to_string(), "Value".to_string()];
     let m = &crawl.meta;
-    let counts = crawl.issue_counts();
+    let counts = crawl.issue_counts_for(cfg);
     let total_issues: u32 = counts.values().sum();
     let rows = vec![
         vec!["Start URLs".into(), m.start_urls.join(", ")],

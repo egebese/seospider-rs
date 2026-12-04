@@ -870,6 +870,9 @@ fn the_thresholds_with_no_setting_are_not_config_keys() {
         "maxValidDocumentSize",
         "maxValidResourceSize",
         "renderTimeoutMillis",
+        "confirmDirectives",
+        "issueSettings",
+        "crawlSubdomains",
     ];
     let back: Vec<&&str> = removed.iter().filter(|k| keys.contains_key(**k)).collect();
     assert!(

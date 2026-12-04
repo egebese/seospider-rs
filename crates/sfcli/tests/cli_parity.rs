@@ -422,3 +422,108 @@ fn the_report_subcommand_writes_into_the_output_folder() {
         "the printed report does not exist: {printed}"
     );
 }
+
+fn serve_pages(pages: Vec<(&'static str, &'static str)>) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let path = req
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .unwrap_or("/");
+            let (status, body) = match pages.iter().find(|(p, _)| *p == path) {
+                Some((_, b)) => ("200 OK", *b),
+                None => ("404 Not Found", "not found"),
+            };
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    format!("http://{addr}/")
+}
+
+/// CLI boolean flags that were not passed must not clobber `true` values loaded from `--config`,
+/// and `databasePath` from the config must be honoured when saving a crawl.
+#[test]
+fn cli_does_not_clobber_config_booleans_and_honours_database_path() {
+    let dir = sfcore::tempdir::TempDir::new("cli-cfg-preserve");
+    let db_path = dir.join("custom-crawls.sqlite");
+
+    let base = serve_pages(vec![
+        (
+            "/",
+            r#"<!doctype html><html><head><title>Home page title</title></head>
+               <body><a href="/noindex">Noindex</a></body></html>"#,
+        ),
+        (
+            "/noindex",
+            r#"<!doctype html><html><head><title>Noindex page</title>
+               <meta name="robots" content="noindex"></head>
+               <body><a href="/behind">Behind</a></body></html>"#,
+        ),
+        (
+            "/behind",
+            r#"<!doctype html><html><head><title>Behind noindex</title></head>
+               <body><p>Reachable only via /noindex</p></body></html>"#,
+        ),
+    ]);
+
+    let profile = dir.join("profile.json");
+    std::fs::write(
+        &profile,
+        serde_json::json!({
+            "respectNoindex": true,
+            "saveCrawl": true,
+            "databasePath": db_path.to_string_lossy(),
+        })
+        .to_string(),
+    )
+    .expect("write profile");
+
+    let out = dir.join("out");
+    // Deliberately omit `--respect-noindex` and `--save-crawl`: the config file set both.
+    let run = Command::new(binary())
+        .args([
+            "--config",
+            &profile.to_string_lossy(),
+            "--output-folder",
+            &out.to_string_lossy(),
+            "--crawl",
+            &base,
+        ])
+        .output()
+        .expect("run sf");
+    assert!(
+        run.status.success(),
+        "sf failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(
+        out.join("crawl.json.gz").exists(),
+        "saveCrawl from --config was clobbered by omitted --save-crawl"
+    );
+    assert!(
+        db_path.exists(),
+        "databasePath from --config was ignored: {} does not exist",
+        db_path.display()
+    );
+    let store = sfcore::store::Store::open(&db_path).expect("open custom db");
+    let saved = store.list_crawls(10).expect("list crawls");
+    assert_eq!(saved.len(), 1, "crawl must be saved to custom databasePath");
+    let crawl = sfcore::store::load_crawl_file(&out.join("crawl.json.gz")).expect("load crawl");
+    assert!(
+        !crawl.pages.iter().any(|p| p.address.ends_with("/noindex")),
+        "respectNoindex from --config was clobbered by omitted --respect-noindex"
+    );
+}

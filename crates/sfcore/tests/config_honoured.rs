@@ -1329,3 +1329,529 @@ async fn unique_inlink_percent_is_the_share_of_the_crawl_total() {
         target.inlink_pct
     );
 }
+
+/// Real distribution profile keys and sections all land in `SpiderConfig`, and `merge_json`
+/// accepts every legacy alias without failing with `duplicate field`.
+#[test]
+fn distribution_config_keys_sections_and_aliases_all_land() {
+    let profile = serde_json::json!({
+        "configVersion": 1,
+        "crawlConfig": {
+            "maxThreads": 12,
+            "max5xxRetries": 4,
+            "maxRedirects": 7,
+            "maxURLLength": 2048,
+            "maxPageSizeBytes": 1234567,
+            "maxLinks": 42,
+            "perDepthCrawlLimit": 55,
+            "crawlAmpHtmlLinks": false,
+            "storeAmpHtmlLinks": false,
+            "respectCanonical": true,
+            "respectHsts": true,
+            "respectSelfRefMetaRefresh": true,
+            "extractPageTitles": false,
+            "extractXRobots": false,
+            "calculateReadability": true,
+            "inspectAccessibility": true,
+            "storeOriginalHtml": true,
+            "isGreenWebHost": true
+        },
+        "performanceConfig": {
+            "urlRequestsPerSecond": 3.5,
+            "autoThrottleEnabled": true,
+            "rateLimitRetries": 5
+        },
+        "duplicateConfig": {
+            "nearDuplicateChecking": true,
+            "nearDuplicateThreshold": 85,
+            "onlyIndexableForDuplicates": false
+        },
+        "crawlAnalysisConfig": {
+            "autoAnalyse": true
+        },
+        "internalUrlConfig": {
+            "searchAllSubdomains": true,
+            "crawlOutsideStartFolder": true,
+            "rawInternalString": "https://example\\.com/blog/.*\nhttps://example\\.com/docs/.*"
+        },
+        "spiderStructuredDataConfig": {
+            "extractJsonLd": false,
+            "extractMicrodata": false,
+            "extractRdfa": false
+        },
+        "userAgentConfig": {
+            "userAgent": "CustomBot/1.0"
+        },
+        "excludeManager": {
+            "rawExcludeListString": ".*\\.pdf$\n.*/admin/.*"
+        },
+        "customHttpHeadersConfig": {
+            "httpHeaders": [{"name": "X-Test", "value": "42"}]
+        },
+        "issueOverridesConfig": {
+            "overrides": {
+                "TITLE_MISSING": {
+                    "disabled": true,
+                    "typeOverride": "OPPORTUNITY",
+                    "priorityOverride": "LOW"
+                }
+            }
+        },
+        "filterWatermarkConfig": {
+            "uriMaxCharacters": 95,
+            "lowContentWordCount": 350,
+            "highCrawlDepth": 6,
+            "highInternalOutlinks": 80,
+            "highExternalOutlinks": 25
+        },
+        "linksFilterConfig": {
+            "nonDescriptiveAnchorText": ["tap here"]
+        },
+        "urlRewritingConfig": {
+            "convertToHttps": true,
+            "wwwMode": "REMOVE",
+            "trailingSlashMode": "REMOVE",
+            "convertToLowercase": true,
+            "percentEncodingMode": "UPPER",
+            "removeParameters": ["utm_source"],
+            "removeAllParameters": false,
+            "regexRules": [{"regex": "/old/", "replace": "/new/"}]
+        }
+    });
+
+    let mut cfg = SpiderConfig::default();
+    cfg.merge_config_file("profile.seospiderconfig", &profile)
+        .expect("real profile loads");
+
+    assert_eq!(cfg.threads, 12);
+    assert_eq!(cfg.five_xx_response_retries, 4);
+    assert_eq!(cfg.max_redirects_to_follow, 7);
+    assert_eq!(cfg.max_url_length, 2048);
+    assert_eq!(cfg.max_page_size_bytes, 1_234_567);
+    assert_eq!(cfg.max_links_per_url, 42);
+    assert_eq!(cfg.crawl_per_depth_limit, 55);
+    assert!(!cfg.crawl_amp);
+    assert!(!cfg.store_amp);
+    assert!(cfg.respect_canonicals);
+    assert!(cfg.respect_hsts_policy);
+    assert!(cfg.respect_self_referencing_meta_refresh);
+    assert!(!cfg.extract_page_title);
+    assert!(!cfg.extract_x_robots_tag);
+    assert!(cfg.extract_readability);
+    assert!(cfg.extract_accessibility);
+    assert!(cfg.store_html);
+    assert!(cfg.green_web_host);
+    assert!((cfg.urls_per_second - 3.5).abs() < 1e-6);
+    assert!(cfg.auto_throttle_enabled);
+    assert_eq!(cfg.rate_limit_retries, 5);
+    assert!(cfg.enable_near_duplicates);
+    assert_eq!(cfg.near_duplicate_threshold, 85);
+    assert!(!cfg.only_check_indexable_for_duplicates);
+    assert!(cfg.crawl_analysis);
+    assert!(cfg.crawl_all_subdomains);
+    assert!(cfg.crawl_outside_start_folder);
+    assert_eq!(cfg.include_urls.len(), 2);
+    assert!(!cfg.extract_json_ld && !cfg.extract_microdata && !cfg.extract_rdfa);
+    assert_eq!(cfg.user_agent, "CustomBot/1.0");
+    assert_eq!(cfg.exclude_urls, vec![".*\\.pdf$", ".*/admin/.*"]);
+    assert_eq!(
+        cfg.custom_http_headers,
+        vec![("X-Test".to_string(), "42".to_string())]
+    );
+    assert!(cfg.issue_disabled("TITLE_MISSING"));
+    assert_eq!(cfg.issue_severity("TITLE_MISSING", "ISSUE"), "OPPORTUNITY");
+    assert_eq!(cfg.issue_priority("TITLE_MISSING", "HIGH"), "LOW");
+    assert_eq!(cfg.max_url_length_chars, 95);
+    assert_eq!(cfg.low_content_word_count, 350);
+    assert_eq!(cfg.high_crawl_depth, 6);
+    assert_eq!(cfg.high_internal_outlinks, 80);
+    assert_eq!(cfg.high_external_outlinks, 25);
+    assert_eq!(cfg.non_descriptive_anchor_text, vec!["tap here"]);
+    assert!(cfg.url_rewriting.convert_to_https);
+    assert_eq!(cfg.url_rewriting.remove_parameters, vec!["utm_source"]);
+    assert_eq!(cfg.url_rewriting.regex_rules.len(), 1);
+
+    // Every legacy alias must merge cleanly without colliding with the canonical key.
+    let mut legacy = SpiderConfig::default();
+    legacy
+        .merge_json(&serde_json::json!({
+            "threads": 9,
+            "urlsPerSecond": 2.25,
+            "fiveXxResponseRetries": 3,
+            "maxRedirectsToFollow": 4,
+            "maxUrlLength": 900,
+            "maxPageSizeKb": 2500,
+            "maxLinksPerUrl": 17,
+            "crawlPerDepthLimit": 33,
+            "crawlAmp": false,
+            "storeAmp": false,
+            "respectCanonicals": true,
+            "respectHstsPolicy": true,
+            "respectSelfReferencingMetaRefresh": true,
+            "extractPageTitle": false,
+            "extractXRobotsTag": false,
+            "extractReadability": true,
+            "extractAccessibility": true,
+            "storeHtml": true,
+            "greenWebHost": true,
+            "enableNearDuplicates": true,
+            "onlyCheckIndexableForDuplicates": false,
+            "crawlAllSubdomains": true,
+            "maxUrlLengthChars": 88,
+            "urlRewritingRules": ["/foo/=>/bar/"],
+            "issueOverrides": {
+                "H1_MISSING": {"enabled": false, "type": "WARNING", "priority": "LOW"}
+            }
+        }))
+        .expect("legacy aliases merge without duplicate-field errors");
+    assert_eq!(legacy.threads, 9);
+    assert!((legacy.urls_per_second - 2.25).abs() < 1e-6);
+    assert_eq!(legacy.max_page_size_bytes, 2_500_000);
+    assert_eq!(legacy.max_links_per_url, 17);
+    assert!(legacy.green_web_host);
+    assert!(legacy.crawl_all_subdomains);
+    assert_eq!(legacy.max_url_length_chars, 88);
+    assert_eq!(legacy.url_rewriting.regex_rules.len(), 1);
+    assert_eq!(legacy.url_rewriting.regex_rules[0].replace, "/bar/");
+    assert!(legacy.issue_disabled("H1_MISSING"));
+    assert_eq!(legacy.issue_severity("H1_MISSING", "ISSUE"), "WARNING");
+    assert_eq!(legacy.issue_priority("H1_MISSING", "HIGH"), "LOW");
+
+    // Category views must include the renamed distribution keys, not stale old names.
+    let rendering = sfcore::config::category_keys("rendering");
+    assert!(rendering.iter().any(|k| k == "allowRenderScreenShots"));
+    assert!(rendering.iter().any(|k| k == "storeChromeConsoleLog"));
+    let extraction = sfcore::config::category_keys("extraction");
+    assert!(extraction.iter().any(|k| k == "storePDF"));
+    assert!(extraction.iter().any(|k| k == "storeOriginalHtml"));
+    let limits = sfcore::config::category_keys("limits");
+    assert!(limits.iter().any(|k| k == "maxLinks"));
+    assert!(limits.iter().any(|k| k == "maxThreads"));
+    assert!(limits.iter().any(|k| k == "urlRequestsPerSecond"));
+}
+
+/// `maxLinks` caps the number of links stored and crawled from any single page.
+#[tokio::test]
+async fn max_links_caps_links_stored_and_crawled_per_page() {
+    let mut anchors = String::new();
+    let mut site: Site = Vec::new();
+    for i in 1..=8 {
+        anchors.push_str(&format!("<a href=\"/p{i}\">Page {i}</a>"));
+        site.push((
+            match i {
+                1 => "/p1",
+                2 => "/p2",
+                3 => "/p3",
+                4 => "/p4",
+                5 => "/p5",
+                6 => "/p6",
+                7 => "/p7",
+                _ => "/p8",
+            },
+            "text/html",
+            format!("{HEAD}<p>Page {i}</p></body></html>").into_bytes(),
+        ));
+    }
+    site.insert(
+        0,
+        (
+            "/",
+            "text/html",
+            format!("{HEAD}{anchors}</body></html>").into_bytes(),
+        ),
+    );
+
+    let (capped, _) = crawl_with(site.clone(), |c| c.max_links_per_url = 3).await;
+    let (uncapped, _) = crawl_with(site, |c| c.max_links_per_url = 10_000).await;
+
+    assert_eq!(
+        capped.links.len(),
+        3,
+        "maxLinks=3 must store at most 3 links, got {}",
+        capped.links.len()
+    );
+    assert_eq!(
+        capped.pages.len(),
+        4,
+        "root + 3 linked pages, got {}",
+        capped.pages.len()
+    );
+    assert_eq!(uncapped.links.len(), 8);
+    assert_eq!(uncapped.pages.len(), 9);
+}
+
+/// `searchAllSubdomains` treats sibling subdomains as internal (both for link classification and
+/// for crawling even when external links are off).
+#[tokio::test]
+async fn search_all_subdomains_crawls_and_marks_subdomains_internal() {
+    // Local HTTP proxy answering for two subdomains without touching external DNS.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = axum::Router::new().fallback(|req: axum::extract::Request| async move {
+        let host = req
+            .headers()
+            .get("host")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let path = req.uri().path().to_string();
+        let body = if host.starts_with("www.site.test") && path == "/" {
+            format!("{HEAD}<a href=\"http://blog.site.test/post\">Blog post</a></body></html>")
+        } else if host.starts_with("blog.site.test") && path == "/post" {
+            format!("{HEAD}<p>Subdomain article content here.</p></body></html>")
+        } else {
+            return axum::response::Response::builder()
+                .status(404)
+                .body(axum::body::Body::from("not found"))
+                .unwrap();
+        };
+        axum::response::Response::builder()
+            .header("content-type", "text/html")
+            .body(axum::body::Body::from(body))
+            .unwrap()
+    });
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let proxy = format!("http://{addr}");
+    let run = |all_subdomains: bool| {
+        let proxy = proxy.clone();
+        async move {
+            let cfg = SpiderConfig {
+                start_urls: vec!["http://www.site.test/".into()],
+                proxy,
+                crawl_all_subdomains: all_subdomains,
+                crawl_external_links: false,
+                robots_txt_mode: sfcore::config::RobotsTxtMode::Ignore,
+                threads: 2,
+                ..SpiderConfig::default()
+            };
+            crawl::run(cfg, CrawlMode::Spider, None).await
+        }
+    };
+
+    let off = run(false).await;
+    let on = run(true).await;
+
+    assert!(
+        !off.pages
+            .iter()
+            .any(|p| p.address == "http://blog.site.test/post"),
+        "with searchAllSubdomains off and crawlExternalLinks off, subdomain must not be crawled"
+    );
+    let sub_page = on
+        .pages
+        .iter()
+        .find(|p| p.address == "http://blog.site.test/post")
+        .expect("with searchAllSubdomains on, subdomain must be crawled even with crawlExternalLinks off");
+    assert!(
+        sub_page.is_internal,
+        "subdomain page must be marked internal"
+    );
+    let sub_link = on
+        .links
+        .iter()
+        .find(|l| l.to == "http://blog.site.test/post")
+        .expect("subdomain link recorded");
+    assert!(
+        sub_link.is_internal,
+        "subdomain link must be recorded as internal"
+    );
+}
+
+/// `urlRewritingConfig` rewrites discovered URLs before requesting them, in the documented order.
+#[tokio::test]
+async fn url_rewriting_transforms_urls_before_crawl() {
+    use sfcore::config::{AddRemoveMode, PercentEncodingMode, UrlRegexRule, UrlRewritingConfig};
+
+    // Pure ordering check across all 7 steps.
+    let rw = UrlRewritingConfig {
+        convert_to_https: true,
+        www_mode: AddRemoveMode::Add,
+        trailing_slash_mode: AddRemoveMode::Remove,
+        convert_to_lowercase: true,
+        percent_encoding_mode: PercentEncodingMode::Upper,
+        remove_parameters: vec!["utm_source".into(), "sid".into()],
+        remove_all_parameters: false,
+        regex_rules: vec![UrlRegexRule {
+            regex: "/old/".into(),
+            replace: "/new/".into(),
+        }],
+    };
+    let got = sfcore::urls::rewrite(
+        "http://example.com/OLD/Item%2f%2a;sid=99/?UTM_SOURCE=x&keep=1",
+        &rw,
+    );
+    assert_eq!(got, "https://www.example.com/new/item%2F%2A?keep=1");
+
+    // `percentEncodingMode = NONE` leaves lowercase percent-escapes untouched.
+    let keep_pct = UrlRewritingConfig {
+        convert_to_lowercase: true,
+        percent_encoding_mode: PercentEncodingMode::None,
+        ..UrlRewritingConfig::default()
+    };
+    assert_eq!(
+        sfcore::urls::rewrite("http://example.com/Item%2fA", &keep_pct),
+        "http://example.com/item%2fa"
+    );
+
+    // End-to-end crawl: links with uppercase, tracking params, and `/old/` must be requested
+    // solely under their rewritten URLs.
+    let site: Site = vec![
+        (
+            "/",
+            "text/html",
+            format!("{HEAD}<a href=\"/OLD/Page?utm_source=ads&id=7\">Rewritten</a></body></html>")
+                .into_bytes(),
+        ),
+        (
+            "/new/page",
+            "text/html",
+            format!("{HEAD}<p>Landed on rewritten target.</p></body></html>").into_bytes(),
+        ),
+    ];
+    let (crawl, _) = crawl_with(site, |c| {
+        c.url_rewriting.convert_to_lowercase = true;
+        c.url_rewriting.remove_parameters = vec!["utm_source".into()];
+        c.url_rewriting.regex_rules = vec![UrlRegexRule {
+            regex: "/old/".into(),
+            replace: "/new/".into(),
+        }];
+    })
+    .await;
+
+    assert!(
+        crawl
+            .pages
+            .iter()
+            .any(|p| p.address.ends_with("/new/page?id=7")),
+        "expected rewritten URL /new/page?id=7 in crawl, got {:?}",
+        crawl.pages.iter().map(|p| &p.address).collect::<Vec<_>>()
+    );
+    assert!(
+        !crawl
+            .pages
+            .iter()
+            .any(|p| p.address.contains("utm_source") || p.address.contains("/OLD/")),
+        "unrewritten URL must never be crawled"
+    );
+}
+
+/// `issueOverrides` suppresses disabled issues and replaces type/priority in reports, brief and
+/// dashboard while keeping the underlying URLs in their tab filters.
+#[tokio::test]
+async fn issue_overrides_control_reports_and_brief_without_hiding_tab_rows() {
+    let dir = sfcore::tempdir::TempDir::new("issue-overrides");
+    let site: Site = vec![(
+        "/",
+        "text/html",
+        b"<!doctype html><html><head></head><body><h1>No title here</h1></body></html>".to_vec(),
+    )];
+    let (crawl, _) = crawl_with(site, |_| {}).await;
+    assert!(
+        crawl.issue_counts().contains_key("TITLE_MISSING"),
+        "fixture must trigger TITLE_MISSING"
+    );
+
+    let label = sfcore::spec::filter_label("TITLE_MISSING");
+    let baseline = sfcore::reports::generate(
+        &crawl,
+        &SpiderConfig::default(),
+        "issues_overview",
+        sfcore::exports::OutFormat::Csv,
+        dir.path(),
+    )
+    .expect("generate baseline issues overview");
+    let baseline_csv = std::fs::read_to_string(&baseline).unwrap();
+    let is_title_missing = |l: &str| {
+        (l.starts_with(&label) || l.starts_with(&format!("\"{label}\"")))
+            && l.ends_with(",page_titles")
+    };
+    let baseline_line = baseline_csv
+        .lines()
+        .find(|l| is_title_missing(l))
+        .expect("baseline report must contain TITLE_MISSING row");
+    assert!(
+        baseline_line.contains("ISSUE") && baseline_line.contains("HIGH"),
+        "baseline row should have built-in ISSUE/HIGH: {baseline_line}"
+    );
+
+    // 1. Disabling TITLE_MISSING hides it from Issues Overview and brief, but NOT from Page Titles: Missing.
+    let mut disabled_cfg = SpiderConfig::default();
+    disabled_cfg.issue_overrides.insert(
+        "TITLE_MISSING".into(),
+        sfcore::config::IssueOverride {
+            disabled: true,
+            type_override: None,
+            priority_override: None,
+        },
+    );
+    let report = sfcore::reports::generate(
+        &crawl,
+        &disabled_cfg,
+        "issues_overview",
+        sfcore::exports::OutFormat::Csv,
+        dir.path(),
+    )
+    .expect("generate issues overview");
+    let csv = std::fs::read_to_string(&report).unwrap();
+    assert!(
+        !csv.lines().any(is_title_missing),
+        "disabled issue must be omitted from Issues Overview:\n{csv}"
+    );
+    let brief_label = sfcore::spec::issue_label("TITLE_MISSING", Some(&disabled_cfg));
+    let has_brief_title_missing = |b: &sfcore::brief::Brief| {
+        b.json["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["tab"] == "page_titles" && i["name"] == brief_label)
+    };
+    let brief_baseline = sfcore::brief::build(&crawl, &SpiderConfig::default());
+    assert!(
+        has_brief_title_missing(&brief_baseline),
+        "baseline brief must list page_titles / {brief_label}"
+    );
+    let brief = sfcore::brief::build(&crawl, &disabled_cfg);
+    assert!(
+        !has_brief_title_missing(&brief),
+        "disabled issue must be omitted from brief"
+    );
+    let (_, _, tab_rows) =
+        sfcore::exports::tab_rows(&crawl, &disabled_cfg, "page_titles", "Missing")
+            .expect("tab rows");
+    assert_eq!(
+        tab_rows.len(),
+        1,
+        "disabled issue must keep its URLs in the tab filter"
+    );
+
+    // 2. Overriding type and priority updates Issues Overview and brief.
+    let mut relabel_cfg = SpiderConfig::default();
+    relabel_cfg.issue_overrides.insert(
+        "TITLE_MISSING".into(),
+        sfcore::config::IssueOverride {
+            disabled: false,
+            type_override: Some("OPPORTUNITY".into()),
+            priority_override: Some("LOW".into()),
+        },
+    );
+    let report2 = sfcore::reports::generate(
+        &crawl,
+        &relabel_cfg,
+        "issues_overview",
+        sfcore::exports::OutFormat::Csv,
+        dir.path(),
+    )
+    .expect("generate relabelled issues overview");
+    let csv2 = std::fs::read_to_string(&report2).unwrap();
+    let line = csv2
+        .lines()
+        .find(|l| is_title_missing(l))
+        .expect("TITLE_MISSING present when not disabled");
+    assert!(
+        line.contains("OPPORTUNITY") && line.contains("LOW"),
+        "override type/priority not reflected in report row: {line}"
+    );
+}

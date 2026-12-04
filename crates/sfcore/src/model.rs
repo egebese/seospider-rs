@@ -744,6 +744,16 @@ impl Crawl {
         out
     }
 
+    /// Issue filter key -> number of URLs carrying it, respecting `cfg.issue_overrides`:
+    /// disabled issues are omitted from summaries and reports while remaining in tab filters.
+    pub fn issue_counts_for(&self, cfg: &crate::config::SpiderConfig) -> BTreeMap<String, u32> {
+        let mut counts = self.issue_counts();
+        if !cfg.issue_overrides.is_empty() {
+            counts.retain(|k, _| !cfg.issue_disabled(k));
+        }
+        counts
+    }
+
     /// Every filter key -> number of URLs, stats included (tab exports use this).
     pub fn filter_counts(&self) -> BTreeMap<String, u32> {
         let mut out: BTreeMap<String, u32> = BTreeMap::new();

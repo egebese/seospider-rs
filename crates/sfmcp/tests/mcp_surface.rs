@@ -1028,7 +1028,7 @@ async fn the_crawl_file_arguments_cannot_read_outside_the_allowed_directory() {
     let (text, _) = call("sf_get_config_spider".to_string(), json!({}), 10).await;
     let cfg: Value = serde_json::from_str(&text).expect("config json");
     assert_eq!(
-        cfg.get("threads").and_then(Value::as_i64),
+        cfg.get("maxThreads").and_then(Value::as_i64),
         Some(5),
         "a refused file must not change the configuration: {cfg}"
     );
@@ -1048,7 +1048,7 @@ async fn the_crawl_file_arguments_cannot_read_outside_the_allowed_directory() {
     let (text, _) = call("sf_get_config_spider".to_string(), json!({}), 21).await;
     let cfg: Value = serde_json::from_str(&text).expect("config json");
     assert_eq!(
-        cfg.get("threads").and_then(Value::as_i64),
+        cfg.get("maxThreads").and_then(Value::as_i64),
         Some(3),
         "the permitted file's values must apply: {cfg}"
     );

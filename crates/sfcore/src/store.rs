@@ -100,6 +100,15 @@ impl Store {
         Store::open(&default_db_path())
     }
 
+    /// Open `cfg.database_path` when configured, otherwise the default store under `SEO_SPIDER_HOME`.
+    pub fn open_for_config(cfg: &crate::config::SpiderConfig) -> Result<Store, String> {
+        if cfg.database_path.is_empty() {
+            Store::open_default()
+        } else {
+            Store::open(Path::new(&cfg.database_path))
+        }
+    }
+
     fn migrate(&self) -> Result<(), String> {
         self.conn
             .execute_batch(

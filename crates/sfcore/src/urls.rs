@@ -317,3 +317,172 @@ pub fn truncate(s: &str, n: usize) -> String {
 pub fn unix_now() -> i64 {
     chrono::Utc::now().timestamp()
 }
+
+/// Apply `SpiderURLReWritingConfig` steps in the exact order documented by the distribution:
+/// 1. `convertToHttps`
+/// 2. `wwwMode`
+/// 3. `trailingSlashMode`
+/// 4. `convertToLowercase`
+/// 5. `percentEncodingMode`
+/// 6. parameter removal (`removeAllParameters` / `removeParameters`)
+/// 7. `regexRules`
+pub fn rewrite(raw: &str, cfg: &crate::config::UrlRewritingConfig) -> String {
+    use crate::config::{AddRemoveMode, PercentEncodingMode};
+    if !cfg.is_active() {
+        return raw.to_string();
+    }
+    let mut current = raw.to_string();
+
+    if let Ok(mut u) = Url::parse(&current) {
+        // 1. convertToHttps
+        if cfg.convert_to_https && u.scheme() == "http" {
+            let _ = u.set_scheme("https");
+        }
+
+        // 2. wwwMode
+        if let Some(host) = u.host_str().map(str::to_string) {
+            match cfg.www_mode {
+                AddRemoveMode::AsLinked => {}
+                AddRemoveMode::Add => {
+                    let lower = host.to_ascii_lowercase();
+                    if !lower.starts_with("www.")
+                        && !lower.contains(':')
+                        && lower.parse::<std::net::IpAddr>().is_err()
+                        && crate::config::base_domain(&lower).as_deref() == Some(lower.as_str())
+                    {
+                        let _ = u.set_host(Some(&format!("www.{host}")));
+                    }
+                }
+                AddRemoveMode::Remove => {
+                    if host.len() > 4 && host[..4].eq_ignore_ascii_case("www.") {
+                        let _ = u.set_host(Some(&host[4..]));
+                    }
+                }
+            }
+        }
+
+        // 3. trailingSlashMode
+        let path = u.path().to_string();
+        match cfg.trailing_slash_mode {
+            AddRemoveMode::AsLinked => {}
+            AddRemoveMode::Add => {
+                if !path.ends_with('/') {
+                    let last = path.rsplit('/').next().unwrap_or("");
+                    if !last.contains('.') {
+                        u.set_path(&format!("{path}/"));
+                    }
+                }
+            }
+            AddRemoveMode::Remove => {
+                if path.len() > 1 && path.ends_with('/') {
+                    u.set_path(&path[..path.len() - 1]);
+                }
+            }
+        }
+
+        current = u.to_string();
+    }
+
+    // 4. convertToLowercase
+    if cfg.convert_to_lowercase {
+        current = current.to_lowercase();
+    }
+
+    // 5. percentEncodingMode
+    if cfg.percent_encoding_mode == PercentEncodingMode::Upper && current.contains('%') {
+        current = uppercase_percent_escapes(&current);
+    }
+
+    // 6. parameter removal (from query and `;name=value` path segments)
+    if cfg.remove_all_parameters || !cfg.remove_parameters.is_empty() {
+        if let Ok(mut u) = Url::parse(&current) {
+            // Strip `;name=value` path parameters
+            let old_path = u.path().to_string();
+            if old_path.contains(';') {
+                let new_path: String = old_path
+                    .split('/')
+                    .map(|seg| {
+                        if !seg.contains(';') {
+                            return seg.to_string();
+                        }
+                        let mut parts = seg.split(';');
+                        let base = parts.next().unwrap_or("");
+                        if cfg.remove_all_parameters {
+                            return base.to_string();
+                        }
+                        let kept: Vec<&str> = parts
+                            .filter(|p| {
+                                let key = p.split('=').next().unwrap_or("");
+                                !cfg.remove_parameters.iter().any(|r| r == key)
+                            })
+                            .collect();
+                        if kept.is_empty() {
+                            base.to_string()
+                        } else {
+                            format!("{base};{}", kept.join(";"))
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("/");
+                u.set_path(&new_path);
+            }
+
+            if cfg.remove_all_parameters {
+                u.set_query(None);
+            } else if let Some(q) = u.query().map(str::to_string) {
+                let kept: Vec<&str> = q
+                    .split('&')
+                    .filter(|pair| !pair.is_empty())
+                    .filter(|pair| {
+                        let key = pair.split('=').next().unwrap_or("");
+                        !cfg.remove_parameters.iter().any(|r| r == key)
+                    })
+                    .collect();
+                if kept.is_empty() {
+                    u.set_query(None);
+                } else {
+                    u.set_query(Some(&kept.join("&")));
+                }
+            }
+            current = u.to_string();
+            if cfg.percent_encoding_mode == PercentEncodingMode::Upper && current.contains('%') {
+                current = uppercase_percent_escapes(&current);
+            }
+        }
+    }
+
+    // 7. regexRules (in list order, each on the previous one's output)
+    for rule in &cfg.regex_rules {
+        if rule.regex.is_empty() {
+            continue;
+        }
+        if let Ok(re) = regex::Regex::new(&rule.regex) {
+            current = re.replace_all(&current, rule.replace.as_str()).into_owned();
+        }
+    }
+
+    current
+}
+
+fn uppercase_percent_escapes(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && bytes[i + 1].is_ascii_hexdigit()
+            && bytes[i + 2].is_ascii_hexdigit()
+        {
+            out.push('%');
+            out.push((bytes[i + 1] as char).to_ascii_uppercase());
+            out.push((bytes[i + 2] as char).to_ascii_uppercase());
+            i += 3;
+        } else {
+            let ch = s[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
