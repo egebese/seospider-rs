@@ -1331,3 +1331,94 @@ fn the_structured_data_and_security_presence_filters_select_their_pages() {
     expect("AMP_NON_INDEXABLE", &["x"]);
     expect("SITEMAPS_URLS_IN_SITEMAP", &["micro"]);
 }
+
+/// The Custom Extraction and Custom Search tabs list one filter per configured slot, so a page a
+/// slot produced a value for must carry that slot's key.
+///
+/// Nothing produced `CUSTOM_EXTRACTOR_N` or `CUSTOM_FILTER_N`, so every per-slot export came back
+/// empty while `All` listed the pages.
+#[test]
+fn the_custom_slot_filters_select_the_pages_their_slot_matched() {
+    use sfcore::config::{CustomExtraction, CustomSearch};
+    use sfcore::model::{ContentKind, Crawl, Indexability, Page};
+
+    let cfg = sfcore::config::SpiderConfig {
+        custom_extraction: vec![
+            CustomExtraction {
+                name: "Price".into(),
+                expression: ".price".into(),
+                ..Default::default()
+            },
+            CustomExtraction {
+                name: String::new(),
+                expression: ".sku".into(),
+                ..Default::default()
+            },
+        ],
+        custom_search: vec![
+            CustomSearch {
+                name: "mentions-sale".into(),
+                term: "sale".into(),
+                ..Default::default()
+            },
+            CustomSearch {
+                name: String::new(),
+                term: "clearance".into(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+
+    let page = |address: &str| {
+        let mut p = Page::new(address);
+        p.kind = ContentKind::Html;
+        p.is_internal = true;
+        p.status_code = 200;
+        p.indexability = Indexability::Indexable;
+        p
+    };
+
+    // Matches the first extractor and the first search term only.
+    let mut first = page("https://example.com/first");
+    first.extraction.insert("Price".into(), "19.99".into());
+    first.custom_search_counts.insert("mentions-sale".into(), 3);
+
+    // Matches the second of each, named by the expression and the term.
+    let mut second = page("https://example.com/second");
+    second.extraction.insert(".sku".into(), "ABC-1".into());
+    second.custom_search_counts.insert("clearance".into(), 1);
+
+    // Matches nothing: an extractor that produced an empty value and a zero-hit search.
+    let mut empty = page("https://example.com/empty");
+    empty.extraction.insert("Price".into(), String::new());
+    empty.custom_search_counts.insert("mentions-sale".into(), 0);
+
+    let mut crawl = Crawl {
+        pages: vec![first, second, empty],
+        ..Crawl::default()
+    };
+    sfcore::issues::analyze(&mut crawl, &cfg);
+
+    let selected = |key: &str| {
+        let tab = sfcore::spec::filter(key)
+            .map(|f| f.tab.clone())
+            .expect("filter");
+        let mut names: Vec<String> = sfcore::exports::rows_for_filter(&crawl, &tab, Some(key))
+            .iter()
+            .map(|p| p.address.rsplit('/').next().unwrap_or("").to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    let expect = |key: &str, want: &[&str]| {
+        let mut want: Vec<String> = want.iter().map(|s| (*s).to_string()).collect();
+        want.sort();
+        assert_eq!(selected(key), want, "{key}");
+    };
+
+    expect("CUSTOM_EXTRACTOR_1", &["first"]);
+    expect("CUSTOM_EXTRACTOR_2", &["second"]);
+    expect("CUSTOM_FILTER_1", &["first"]);
+    expect("CUSTOM_FILTER_2", &["second"]);
+}

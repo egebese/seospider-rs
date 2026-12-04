@@ -1016,6 +1016,37 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         );
     }
 
+    // ---------- custom extraction and custom search ----------
+    // The Custom Extraction and Custom Search tabs list one filter per configured slot
+    // ("Extractor 1", "Filter 2"), so a page a slot produced a value for has to carry that
+    // slot's filter key. Nothing produced them, and every per-slot export came back empty while
+    // "All" worked.
+    for (i, ce) in cfg.custom_extraction.iter().enumerate().take(100) {
+        let column = if ce.name.is_empty() {
+            &ce.expression
+        } else {
+            &ce.name
+        };
+        let filled = page
+            .extraction
+            .get(column)
+            .is_some_and(|v| !v.trim().is_empty());
+        if filled {
+            push(&mut out, &format!("CUSTOM_EXTRACTOR_{}", i + 1), true);
+        }
+    }
+    for (i, cs) in cfg.custom_search.iter().enumerate().take(100) {
+        let column = if cs.name.is_empty() {
+            &cs.term
+        } else {
+            &cs.name
+        };
+        let found = page.custom_search_counts.get(column).copied().unwrap_or(0) > 0;
+        if found {
+            push(&mut out, &format!("CUSTOM_FILTER_{}", i + 1), true);
+        }
+    }
+
     // ---------- canonicals ----------
     if marketing {
         let canonical_self = ctx.canonical_targets.get(&page.address).cloned();

@@ -704,6 +704,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     records. Each of the eight is asserted against an exact page set, and disabling any one fails
     naming that key.
 
+91. **The Custom Extraction and Custom Search tabs could not filter by slot.** Each lists one
+    filter per configured slot ("Extractor 1", "Filter 2"), but nothing produced
+    `CUSTOM_EXTRACTOR_N` or `CUSTOM_FILTER_N`, so every per-slot export came back empty while
+    `All` listed the pages. A page now carries the key of each slot whose extractor produced a
+    non-empty value (or whose search term matched at least once), named by the same column the
+    export uses. The regression builds two extractors and two searches and asserts the exact page
+    set per slot; removing either loop fails naming its key.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
@@ -792,6 +800,10 @@ a fixture exposed:
   Spelling & Grammar report exist and read the page fields, but nothing fills them in this port,
   so they stay empty rather than reporting a clean page. `spellingAndGrammarMode` is accepted and
   has no effect until a service is wired.
+- Custom JavaScript extraction is not implemented: it needs the rendered page and a DevTools
+  script run, which this port does not do yet. `CUSTOM_JAVASCRIPT_N` is therefore never produced,
+  and the `Custom JS` columns stay empty. The config and the columns exist so the surface matches,
+  but no value is invented for them.
 - `spec/mcp_tools.json` carries every tool's name and description but not its input schema: the
   distribution builds each schema from a `%s` template filled at run time, sometimes from
   expressions rather than literals, so a general extractor would guess. The argument names were
