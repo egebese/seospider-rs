@@ -493,6 +493,14 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     count, which is what its registry description defines ("URLs contained in rel=next/prev are
     not linked to across the website").
 
+73. **The page stream was decoded and charged once per link.** `links()` called the text reader
+    for every `/URI`, and that re-decoded the page's whole `/Contents` and subtracted its size
+    again. A page with twenty links and a 2 MiB stream therefore spent 40 MiB of a 32 MiB budget:
+    measured, only 16 of 20 links reported text, and the work was O(links x page-size) (577 ms for
+    16 links, 1126 ms for 32). Each page is decoded once now, cached by its annotation objects,
+    and every rect is matched against the cached runs: 20/20 and 32/32 get text, in ~55 ms
+    regardless of link count.
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only

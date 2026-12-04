@@ -96,7 +96,16 @@ pub fn links(bytes: &[u8], with_text: bool) -> Vec<PdfLink> {
     let mut out: Vec<PdfLink> = Vec::new();
     // One budget for the whole document, as the content-stream reader uses: several page content
     // streams must not each get their own `MAX_STREAM_BYTES`.
-    let mut budget = MAX_DOCUMENT_BYTES;
+    //
+    // Decoded once per *page*, not once per link. Charging per annotation meant a page with many
+    // links spent the same stream's size again for each of them, so a 2 MiB page with 20 links
+    // exhausted the 32 MiB budget and the last four links reported no text, at O(links x
+    // page-size) cost.
+    let page_text = if with_text {
+        Some(page_texts(bytes))
+    } else {
+        None
+    };
     let mut search = 0usize;
     while let Some(i) = find(&bytes[search..], b"/URI") {
         let at = search + i + b"/URI".len();
@@ -145,20 +154,12 @@ pub fn links(bytes: &[u8], with_text: bool) -> Vec<PdfLink> {
         }
         // The visible text is the glyphs drawn inside the link's `/Rect`, not the annotation's
         // `/Contents`: that entry is an optional description and is absent on most links.
-        let text = if with_text {
-            match (object_number_at(bytes, span_start), rect_of(span)) {
-                (Some(n), Some(r)) => {
-                    let (text, spent) = link_text_from_page(bytes, n, r, budget);
-                    // Charge the shared document budget for what this page's stream produced,
-                    // so several pages cannot each take the whole allowance.
-                    budget = budget.saturating_sub(spent);
-                    text
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
+        let text = page_text.as_ref().and_then(|by_page| {
+            let annot = object_number_at(bytes, span_start)?;
+            let rect = rect_of(span)?;
+            let runs = by_page.get(&annot)?;
+            text_in_rect(runs, rect)
+        });
         if !out.iter().any(|l| l.target == target) {
             out.push(PdfLink { target, text });
         }
@@ -486,85 +487,108 @@ fn rect_of(dict: &[u8]) -> Option<(f64, f64, f64, f64)> {
     ))
 }
 
-/// The text drawn inside `rect` on the page that owns the annotation `annot_num`.
-fn link_text_from_page(
-    bytes: &[u8],
-    annot_num: u32,
-    rect: (f64, f64, f64, f64),
-    budget: usize,
-) -> (Option<String>, usize) {
-    let Some(content) = page_content_for_annotation(bytes, annot_num, budget) else {
-        return (None, 0);
-    };
-    let spent = content.len();
-    let runs = text_runs(&content);
+/// Every page's text runs, keyed by the annotation objects that belong to it.
+///
+/// Each page is decoded once and its budget charged once, however many links the page carries.
+/// The earlier shape decoded the page inside the per-link call, so a page with twenty links spent
+/// its stream's size twenty times and the later links lost their text.
+fn page_texts(bytes: &[u8]) -> std::collections::HashMap<u32, Vec<TextRun>> {
+    let mut by_annot: std::collections::HashMap<u32, Vec<TextRun>> = Default::default();
+    let mut budget = MAX_DOCUMENT_BYTES;
+    let mut search = 0usize;
+    while let Some(i) = find(&bytes[search..], b"/Type /Page") {
+        let at = search + i + b"/Type /Page".len();
+        // `/Type /Pages` is the tree node, not a page.
+        if bytes.get(at).is_some_and(|c| c.is_ascii_alphabetic()) {
+            search = at;
+            continue;
+        }
+        let Some(page_num) = object_number_at(bytes, search + i) else {
+            search = at;
+            continue;
+        };
+        let Some(body) = object_body(bytes, page_num) else {
+            search = at;
+            continue;
+        };
+        let Some(annots_at) = find(body, b"/Annots") else {
+            search = at;
+            continue;
+        };
+        let rest = skip_ws(&body[annots_at + b"/Annots".len()..]);
+        let inner = if rest.first() == Some(&b'[') {
+            let close = rest.iter().position(|b| *b == b']').unwrap_or(rest.len());
+            &rest[1..close]
+        } else {
+            rest
+        };
+        let annots = object_refs(inner);
+        if annots.is_empty() {
+            search = at;
+            continue;
+        }
+        let runs = match page_content(bytes, body, budget) {
+            Some(content) => {
+                budget = budget.saturating_sub(content.len());
+                text_runs(&content)
+            }
+            None => Vec::new(),
+        };
+        for n in annots {
+            by_annot.insert(n, runs.clone());
+        }
+        search = at;
+    }
+    by_annot
+}
+
+/// The text drawn inside `rect`, from this page's runs.
+fn text_in_rect(runs: &[TextRun], rect: (f64, f64, f64, f64)) -> Option<String> {
     let mut words: Vec<String> = runs
-        .into_iter()
+        .iter()
         .filter(|r| r.x >= rect.0 && r.x <= rect.2 && r.y >= rect.1 && r.y <= rect.3)
         .map(|r| r.text.trim().to_string())
         .filter(|t| !t.is_empty())
         .collect();
     words.dedup();
-    let text = if words.is_empty() {
+    if words.is_empty() {
         None
     } else {
         Some(words.join(" "))
-    };
-    (text, spent)
+    }
 }
 
-/// Decoded content of the page object whose `/Annots` array references `annot_num`.
+/// Decoded `/Contents` of one page, from its already-parsed object body.
 ///
-/// A page's `/Contents` is an array when the writer split it across streams, which is common.
-/// Only the first reference used to be read, so a link whose glyphs were in the second stream
-/// got no text.
-fn page_content_for_annotation(bytes: &[u8], annot_num: u32, budget: usize) -> Option<Vec<u8>> {
-    let needle = format!("{annot_num} 0 R");
-    let mut search = 0usize;
-    while let Some(i) = find(&bytes[search..], b"/Annots") {
-        let at = search + i;
-        // The page's own object body, so the `/Contents` read stays within the page.
-        let obj_start = rfind(&bytes[..at], b" obj")?;
-        let start = rfind(&bytes[..obj_start], b" 0")?;
-        let num_start = bytes[..start].iter().rposition(|b| !b.is_ascii_digit())? + 1;
-        let page_num: u32 = std::str::from_utf8(&bytes[num_start..start])
-            .ok()?
-            .parse()
-            .ok()?;
-        let body = object_body(bytes, page_num)?;
-        if !find(body, needle.as_bytes()).is_some() {
-            search = at + b"/Annots".len();
+/// A page's `/Contents` is an array when the writer split it across streams, which is common, so
+/// every reference is decoded and the results concatenated under the budget.
+fn page_content(bytes: &[u8], body: &[u8], budget: usize) -> Option<Vec<u8>> {
+    let c_at = find(body, b"/Contents")? + b"/Contents".len();
+    let rest = skip_ws(&body[c_at..]);
+    let refs = if rest.first() == Some(&b'[') {
+        let inner = skip_ws(&rest[1..]);
+        let close = inner.iter().position(|b| *b == b']')?;
+        object_refs(&inner[..close])
+    } else {
+        object_refs(rest)
+    };
+    let mut out = Vec::new();
+    let mut left = budget;
+    for num in refs {
+        let Some(part) = stream_body(bytes, num, left) else {
             continue;
-        }
-        // `/Contents` is a reference or an array of them. Every reference is decoded and the
-        // results concatenated, under the document budget, so a split page is read whole.
-        let c_at = find(body, b"/Contents")? + b"/Contents".len();
-        let rest = skip_ws(&body[c_at..]);
-        let refs = if rest.first() == Some(&b'[') {
-            let inner = skip_ws(&rest[1..]);
-            let close = inner.iter().position(|b| *b == b']')?;
-            object_refs(&inner[..close])
-        } else {
-            object_refs(rest)
         };
-        if refs.is_empty() {
-            return None;
+        left = left.saturating_sub(part.len());
+        out.extend_from_slice(&part);
+        if left == 0 {
+            break;
         }
-        let mut out = Vec::new();
-        let mut left = budget;
-        for num in refs {
-            let Some(part) = stream_body(bytes, num, left) else {
-                continue;
-            };
-            left = left.saturating_sub(part.len());
-            out.extend_from_slice(&part);
-            if left == 0 {
-                break;
-            }
-        }
-        return if out.is_empty() { None } else { Some(out) };
     }
-    None
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }
 
 /// Every `N G R` object reference in `b`, in order.

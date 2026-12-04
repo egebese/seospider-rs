@@ -896,3 +896,58 @@ fn link_text_spans_all_page_content_streams() {
         "a text run in the second /Contents stream was not read"
     );
 }
+
+/// Many links on one page must all get their text.
+///
+/// The page's content stream was decoded and charged once per *link*, so a page carrying twenty
+/// links spent its stream's size twenty times: with a 2 MiB stream and the 32 MiB document budget,
+/// only sixteen of twenty links reported text, and the work was O(links x page-size). Each page is
+/// decoded once now.
+#[test]
+fn many_links_on_one_page_all_get_their_text() {
+    const LINKS: usize = 20;
+    let filler = " ".repeat(2 * 1024 * 1024);
+    let content = format!("BT /F1 10 Tf 72 700 Td (hello) Tj ET {filler}");
+    // Objects: 1 catalog, 2 pages, 3 page, 4 content, 5.. annotations.
+    let annots: Vec<String> = (0..LINKS).map(|i| format!("{} 0 R", 5 + i)).collect();
+    let mut objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [{}] >>",
+            annots.join(" ")
+        )
+        .into_bytes(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        )
+        .into_bytes(),
+    ];
+    for i in 0..LINKS {
+        objs.push(
+            format!(
+                "<< /Type /Annot /Subtype /Link /A << /S /URI /URI (http://x/{i}) >> \
+                 /Rect [60 690 400 720] >>"
+            )
+            .into_bytes(),
+        );
+    }
+    let mut body = b"%PDF-1.7\n".to_vec();
+    for (n, o) in objs.iter().enumerate() {
+        body.extend_from_slice(format!("{} 0 obj\n", n + 1).as_bytes());
+        body.extend_from_slice(o);
+        body.extend_from_slice(b"\nendobj\n");
+    }
+    body.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+
+    let links = pdf::links(&body, true);
+    assert_eq!(links.len(), LINKS, "not every link was read");
+    let with_text = links.iter().filter(|l| l.text.is_some()).count();
+    assert_eq!(
+        with_text, LINKS,
+        "only {with_text} of {LINKS} links got text: the page's stream was charged per link \
+         rather than per page"
+    );
+    assert!(links.iter().all(|l| l.text.as_deref() == Some("hello")));
+}
