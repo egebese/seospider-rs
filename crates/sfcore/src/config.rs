@@ -506,7 +506,6 @@ pub struct SpiderConfig {
     /// while `flattenShadowDomHtml` is on, and so does this port.
     #[serde(rename = "flattenIframeHtml")]
     pub flatten_iframes: bool,
-    pub render_timeout_millis: u64,
 
     // ---------- content ----------
     pub enable_near_duplicates: bool,
@@ -520,19 +519,9 @@ pub struct SpiderConfig {
     pub spelling_and_grammar_language: String,
 
     // ---------- preferences ----------
-    pub max_title_length_chars: u32,
-    pub min_title_length_chars: u32,
-    pub max_title_pixel_width: u32,
-    pub max_meta_description_length: u32,
-    pub min_meta_description_length: u32,
-    pub max_meta_description_pixel_width: u32,
-    pub max_h1_length: u32,
-    pub max_h2_length: u32,
-    pub max_image_alt_text: u32,
-    pub max_image_size_kb: u64,
+    // Thresholds the distribution does not expose as settings live in
+    // `crate::content::thresholds`, not here.
     pub max_url_length_chars: u32,
-    pub max_valid_document_size: u32,
-    pub max_valid_resource_size: u32,
     pub low_content_word_count: u32,
     pub high_crawl_depth: u32,
     pub high_internal_outlinks: u32,
@@ -726,7 +715,6 @@ impl Default for SpiderConfig {
             enable_console_log: false,
             flatten_shadow_dom_html: false,
             flatten_iframes: false,
-            render_timeout_millis: 30_000,
 
             enable_near_duplicates: false,
             near_duplicate_threshold: 90,
@@ -735,19 +723,7 @@ impl Default for SpiderConfig {
             spelling_and_grammar_mode: SpellingGrammarMode::Disabled,
             spelling_and_grammar_language: "en".into(),
 
-            max_title_length_chars: 60,
-            min_title_length_chars: 30,
-            max_title_pixel_width: 561,
-            max_meta_description_length: 155,
-            min_meta_description_length: 70,
-            max_meta_description_pixel_width: 985,
-            max_h1_length: 70,
-            max_h2_length: 70,
-            max_image_alt_text: 100,
-            max_image_size_kb: 100,
             max_url_length_chars: 115,
-            max_valid_document_size: 2,
-            max_valid_resource_size: 2,
             low_content_word_count: 200,
             high_crawl_depth: 10,
             high_internal_outlinks: 200,

@@ -548,8 +548,6 @@ fn validation_body_and_resource_size_fire() {
 
     crawl.pages = vec![p, asset];
     let cfg = SpiderConfig {
-        max_valid_document_size: 5,
-        max_valid_resource_size: 5,
         ..SpiderConfig::default()
     };
     sfcore::issues::analyze(&mut crawl, &cfg);

@@ -334,3 +334,35 @@ mod tests {
         assert!(score > 80.0, "score was {score}");
     }
 }
+
+/// The Spider's content thresholds.
+///
+/// These are not settings in the distribution: no config class declares a `@JsonProperty` for any
+/// of them, and the "Over 60 Characters" / "Over 561 Pixels" filters are `SeoElementFilterKey`
+/// entries whose threshold lives in the interface, not in a saved profile. They shipped here as
+/// config fields, so a profile could claim to set a value the original has no such setting for.
+/// They are constants now: the behaviour is unchanged, and nothing pretends to configure it.
+pub mod thresholds {
+    /// `TITLE_OVER_X_CHARACTERS` / `TITLE_BELOW_X_CHARACTERS`.
+    pub const MAX_TITLE_CHARS: u32 = 60;
+    pub const MIN_TITLE_CHARS: u32 = 30;
+    /// `TITLE_OVER_X_PIXELS`, and its "below half of it" counterpart.
+    pub const MAX_TITLE_PIXELS: u32 = 561;
+    /// `META_DESCRIPTON_OVER_X_CHARACTERS` / `..._BELOW_X_CHARACTERS`.
+    pub const MAX_DESCRIPTION_CHARS: u32 = 155;
+    pub const MIN_DESCRIPTION_CHARS: u32 = 70;
+    /// `META_DESCRIPTON_OVER_X_PIXELS`.
+    pub const MAX_DESCRIPTION_PIXELS: u32 = 985;
+    /// `H1_OVER_X_CHARACTERS` / `H2_OVER_X_CHARACTERS`.
+    pub const MAX_H1_CHARS: u32 = 70;
+    pub const MAX_H2_CHARS: u32 = 70;
+    /// `IMAGES_ALT_TEXT_OVER_X_CHARACTERS`.
+    pub const MAX_ALT_TEXT_CHARS: u32 = 100;
+    /// `IMAGES_OVER_X_KB`.
+    pub const MAX_IMAGE_KB: u64 = 100;
+    /// `VALIDATION_DOCUMENT_OVER_X_MB` / `..._RESOURCE_OVER_X_MB`.
+    pub const MAX_DOCUMENT_MB: u32 = 2;
+    pub const MAX_RESOURCE_MB: u32 = 2;
+    /// How long a render may take before it is reported as timed out.
+    pub const RENDER_TIMEOUT_MILLIS: u64 = 30_000;
+}

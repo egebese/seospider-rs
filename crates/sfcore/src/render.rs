@@ -196,7 +196,9 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
     }
     cmd.arg("--dump-dom").arg(url);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let timeout = std::time::Duration::from_millis(cfg.render_timeout_millis.max(5_000));
+    let timeout = std::time::Duration::from_millis(
+        crate::content::thresholds::RENDER_TIMEOUT_MILLIS.max(5_000),
+    );
     let output = match tokio::time::timeout(timeout, cmd.output()).await {
         Ok(Ok(o)) => o,
         Ok(Err(e)) => {
@@ -214,14 +216,23 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
     };
     let html = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    // Chrome closes its profile handles just after it exits, and removing the tree while it is
-    // still finishing leaves a partly deleted directory behind - that is where the stray
-    // `sf-render-*` trees came from. Retry briefly instead of giving up on the first failure.
-    for attempt in 0..10 {
+    // `--dump-dom` makes Chrome the child of this process, but a helper it spawned can still be
+    // writing into the profile when `cmd.output()` returns: measured, one `sf-render-*` tree
+    // survived every run with a `Default` profile inside it, which is a partial delete rather
+    // than a refusal. Give the helpers a moment, then retry a bounded number of times.
+    for attempt in 0..40 {
         match std::fs::remove_dir_all(&user_data) {
             Ok(()) => break,
-            Err(_) if attempt < 9 => std::thread::sleep(std::time::Duration::from_millis(50)),
-            Err(_) => break,
+            Err(e) => {
+                if attempt == 39 {
+                    eprintln!(
+                        "warning: could not remove the browser profile {}: {e}",
+                        user_data.display()
+                    );
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
         }
     }
     let mut result = RenderResult {

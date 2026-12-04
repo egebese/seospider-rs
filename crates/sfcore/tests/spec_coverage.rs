@@ -843,3 +843,56 @@ fn no_config_key_differs_from_the_distribution_only_by_case() {
         "config keys that differ from the distribution only in capitalisation: {mismatched:?}"
     );
 }
+
+/// The thresholds the distribution has no setting for stay out of the config.
+///
+/// These thirteen were accepted as profile keys, but no class in `seo.spider.config` declares a
+/// `@JsonProperty` for any of them, and the original's CLI has no flag either: a user could write
+/// them into a profile and the original would ignore them. The behaviour they fed is the Spider's
+/// own threshold, which is a constant in `content::thresholds` now, so the filters still fire at
+/// exactly the same values.
+#[test]
+fn the_thresholds_with_no_setting_are_not_config_keys() {
+    let config = serde_json::to_value(sfcore::config::SpiderConfig::default())
+        .expect("serialise the default config");
+    let keys = config.as_object().expect("an object");
+    let removed = [
+        "maxTitleLengthChars",
+        "minTitleLengthChars",
+        "maxTitlePixelWidth",
+        "maxMetaDescriptionLength",
+        "minMetaDescriptionLength",
+        "maxMetaDescriptionPixelWidth",
+        "maxH1Length",
+        "maxH2Length",
+        "maxImageAltText",
+        "maxImageSizeKb",
+        "maxValidDocumentSize",
+        "maxValidResourceSize",
+        "renderTimeoutMillis",
+    ];
+    let back: Vec<&&str> = removed.iter().filter(|k| keys.contains_key(**k)).collect();
+    assert!(
+        back.is_empty(),
+        "these keys have no counterpart in the distribution and must not be settings: {back:?}"
+    );
+
+    // The behaviour they fed is unchanged, which is what makes removing the keys safe.
+    use sfcore::content::thresholds;
+    assert_eq!(
+        (thresholds::MIN_TITLE_CHARS, thresholds::MAX_TITLE_CHARS),
+        (30, 60)
+    );
+    assert_eq!(thresholds::MAX_TITLE_PIXELS, 561);
+    assert_eq!(
+        (
+            thresholds::MIN_DESCRIPTION_CHARS,
+            thresholds::MAX_DESCRIPTION_CHARS
+        ),
+        (70, 155)
+    );
+    assert_eq!(thresholds::MAX_DESCRIPTION_PIXELS, 985);
+    assert_eq!(thresholds::MAX_IMAGE_KB, 100);
+    assert_eq!(thresholds::MAX_DOCUMENT_MB, 2);
+    assert_eq!(thresholds::RENDER_TIMEOUT_MILLIS, 30_000);
+}

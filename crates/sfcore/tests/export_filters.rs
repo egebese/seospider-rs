@@ -998,11 +998,9 @@ fn an_unresolvable_src_does_not_hide_the_images_after_it() {
 #[test]
 fn every_images_issue_filter_can_select_an_image_url() {
     use sfcore::model::{ContentKind, Crawl, ImageRow, Page};
-    let cfg = sfcore::config::SpiderConfig {
-        max_image_size_kb: 1,
-        max_image_alt_text: 10,
-        ..sfcore::config::SpiderConfig::default()
-    };
+    // The thresholds are the Spider's own constants, not settings: the fixtures have to exceed
+    // the real limits rather than a lowered one.
+    let cfg = sfcore::config::SpiderConfig::default();
 
     // One image per finding, plus a clean one that must appear in none of them.
     let embedded = vec![
@@ -1020,7 +1018,7 @@ fn every_images_issue_filter_can_select_an_image_url() {
         ImageRow {
             page: String::new(),
             src: "/longalt.png".into(),
-            alt: Some("this alt text is definitely longer than ten characters".into()),
+            alt: Some("x".repeat(sfcore::content::thresholds::MAX_ALT_TEXT_CHARS as usize + 10)),
             title: Some("t".into()),
             width: Some(200),
             height: Some(200),
@@ -1085,7 +1083,12 @@ fn every_images_issue_filter_can_select_an_image_url() {
         }
         pages.push(p);
     };
-    resource("/heavy.png", 5_000, Some((200, 200)));
+    // Over `MAX_IMAGE_KB` kilobytes.
+    resource(
+        "/heavy.png",
+        sfcore::content::thresholds::MAX_IMAGE_KB * 1000 + 1,
+        Some((200, 200)),
+    );
     resource("/longalt.png", 100, Some((200, 200)));
     resource("/emptyalt.png", 100, Some((200, 200)));
     resource("/noalt.png", 100, Some((200, 200)));

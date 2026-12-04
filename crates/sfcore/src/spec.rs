@@ -164,6 +164,29 @@ pub fn filter(key: &str) -> Option<&'static FilterSpec> {
     FILTERS.iter().find(|f| f.filter_key == key)
 }
 
+/// Every configuration key the distribution's own config classes declare.
+///
+/// Taken from the `@JsonProperty` names in `seo.spider.config`, so it is the authority for what a
+/// saved profile may contain. A key absent from this list and from the CLI help is invented.
+pub static CONFIG_KEYS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let spec: serde_json::Value = serde_json::from_str(CONFIG_JSON).expect("config.json parses");
+    let mut keys: Vec<String> = spec
+        .as_object()
+        .map(|classes| {
+            classes
+                .values()
+                .filter_map(|v| v.as_array())
+                .flatten()
+                .filter_map(|e| e.get("key").and_then(|k| k.as_str()))
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    keys.sort();
+    keys.dedup();
+    keys
+});
+
 pub fn issue(filter_key: &str) -> Option<&'static ResolvedIssue> {
     ISSUE_REGISTRY.iter().find(|i| i.filter_key == filter_key)
 }
@@ -219,21 +242,21 @@ pub fn issue_label(key: &str, cfg: Option<&crate::config::SpiderConfig>) -> Stri
         return label.replace("{0}", "X");
     };
     let value = match key {
-        "TITLE_OVER_X_CHARACTERS" => cfg.max_title_length_chars,
-        "TITLE_BELOW_X_CHARACTERS" => cfg.min_title_length_chars,
-        "TITLE_OVER_X_PIXELS" => cfg.max_title_pixel_width,
-        "TITLE_BELOW_X_PIXELS" => cfg.max_title_pixel_width / 2,
-        "META_DESCRIPTON_OVER_X_CHARACTERS" => cfg.max_meta_description_length,
-        "META_DESCRIPTON_BELOW_X_CHARACTERS" => cfg.min_meta_description_length,
-        "META_DESCRIPTON_OVER_X_PIXELS" => cfg.max_meta_description_pixel_width,
-        "META_DESCRIPTON_BELOW_X_PIXELS" => cfg.max_meta_description_pixel_width / 2,
-        "H1_OVER_X_CHARACTERS" => cfg.max_h1_length,
-        "H2_OVER_X_CHARACTERS" => cfg.max_h2_length,
-        "IMAGES_OVER_X_KB" => cfg.max_image_size_kb as u32,
-        "IMAGES_ALT_TEXT_OVER_X_CHARACTERS" => cfg.max_image_alt_text,
+        "TITLE_OVER_X_CHARACTERS" => crate::content::thresholds::MAX_TITLE_CHARS,
+        "TITLE_BELOW_X_CHARACTERS" => crate::content::thresholds::MIN_TITLE_CHARS,
+        "TITLE_OVER_X_PIXELS" => crate::content::thresholds::MAX_TITLE_PIXELS,
+        "TITLE_BELOW_X_PIXELS" => crate::content::thresholds::MAX_TITLE_PIXELS / 2,
+        "META_DESCRIPTON_OVER_X_CHARACTERS" => crate::content::thresholds::MAX_DESCRIPTION_CHARS,
+        "META_DESCRIPTON_BELOW_X_CHARACTERS" => crate::content::thresholds::MIN_DESCRIPTION_CHARS,
+        "META_DESCRIPTON_OVER_X_PIXELS" => crate::content::thresholds::MAX_DESCRIPTION_PIXELS,
+        "META_DESCRIPTON_BELOW_X_PIXELS" => crate::content::thresholds::MAX_DESCRIPTION_PIXELS / 2,
+        "H1_OVER_X_CHARACTERS" => crate::content::thresholds::MAX_H1_CHARS,
+        "H2_OVER_X_CHARACTERS" => crate::content::thresholds::MAX_H2_CHARS,
+        "IMAGES_OVER_X_KB" => crate::content::thresholds::MAX_IMAGE_KB as u32,
+        "IMAGES_ALT_TEXT_OVER_X_CHARACTERS" => crate::content::thresholds::MAX_ALT_TEXT_CHARS,
         "URL_OVER_X_CHARACTERS" => cfg.max_url_length_chars,
-        "VALIDATION_DOCUMENT_OVER_X_MB" => cfg.max_valid_document_size,
-        "VALIDATION_RESOURCE_OVER_X_MB" => cfg.max_valid_resource_size,
+        "VALIDATION_DOCUMENT_OVER_X_MB" => crate::content::thresholds::MAX_DOCUMENT_MB,
+        "VALIDATION_RESOURCE_OVER_X_MB" => crate::content::thresholds::MAX_RESOURCE_MB,
         "LINKS_HIGH_CRAWL_DEPTH" => cfg.high_crawl_depth,
         "GA_HIGH_BOUNCE_RATE" => 70,
         _ => 0,

@@ -91,7 +91,7 @@ fn analyze_inner(crawl: &mut Crawl, cfg: &SpiderConfig, with_analysis: bool) {
         page.issues = issues;
         page.issue_priority_top = highest_priority(&page.issues);
     }
-    tag_image_urls(crawl, cfg);
+    tag_image_urls(crawl);
     crawl.recompute_inlink_percentages();
 }
 
@@ -113,14 +113,13 @@ fn analyze_inner(crawl: &mut Crawl, cfg: &SpiderConfig, with_analysis: bool) {
 /// alt attribute at all.
 pub fn image_row_tags(
     img: &crate::model::ImageRow,
-    cfg: &crate::config::SpiderConfig,
     resource: Option<&crate::model::Page>,
 ) -> Vec<&'static str> {
     let mut tags: Vec<&'static str> = Vec::new();
     match img.alt.as_deref() {
         None => tags.push("IMAGES_MISSING_ALT_ATTRIBUTE"),
         Some("") => tags.push("IMAGES_MISSING_ALT_TEXT"),
-        Some(a) if a.chars().count() > cfg.max_image_alt_text as usize => {
+        Some(a) if a.chars().count() > crate::content::thresholds::MAX_ALT_TEXT_CHARS as usize => {
             tags.push("IMAGES_ALT_TEXT_OVER_X_CHARACTERS")
         }
         Some(_) => {}
@@ -136,7 +135,7 @@ pub fn image_row_tags(
     if let Some(resource) = resource {
         if resource
             .size_bytes
-            .is_some_and(|b| b > cfg.max_image_size_kb * 1000)
+            .is_some_and(|b| b > crate::content::thresholds::MAX_IMAGE_KB * 1000)
         {
             tags.push("IMAGES_OVER_X_KB");
         }
@@ -168,7 +167,7 @@ fn image_target(page_address: &str, img: &crate::model::ImageRow) -> Option<Stri
 /// tagged onto the HTML page and the tab had no row carrying them. `images:Missing Alt Text`
 /// returned the document (one Alt Text cell joined with " | " for every image on it) instead of
 /// the image, and the image URL showed nothing.
-fn tag_image_urls(crawl: &mut Crawl, cfg: &crate::config::SpiderConfig) {
+fn tag_image_urls(crawl: &mut Crawl) {
     use crate::model::ContentKind;
     // The fetched resource per URL, so the size-dependent filters can be decided for the image
     // rather than for the document that embeds it.
@@ -189,7 +188,7 @@ fn tag_image_urls(crawl: &mut Crawl, cfg: &crate::config::SpiderConfig) {
             let Some(target) = image_target(&page.address, img) else {
                 continue;
             };
-            let tags = image_row_tags(img, cfg, resources.get(target.as_str()).copied());
+            let tags = image_row_tags(img, resources.get(target.as_str()).copied());
             if tags.is_empty() {
                 continue;
             }
@@ -818,7 +817,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             &mut out,
             "VALIDATION_RESOURCE_OVER_X_MB",
             page.size_bytes
-                .map(|b| b > cfg.max_valid_resource_size as u64 * 1_000_000)
+                .map(|b| b > crate::content::thresholds::MAX_RESOURCE_MB as u64 * 1_000_000)
                 .unwrap_or(false),
         );
     }
@@ -841,7 +840,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             &mut out,
             "VALIDATION_DOCUMENT_OVER_X_MB",
             page.size_bytes
-                .map(|s| s > cfg.max_valid_document_size as u64 * 1_000_000)
+                .map(|s| s > crate::content::thresholds::MAX_DOCUMENT_MB as u64 * 1_000_000)
                 .unwrap_or(false),
         );
         push(
@@ -870,22 +869,27 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         push(
             &mut out,
             "TITLE_OVER_X_CHARACTERS",
-            !title.is_empty() && title.chars().count() > cfg.max_title_length_chars as usize,
+            !title.is_empty()
+                && title.chars().count() > crate::content::thresholds::MAX_TITLE_CHARS as usize,
         );
         push(
             &mut out,
             "TITLE_BELOW_X_CHARACTERS",
-            !title.is_empty() && title.chars().count() < cfg.min_title_length_chars as usize,
+            !title.is_empty()
+                && title.chars().count() < crate::content::thresholds::MIN_TITLE_CHARS as usize,
         );
         push(
             &mut out,
             "TITLE_OVER_X_PIXELS",
-            !title.is_empty() && page.title_width.unwrap_or(0) > cfg.max_title_pixel_width,
+            !title.is_empty()
+                && page.title_width.unwrap_or(0) > crate::content::thresholds::MAX_TITLE_PIXELS,
         );
         push(
             &mut out,
             "TITLE_BELOW_X_PIXELS",
-            !title.is_empty() && page.title_width.unwrap_or(0) < (cfg.max_title_pixel_width / 2),
+            !title.is_empty()
+                && page.title_width.unwrap_or(0)
+                    < (crate::content::thresholds::MAX_TITLE_PIXELS / 2),
         );
         push(
             &mut out,
@@ -912,25 +916,30 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         push(
             &mut out,
             "META_DESCRIPTON_OVER_X_CHARACTERS",
-            !desc.is_empty() && desc.chars().count() > cfg.max_meta_description_length as usize,
+            !desc.is_empty()
+                && desc.chars().count()
+                    > crate::content::thresholds::MAX_DESCRIPTION_CHARS as usize,
         );
         push(
             &mut out,
             "META_DESCRIPTON_BELOW_X_CHARACTERS",
-            !desc.is_empty() && desc.chars().count() < cfg.min_meta_description_length as usize,
+            !desc.is_empty()
+                && desc.chars().count()
+                    < crate::content::thresholds::MIN_DESCRIPTION_CHARS as usize,
         );
         push(
             &mut out,
             "META_DESCRIPTON_OVER_X_PIXELS",
             !desc.is_empty()
-                && page.meta_description_width.unwrap_or(0) > cfg.max_meta_description_pixel_width,
+                && page.meta_description_width.unwrap_or(0)
+                    > crate::content::thresholds::MAX_DESCRIPTION_PIXELS,
         );
         push(
             &mut out,
             "META_DESCRIPTON_BELOW_X_PIXELS",
             !desc.is_empty()
                 && page.meta_description_width.unwrap_or(0)
-                    < (cfg.max_meta_description_pixel_width / 2),
+                    < (crate::content::thresholds::MAX_DESCRIPTION_PIXELS / 2),
         );
         push(
             &mut out,
@@ -956,7 +965,8 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         push(
             &mut out,
             "H1_OVER_X_CHARACTERS",
-            !h1.is_empty() && h1.chars().count() > cfg.max_h1_length as usize,
+            !h1.is_empty()
+                && h1.chars().count() > crate::content::thresholds::MAX_H1_CHARS as usize,
         );
         push(&mut out, "H1_MULTIPLE", page.h1.len() > 1);
         push(&mut out, "H1_ALT_TEXT_IN_H1", page.h1_alt_text);
@@ -971,7 +981,8 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         push(
             &mut out,
             "H2_OVER_X_CHARACTERS",
-            !h2.is_empty() && h2.chars().count() > cfg.max_h2_length as usize,
+            !h2.is_empty()
+                && h2.chars().count() > crate::content::thresholds::MAX_H2_CHARS as usize,
         );
         push(&mut out, "H2_MULTIPLE", page.h2.len() > 1);
         push(&mut out, "H2_NON_SEQUENTIAL", page.h2_non_sequential);
@@ -987,14 +998,19 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         let mut missing_title = false;
         for img in &page.images {
             if let Some(size) = ctx.image_status.get(&img.src).and_then(|(_, s, _)| *s) {
-                if size > cfg.max_image_size_kb * 1000 {
+                if size > crate::content::thresholds::MAX_IMAGE_KB * 1000 {
                     over_kb = true;
                 }
             }
             match img.alt.as_deref() {
                 None => missing_alt_attr = true,
                 Some("") => missing_alt_text = true,
-                Some(a) if a.chars().count() > cfg.max_image_alt_text as usize => alt_over = true,
+                Some(a)
+                    if a.chars().count()
+                        > crate::content::thresholds::MAX_ALT_TEXT_CHARS as usize =>
+                {
+                    alt_over = true
+                }
                 _ => {}
             }
             if img.width.is_none() || img.height.is_none() {

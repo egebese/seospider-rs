@@ -677,7 +677,6 @@ impl Server {
                     let rows: Vec<Vec<String>> = match max_rows {
                         Some(limit) => exports::page_rows(
                             crawl,
-                            &cfg,
                             &exports::tab_from_title(&element).unwrap_or(element.clone()),
                             exports::find_filter_key(&tab, &filter).as_deref(),
                             &columns,

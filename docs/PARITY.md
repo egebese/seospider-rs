@@ -1015,6 +1015,16 @@ a fixture exposed:
     to 90s to report. Only an endpoint that did not come up, or an explicit bind failure, is
     retried now; a missing browser is reported in under a millisecond.
 
+59. Thirteen settings were accepted that the distribution has no setting for. No class in
+    `seo.spider.config` declares a `@JsonProperty` for `maxTitleLengthChars`,
+    `maxMetaDescriptionLength`, `maxH1Length`, `maxImageAltText`, `maxImageSizeKb`,
+    `maxValidDocumentSize`, `maxValidResourceSize`, `renderTimeoutMillis` or their siblings, and
+    the CLI has no flag either, so a profile could set them and the original would ignore them.
+    They are `content::thresholds` constants now: the filters fire at exactly the same values
+    (30-60 characters and 561 px for a title, 70-155 and 985 px for a description, 100 kB, 2 MB,
+    30 s), and the config no longer claims to configure them. The count went from 187 keys to
+    174, and `the_thresholds_with_no_setting_are_not_config_keys` fails if one comes back.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The

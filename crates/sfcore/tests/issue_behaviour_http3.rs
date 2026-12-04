@@ -609,7 +609,6 @@ fn validation_size_and_carbon_families_fire() {
 
     crawl.pages = vec![big, heavy];
     let cfg = SpiderConfig {
-        max_valid_document_size: 5,
         ..SpiderConfig::default()
     };
     sfcore::issues::analyze(&mut crawl, &cfg);

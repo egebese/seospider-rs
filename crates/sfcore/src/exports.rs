@@ -1359,7 +1359,7 @@ pub fn tab_rows(
         let rows = sitemap_file_rows(crawl, filter_key.as_deref(), &columns);
         return Ok((stem, columns, rows));
     }
-    let rows = page_rows(crawl, cfg, &tab, filter_key.as_deref(), &columns, None);
+    let rows = page_rows(crawl, &tab, filter_key.as_deref(), &columns, None);
     Ok((stem, columns, rows))
 }
 
@@ -1371,7 +1371,6 @@ pub fn tab_rows(
 /// at almost the same moment instead of racing.
 pub fn page_rows(
     crawl: &Crawl,
-    cfg: &SpiderConfig,
     tab: &str,
     filter_key: Option<&str>,
     columns: &[String],
@@ -1386,7 +1385,7 @@ pub fn page_rows(
             .filter(|p| p.kind == ContentKind::Image)
             .take(limit.unwrap_or(usize::MAX))
             .map(|p| {
-                let embedding = image_row_for(crawl, p, filter_key, cfg);
+                let embedding = image_row_for(crawl, p, filter_key);
                 columns
                     .iter()
                     .map(|c| cell_for_row(p, c, embedding.as_ref()))
@@ -1407,16 +1406,11 @@ pub fn page_rows(
 /// it has to be an embedding the filter actually selected. Returning the first embedding showed a
 /// good alt under `Missing Alt Text`: the tag came from one embedding and the cell from another.
 /// `None` filter means no constraint (the `All` filter).
-fn image_row_for(
-    crawl: &Crawl,
-    image: &Page,
-    filter_key: Option<&str>,
-    cfg: &crate::config::SpiderConfig,
-) -> Option<ImageRow> {
+fn image_row_for(crawl: &Crawl, image: &Page, filter_key: Option<&str>) -> Option<ImageRow> {
     let matches = |img: &ImageRow| match filter_key {
         // `resource` is the image URL itself: the size and dimension findings are about the bytes
         // served, which only the fetched resource knows.
-        Some(key) => crate::issues::image_row_tags(img, cfg, Some(image)).contains(&key),
+        Some(key) => crate::issues::image_row_tags(img, Some(image)).contains(&key),
         None => true,
     };
     let mut first_any: Option<ImageRow> = None;
@@ -1473,7 +1467,7 @@ pub fn export_tab(
     let rows: Vec<Vec<String>> = if tab == "sitemaps" && !sitemap_filter_selects_pages {
         sitemap_file_rows(crawl, filter_key.as_deref(), &columns)
     } else {
-        page_rows(crawl, cfg, &tab, filter_key.as_deref(), &columns, None)
+        page_rows(crawl, &tab, filter_key.as_deref(), &columns, None)
     };
     let stem = format!(
         "{}_{}",
@@ -2040,7 +2034,8 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
             let mut rows = Vec::new();
             for p in &crawl.pages {
                 for img in &p.images {
-                    if img.size_bytes.unwrap_or(0) > cfg.max_image_size_kb * 1000 {
+                    if img.size_bytes.unwrap_or(0) > crate::content::thresholds::MAX_IMAGE_KB * 1000
+                    {
                         rows.push(vec![
                             p.address.clone(),
                             img.src.clone(),
@@ -2057,7 +2052,7 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
             for p in &crawl.pages {
                 for img in &p.images {
                     if img.alt.as_deref().map(|a| a.chars().count()).unwrap_or(0)
-                        > cfg.max_image_alt_text as usize
+                        > crate::content::thresholds::MAX_ALT_TEXT_CHARS as usize
                     {
                         rows.push(vec![
                             p.address.clone(),
