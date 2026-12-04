@@ -689,6 +689,10 @@ a fixture exposed:
   information, tabs, filters and detail panel mirror the original; the window chrome does not.
 - CLI flags, filter keys, report names, column names and MCP tool names match the
   original, so scripts and agent integrations port unchanged.
+- Spelling and grammar checking needs an external language service. The columns and the
+  Spelling & Grammar report exist and read the page fields, but nothing fills them in this port,
+  so they stay empty rather than reporting a clean page. `spellingAndGrammarMode` is accepted and
+  has no effect until a service is wired.
 - `spec/mcp_tools.json` carries every tool's name and description but not its input schema: the
   distribution builds each schema from a `%s` template filled at run time, sometimes from
   expressions rather than literals, so a general extractor would guess. The argument names were
