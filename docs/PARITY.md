@@ -1069,6 +1069,13 @@ a fixture exposed:
     always opened the default SQLite path. Flags now only override when passed, and
     `Store::open_for_config` honours `databasePath`.
 
+67. `Browser::launch_once` polled DevTools for the full 30-second timeout even after the child
+    process had already exited, and `Browser::launch` retried that timeout three times (90+
+    seconds for a broken `SF_CHROME` or immediate startup crash). `launch_once` now checks
+    `child.try_wait()` on each poll tick and returns the process exit status and stderr tail
+    immediately, retrying only when stderr indicates a bind conflict (`hash_rendered` dropped
+    from ~96s to ~1.4s).
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The

@@ -52,4 +52,16 @@ fn only_the_port_race_is_retryable() {
         !sfcore::cdp::is_port_race_for_test("launch /x/chrome: No such file or directory"),
         "a spawn failure cannot be fixed by another port"
     );
+    assert!(
+        !sfcore::cdp::is_port_race_for_test(
+            "/tmp/not-a-browser exited with exit status: 127 before DevTools started; said:"
+        ),
+        "a process that exited before starting DevTools cannot be fixed by another port"
+    );
+    assert!(
+        sfcore::cdp::is_port_race_for_test(
+            "/chrome exited with exit status: 1 before DevTools started; said:\nAddress already in use"
+        ),
+        "an immediate exit caused by a bind conflict must still retry on a fresh port"
+    );
 }

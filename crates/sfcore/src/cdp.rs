@@ -166,6 +166,13 @@ fn is_port_race(message: &str) -> bool {
 /// Distinguishes concurrent launches inside one process.
 static LAUNCH_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+fn read_stderr_tail(path: &Path) -> String {
+    let tail = std::fs::read_to_string(path).unwrap_or_default();
+    let tail: Vec<&str> = tail.lines().rev().take(8).collect();
+    let tail: Vec<&str> = tail.into_iter().rev().collect();
+    tail.join("\n")
+}
+
 impl Browser {
     pub async fn launch() -> Result<Browser, String> {
         // Retry only the race that a fresh port can fix. `free_port` closes its probe socket
@@ -226,7 +233,7 @@ impl Browser {
             })
             .spawn()
             .map_err(|e| format!("launch {}: {e}", chrome.display()))?;
-        let browser = Browser {
+        let mut browser = Browser {
             child: Some(child),
             http_base: format!("http://127.0.0.1:{port}"),
             user_data,
@@ -236,15 +243,21 @@ impl Browser {
             if devtools_ready(&browser.http_base).await {
                 return Ok(browser);
             }
+            if let Some(child) = browser.child.as_mut() {
+                if let Ok(Some(status)) = child.try_wait() {
+                    let tail = read_stderr_tail(&stderr_path);
+                    return Err(format!(
+                        "{} exited with {status} before DevTools started; said:\n{tail}",
+                        chrome.display(),
+                    ));
+                }
+            }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let tail = std::fs::read_to_string(&stderr_path).unwrap_or_default();
-        let tail: Vec<&str> = tail.lines().rev().take(8).collect();
-        let tail: Vec<&str> = tail.into_iter().rev().collect();
+        let tail = read_stderr_tail(&stderr_path);
         Err(format!(
-            "Chrome DevTools endpoint did not start on port {port}; {} said:\n{}",
+            "Chrome DevTools endpoint did not start on port {port}; {} said:\n{tail}",
             chrome.display(),
-            tail.join("\n")
         ))
     }
 
