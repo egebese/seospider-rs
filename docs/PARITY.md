@@ -882,6 +882,11 @@ a fixture exposed:
     and no sample, and ignored both arguments, so a caller following the description polled
     `sf_task_status` for a task that never existed. It does all four now; image bytes are not
     retained by this crawler, so `urlContent` is null for an image rather than invented.
+    `sf_bulk_export_page_content` and `sf_export_embeddings` write in the background too, and
+    `sf_generate_report`, `sf_generate_bulk_export` and `sf_load_crawl` record their task, so
+    `sf_task_status` never reports an unrelated earlier task. Those three still return after the
+    write rather than before it: the file is ready when the call returns, and the status says
+    `succeeded`.
 
 ## Deliberate differences
 

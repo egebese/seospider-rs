@@ -92,6 +92,85 @@ struct Server {
 type RpcResult = Result<Value, String>;
 
 impl Server {
+    /// Record a finished task, so `sf_task_status` describes the last thing that ran rather than
+    /// whatever ran before it.
+    async fn record_task(&self, kind: &str, result: Value) -> String {
+        let task_id = format!(
+            "{}-{}",
+            kind,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        );
+        let mut st = self.state.lock().await;
+        st.task = TaskState {
+            id: task_id.clone(),
+            kind: kind.into(),
+            status: "succeeded".into(),
+            started: chrono::Local::now().to_rfc3339(),
+            result: Some(result),
+            error: None,
+        };
+        task_id
+    }
+
+    /// Write a payload in the background and return the metadata the tools promise: a task id,
+    /// the row count and (for NDJSON) nothing else — the caller follows the task.
+    async fn spawn_write(
+        &self,
+        kind: &str,
+        path: PathBuf,
+        body: String,
+        rows: Option<usize>,
+    ) -> Value {
+        let task_id = format!(
+            "{}-{}",
+            kind,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        );
+        let state = self.state.clone();
+        // The task is registered before the write starts, so a caller that polls straight away
+        // sees `running` rather than the previous task.
+        {
+            let mut st = state.lock().await;
+            st.task = TaskState {
+                id: task_id.clone(),
+                kind: kind.to_string(),
+                status: "running".into(),
+                started: chrono::Local::now().to_rfc3339(),
+                ..TaskState::default()
+            };
+        }
+        let written = path.clone();
+        tokio::spawn(async move {
+            let outcome = tokio::fs::write(&written, body).await;
+            let mut st = state.lock().await;
+            match outcome {
+                Ok(()) => {
+                    st.task.status = "succeeded".into();
+                    st.task.result = Some(json!({
+                        "exported": written.display().to_string(),
+                        "rows": rows,
+                    }));
+                }
+                Err(e) => {
+                    st.task.status = "failed".into();
+                    st.task.error = Some(e.to_string());
+                }
+            }
+        });
+        json!({
+            "taskId": task_id,
+            "status": "running",
+            "exported": path.display().to_string(),
+            "rows": rows,
+        })
+    }
+
     fn new(allowed_dir: PathBuf) -> Self {
         let _ = std::fs::create_dir_all(&allowed_dir);
         Server {
@@ -200,10 +279,20 @@ impl Server {
                     store::resolve_crawl(&arg)?
                 };
                 let summary = crawl_summary(&crawl);
-                let mut state = self.state.lock().await;
-                state.crawls_len_update(&crawl);
-                state.crawl = Some(crawl);
-                Ok(json!({"loaded": true, "summary": summary}))
+                {
+                    let mut state = self.state.lock().await;
+                    state.crawls_len_update(&crawl);
+                    state.crawl = Some(crawl);
+                }
+                let task_id = self
+                    .record_task("load_crawl", json!({"loaded": true}))
+                    .await;
+                Ok(json!({
+                    "taskId": task_id,
+                    "status": "succeeded",
+                    "loaded": true,
+                    "summary": summary,
+                }))
             }
             "sf_export_crawl" => {
                 let output = arg("output_path").ok_or("output_path is required")?;
@@ -644,18 +733,34 @@ impl Server {
                     .ok_or("export_type is required")?;
                 let output = arg("output_path").ok_or("output_path is required")?;
                 let path = self.resolve_path(&output)?;
-                let state = self.state.lock().await;
-                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
-                let cfg = state.cfg.clone();
-                let out_dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-                let written = exports::run_bulk_export(
-                    crawl,
-                    &cfg,
-                    &name,
-                    exports::OutFormat::Ndjson,
-                    &out_dir,
-                )?;
-                Ok(json!({"exported": written.display().to_string(), "name": name}))
+                // Dropped before `record_task` locks the state again.
+                let written = {
+                    let state = self.state.lock().await;
+                    let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                    let cfg = state.cfg.clone();
+                    let out_dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                    exports::run_bulk_export(
+                        crawl,
+                        &cfg,
+                        &name,
+                        exports::OutFormat::Ndjson,
+                        &out_dir,
+                    )?
+                    .display()
+                    .to_string()
+                };
+                let task_id = self
+                    .record_task(
+                        "generate_bulk_export",
+                        json!({"name": name, "exported": written}),
+                    )
+                    .await;
+                Ok(json!({
+                    "taskId": task_id,
+                    "status": "succeeded",
+                    "exported": written,
+                    "name": name,
+                }))
             }
             "sf_bulk_export_page_content" => {
                 let output = arg("output_path").ok_or("output_path is required")?;
@@ -663,6 +768,7 @@ impl Server {
                 let state = self.state.lock().await;
                 let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
                 let mut out = String::new();
+                let mut rows = 0usize;
                 for p in crawl
                     .pages
                     .iter()
@@ -679,14 +785,17 @@ impl Server {
                         "Canonical": p.canonical(),
                         "Hash": p.hash,
                     });
+                    rows += 1;
                     out.push_str(&serde_json::to_string(&row).unwrap_or_default());
                     out.push('\n');
                 }
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
-                std::fs::write(&path, out).map_err(|e| e.to_string())?;
-                Ok(json!({"exported": path.display().to_string()}))
+                drop(state);
+                Ok(self
+                    .spawn_write("bulk_export_page_content", path, out, Some(rows))
+                    .await)
             }
             "sf_list_reports" => Ok(json!(reports::available_reports()
                 .iter()
@@ -706,13 +815,29 @@ impl Server {
                     .ok_or("report_type is required")?;
                 let output = arg("output_path").ok_or("output_path is required")?;
                 let path = self.resolve_path(&output)?;
-                let state = self.state.lock().await;
-                let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
-                let cfg = state.cfg.clone();
-                let out_dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-                let written =
-                    reports::generate(crawl, &cfg, &name, exports::OutFormat::Csv, &out_dir)?;
-                Ok(json!({"report": name, "written": written.display().to_string()}))
+                // The guard is dropped before `record_task`, which locks the same state: holding
+                // both deadlocked the server.
+                let written = {
+                    let state = self.state.lock().await;
+                    let crawl = state.crawl.as_ref().ok_or("no crawl loaded")?;
+                    let cfg = state.cfg.clone();
+                    let out_dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                    reports::generate(crawl, &cfg, &name, exports::OutFormat::Csv, &out_dir)?
+                        .display()
+                        .to_string()
+                };
+                let task_id = self
+                    .record_task(
+                        "generate_report",
+                        json!({"report": name, "written": written}),
+                    )
+                    .await;
+                Ok(json!({
+                    "taskId": task_id,
+                    "status": "succeeded",
+                    "report": name,
+                    "written": written,
+                }))
             }
 
             // ---------------- configuration ----------------
@@ -818,8 +943,8 @@ impl Server {
                         }
                     }
                 }
-                std::fs::write(&path, out).map_err(|e| e.to_string())?;
-                Ok(json!({"exported": path.display().to_string()}))
+                drop(state);
+                Ok(self.spawn_write("export_embeddings", path, out, None).await)
             }
 
             // ---------------- files / system ----------------

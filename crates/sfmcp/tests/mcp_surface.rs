@@ -490,6 +490,40 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
         "urlContent did not carry the visible text: {limited_written}"
     );
 
+    // Every tool that says it is a task must leave `sf_task_status` describing that task, not
+    // whatever ran before it.
+    let report_path = home.join("report.html");
+    let generated = call(
+        "sf_generate_report".into(),
+        serde_json::json!({
+            "report_type": "coverage",
+            "output_path": report_path.to_string_lossy(),
+        }),
+    )
+    .await;
+    let body = generated["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert_eq!(
+        generated["result"]["isError"], false,
+        "report failed: {body}"
+    );
+    let meta: serde_json::Value = serde_json::from_str(body).expect("report metadata");
+    // The generator names the file from the report, so the response says where it went.
+    let written_path = meta["written"].as_str().expect("written path");
+    assert!(
+        std::path::Path::new(written_path).exists(),
+        "the report was not written: {body}"
+    );
+    let status = call("sf_task_status".into(), serde_json::json!({})).await;
+    let text = status["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        text.contains("generate_report") && text.contains("succeeded"),
+        "sf_task_status does not describe the report that just ran: {text}"
+    );
+
     drop(store);
     let _ = std::fs::remove_dir_all(&home);
 }
