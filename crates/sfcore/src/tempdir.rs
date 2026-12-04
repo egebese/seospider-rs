@@ -1,11 +1,16 @@
 //! A temporary directory that removes itself.
 //!
-//! The crawler does not use this; it exists so the test suites of all three crates share one
-//! implementation. Every test used to build `tmp/sf-<name>-<pid>` by hand and remove it on its
-//! last line, so a panicking test leaked its directory: 49 were left over from a single day of
-//! runs, and one file never cleaned up at all. Removal in `Drop` also runs during a panic unwind.
+//! The crawler does not use this; it is scratch space for the window's export downloads and for
+//! the test suites of all three crates. Every test used to build `tmp/sf-<name>-<pid>` by hand
+//! and remove it on its last line, so a panicking test leaked its directory: 49 were left over
+//! from a single day of runs, and one file never cleaned up at all. Removal in `Drop` also runs
+//! during a panic unwind.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Distinguishes the directories of one process, so two live values never share a path.
+static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub struct TempDir {
     path: PathBuf,
@@ -13,9 +18,18 @@ pub struct TempDir {
 }
 
 impl TempDir {
-    /// Create a fresh directory, replacing anything left by an earlier run of this process.
+    /// Create a directory of its own.
+    ///
+    /// The name alone used to decide the path, so two values with the same name in one process
+    /// were one directory: the second emptied it under the first, and whichever was dropped
+    /// first removed it under the other. Two tests sharing a helper, or two exports running at
+    /// once, did exactly that.
     pub fn new(name: &str) -> TempDir {
-        let path = std::env::temp_dir().join(format!("sf-{name}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "sf-{name}-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("create the temporary directory");
         TempDir { path, keep: false }

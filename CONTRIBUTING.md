@@ -36,6 +36,19 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+## Changing the desktop interface
+
+The window's source is `ui/`; what the binary serves is `crates/sfcli/assets/index.html`, the
+build output, which is committed so `cargo build` needs no Node toolchain. After a change:
+
+```sh
+cd ui && bun install --frozen-lockfile && bun run lint && bun run build
+```
+
+CI rebuilds the bundle and fails if the committed file differs, so a change to `ui/` that was
+not built cannot ship. The window computes nothing: anything it shows comes from an endpoint
+in `crates/sfcli/src/gui.rs`, which takes it from `sfcore`.
+
 ## Regenerating the spec
 
 `spec/*.json` is generated from a local Screaming Frog install:

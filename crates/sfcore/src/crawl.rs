@@ -13,7 +13,7 @@ use crate::sitemap;
 use crate::spec;
 use crate::urls;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use tokio::task::JoinSet;
 use url::Url;
@@ -97,6 +97,20 @@ struct State {
 }
 
 pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn>) -> Crawl {
+    run_until(cfg, mode, progress, Arc::new(AtomicBool::new(false))).await
+}
+
+/// A crawl that can be asked to stop.
+///
+/// Once `stop` is set no further URL is requested: the queue is dropped, the requests already in
+/// flight finish, and the pages crawled so far go through the same analysis as a completed crawl.
+/// Aborting the task instead would throw those pages away.
+pub async fn run_until(
+    cfg: SpiderConfig,
+    mode: CrawlMode,
+    progress: Option<ProgressFn>,
+    stop: Arc<AtomicBool>,
+) -> Crawl {
     let started = std::time::Instant::now();
     let started_at = chrono::Local::now().to_rfc3339();
     let cfg = Arc::new(cfg);
@@ -183,6 +197,12 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
     let mut processed_sitemaps = 0u32;
 
     loop {
+        if stop.load(Ordering::Relaxed) {
+            // Cleared on every pass: a response that arrives after the stop still discovers
+            // links, and those must not restart the crawl.
+            state.queued.clear();
+            state.pending_sitemaps.clear();
+        }
         while !state.queued.is_empty()
             && in_flight.len() < concurrency
             && !(cfg.limit_crawl_total && state.seen.len() as u32 >= cfg.crawl_total_limit)

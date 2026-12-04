@@ -40,6 +40,7 @@ sf-mcp --transport stdio   # 44 MCP tools for agents
 | Analysis | Indexability + 10 reasons and all 351 issue filters across 24 tabs. **335 of 351 (95%) are gate-enforced behaviourally verified** by fixture tests; see `docs/PARITY.md` for the remaining 16 axe rules. |
 | Exports | Tab exports (csv/xlsx/json/ndjson/html), 43 bulk exports, custom summary, XML + image sitemap, crawl diff, Google Sheets (consolidated tabs, append mode) and Google Drive upload |
 | Reports | Single-file HTML dashboard (KPIs, charts, issue explorer, URL explorer, link graph, sitemaps, AI brief with copy-to-clipboard), JSON report, and **all 62 report names** routed: 55 dedicated tables with the report's own columns, 3 dashboard forms, 1 two-crawl comparison |
+| Desktop interface | `sf gui`: a React + shadcn/ui window served by the `sf` binary itself. Start, watch and stop a crawl (live speed chart), overview charts, every tab and filter as a sortable, searchable, paged grid of the tab's export columns, a per-URL panel (issues, inlinks, outlinks, images, every field), the issue list with descriptions and fixes, all reports and bulk exports as downloads, saved crawls, ⌘K navigation, light and dark themes |
 | Agents | MCP server (stdio + streamable HTTP) with the original's 44 `sf_*` tools plus 6 ergonomic extras; NDJSON exports; `brief.md` + `sf brief --json` |
 | Integrations | PageSpeed Insights (Lighthouse scores, CWV, opportunities), Search Console (search analytics + optional URL Inspection fields), GA4, Ahrefs, Moz, Majestic, OpenAI/Gemini/Anthropic/Ollama (prompts + embeddings + semantic search) |
 
@@ -54,8 +55,31 @@ cargo build --release
 
 Two binaries:
 
-- `sf` — CLI (Screaming Frog flags plus `report`, `brief`, `query`, `url`, `spec`, `mcp`).
+- `sf` — CLI (Screaming Frog flags plus `report`, `brief`, `query`, `url`, `spec`, `mcp`, `gui`).
 - `sf-mcp` — MCP server (`--transport stdio|http`, `--port`, `--allowed-directory`).
+
+## Desktop interface
+
+```sh
+sf gui                 # serves on http://127.0.0.1:8053/ and opens it
+sf ui --port 9000      # the same, without opening a browser
+```
+
+The window is one HTML file embedded in the `sf` binary, so there is nothing to install beside
+it and `cargo build` needs no Node toolchain. It talks to the engine over a local JSON API
+(`crates/sfcli/src/gui.rs`) and computes nothing itself: the grid is the rows the tab's export
+writes, the counts are the engine's, and a download is the same file the CLI produces.
+
+`sf ui` listens on `127.0.0.1` unless `--host` says otherwise. The interface has no login, so
+binding it to another address gives everyone who can reach the machine a crawler.
+
+The source is in `ui/` (Vite, React, Tailwind, shadcn/ui). To change it:
+
+```sh
+sf ui &                         # the API the dev server proxies to
+cd ui && bun install && bun run dev
+bun run build                   # writes crates/sfcli/assets/index.html, which is committed
+```
 
 ## CLI
 
@@ -162,6 +186,7 @@ the recorded help text the CLI parity test gates on.
 cargo test --workspace         # unit + integration (in-process site) + CLI parity
 cargo clippy --workspace --all-targets
 cargo fmt --check
+cd ui && bun run lint && bun run build   # the interface; the build output is committed
 ```
 
 The integration test starts a real HTTP server in-process, crawls it, and asserts:
@@ -177,7 +202,7 @@ gated by tests. See [docs/PARITY.md](docs/PARITY.md) for the per-tab numbers.
 - **Accessibility**: axe-core runs in headless Chrome over every internal HTML page
   (`--extract-accessibility`), all 95 rules mapped to their filters. Verified against a page
   with deliberate violations (7 found) and clean pages (only real landmark issues).
-- **Behavioural proof**: 426 tests (378 integration, 48 unit). 24 serve fixture sites over
+- **Behavioural proof**: 442 tests (392 integration, 50 unit). 24 serve fixture sites over
   HTTP; 9 populate
   the `page.psi` / `page.extraction` fields the PageSpeed, GA4 and GSC connectors write. A
   filter pinned to a literal fails the build (`no_issue_predicate_is_hardcoded_dead`), and
@@ -187,8 +212,9 @@ gated by tests. See [docs/PARITY.md](docs/PARITY.md) for the per-tab numbers.
 - **Sheets/Drive**: real Sheets v4 and Drive v3 REST calls, with consolidated tabs and
   `--append-output`. Without an OAuth token the same data is written as CSV and the reason
   is printed.
-- **Not applicable**: there is no Swing GUI. `--headless` is always the mode; the CLI, MCP
-  server, exports and report are the product.
+- **Desktop interface**: `sf gui` is a web window served from the binary, not a Swing
+  application. A test loads the embedded page in headless Chrome and reads the crawl's rows
+  back from it, so a bundle that does not boot fails the build.
 - Email uses a local `sendmail` binary, else writes `email.eml`.
 
 ## Legal

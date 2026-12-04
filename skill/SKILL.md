@@ -193,7 +193,7 @@ PageSpeed, GA4 and GSC connectors write. A filter pinned to a literal fails
 **Coverage is partial: 335 of 351 issue filters have a gate-enforced behavioural assertion
 (95%).** Do not tell a user this
 tool matches Screaming Frog feature-for-feature. `docs/PARITY.md` lists the gaps, including
-that there is no GUI and that the 89 axe rules are exercised rather than asserted.
+that the desktop interface is a served web window rather than the native one and that the 89 axe rules are exercised rather than asserted.
 
 ## Requirements and limits
 
@@ -203,7 +203,8 @@ that there is no GUI and that the 89 axe rules are exercised rather than asserte
 - GSC and GA4 families need OAuth tokens; URL Inspection fields need the Inspection API.
 - Google Sheets/Drive need an OAuth access token; otherwise CSV/XLSX is written locally.
 - `--email-on-complete` uses a local `sendmail` binary, otherwise writes `email.eml`.
-- No Swing GUI: `--headless` is always the mode.
+- No Swing GUI: `sf gui` serves a web interface on `127.0.0.1`; `--headless` is always the
+  mode for the crawl flags.
 
 ## References
 

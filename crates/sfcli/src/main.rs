@@ -329,7 +329,9 @@ enum Cmd {
     },
     /// Serve the desktop interface without opening a browser
     Ui {
-        #[arg(long, default_value = "0.0.0.0")]
+        /// The address to listen on. The interface has no login, so anything other than the
+        /// loopback address hands the crawler to whoever can reach this machine.
+        #[arg(long, default_value = "127.0.0.1")]
         host: String,
         #[arg(long, default_value = "8053")]
         port: u16,
@@ -368,6 +370,12 @@ fn expand_arg_file(argv: Vec<String>) -> Vec<String> {
 
 /// Open a URL in the user's default browser. Best effort: a failure is not fatal, the
 /// printed URL still works.
+async fn bind_ui(host: &str, port: u16) -> Result<tokio::net::TcpListener, String> {
+    tokio::net::TcpListener::bind((host, port))
+        .await
+        .map_err(|e| format!("cannot bind {host}:{port}: {e}"))
+}
+
 fn open_browser(url: &str) {
     #[cfg(target_os = "macos")]
     let cmd = ("open", vec![url]);
@@ -1439,17 +1447,16 @@ async fn run_cmd(cmd: &Cmd, args: &Args) -> Result<(), String> {
             let port = *port;
             let state = gui::new_state();
             let url = format!("http://127.0.0.1:{port}/");
+            // Bound before the browser is opened, so the page it loads is this server's.
+            let listener = bind_ui("127.0.0.1", port).await?;
             println!("Desktop interface on {url}");
             open_browser(&url);
-            gui::serve(state, port).await
+            gui::serve(state, listener).await
         }
         Cmd::Ui { host, port } => {
-            let host = host.clone();
-            let port = *port;
-            let state = gui::new_state();
+            let listener = bind_ui(host, *port).await?;
             println!("Desktop interface on http://{host}:{port}/");
-            let _ = host;
-            gui::serve(state, port).await
+            gui::serve(gui::new_state(), listener).await
         }
         Cmd::BulkExports => {
             for name in exports::bulk_export_names() {

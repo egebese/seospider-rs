@@ -17,6 +17,22 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # The window is built from `ui/` into one file the binary embeds, and that file is
+      # committed so `cargo build` needs no Node toolchain. Rebuilding it here and comparing
+      # is what stops a change to `ui/` from shipping without its build.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Desktop interface bundle is in sync
+        working-directory: ui
+        run: |
+          bun install --frozen-lockfile
+          bun run lint
+          bun run build
+          if ! git diff --quiet -- ../crates/sfcli/assets/index.html; then
+            echo "::error::crates/sfcli/assets/index.html is not what ui/ builds. Run 'bun run build' in ui/ and commit the result."
+            exit 1
+          fi
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy

@@ -89,6 +89,7 @@ fn issue_rows(crawl: &Crawl, cfg: &SpiderConfig) -> Vec<serde_json::Value> {
                 serde_json::json!({
                     "key": key,
                     "label": label,
+                    "tabTitle": spec::tab_title(&tab),
                     "tab": tab,
                     "severity": severity,
                     "priority": priority,
@@ -153,6 +154,23 @@ fn indexability_counts(crawl: &Crawl) -> BTreeMap<String, u32> {
     m
 }
 
+/// The crawl's totals without its rows: what an overview needs, at a size that can be polled.
+///
+/// `report_json` embeds every page and a link sample because the report is one offline file. A
+/// served interface pages its rows separately, and re-sending them with every overview made the
+/// overview as heavy as the crawl.
+pub fn overview_json(crawl: &Crawl, cfg: &SpiderConfig) -> serde_json::Value {
+    serde_json::json!({
+        "meta": crawl.meta,
+        "issues": issue_rows(crawl, cfg),
+        "statusBuckets": buckets(crawl),
+        "kinds": kind_counts(crawl),
+        "depths": depth_counts(crawl),
+        "indexability": indexability_counts(crawl),
+        "errors": crawl.errors,
+    })
+}
+
 /// The JSON the dashboard (and the MCP `sf_generate_report` JSON form) uses.
 pub fn report_json(crawl: &Crawl, cfg: &SpiderConfig, brief: &str) -> serde_json::Value {
     let pages: Vec<DashPage> = crawl.pages.iter().map(dash_page).collect();
@@ -163,20 +181,21 @@ pub fn report_json(crawl: &Crawl, cfg: &SpiderConfig, brief: &str) -> serde_json
         .take(2500)
         .map(|l| serde_json::json!({ "s": l.from, "t": l.to }))
         .collect();
-    serde_json::json!({
-        "meta": crawl.meta,
-        "pages": pages,
-        "issues": issue_rows(crawl, cfg),
-        "statusBuckets": buckets(crawl),
-        "kinds": kind_counts(crawl),
-        "depths": depth_counts(crawl),
-        "indexability": indexability_counts(crawl),
-        "sitemaps": crawl.sitemaps,
-        "links": links_sample,
-        "brief": brief,
-        "spec": spec::spec_summary(),
-        "generatedAt": chrono::Local::now().to_rfc3339(),
-    })
+    let mut report = overview_json(crawl, cfg);
+    if let Some(map) = report.as_object_mut() {
+        // The report has never carried the error list; keep its shape as it was.
+        map.remove("errors");
+        map.insert("pages".into(), serde_json::json!(pages));
+        map.insert("sitemaps".into(), serde_json::json!(crawl.sitemaps));
+        map.insert("links".into(), serde_json::json!(links_sample));
+        map.insert("brief".into(), serde_json::json!(brief));
+        map.insert("spec".into(), spec::spec_summary());
+        map.insert(
+            "generatedAt".into(),
+            serde_json::json!(chrono::Local::now().to_rfc3339()),
+        );
+    }
+    report
 }
 
 pub fn render_html(crawl: &Crawl, cfg: &SpiderConfig, brief: &str) -> String {

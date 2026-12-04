@@ -35,7 +35,7 @@ negations (`!flagged`, `!…any(`), and `||` chains are excluded, and a self-tes
 | Asserted via table loops, not registered | ~45 | real assertions whose key is not a literal at the call site |
 | Predicate implemented, unasserted | 16 | 11 axe rules that axe reports as "incomplete", never a violation, plus 6 that need a condition a fixture cannot create |
 | axe rules | 95 mapped, 78 firing-gated | 78 are re-verified on every run: `axe_live.rs` generates the matrix, crawls it through real Chrome and fails if any pinned rule stops firing. 11 are incomplete-only by axe design; 6 need conditions a fixture cannot create |
-| GUI | absent | CLI + MCP only |
+| GUI | served, not native | `sf gui`: a web window over the same engine; no Swing shell |
 
 ## What is proven
 
@@ -64,7 +64,9 @@ Eight gates, deliberately separated:
 
 | Gap | Detail |
 |---|---|
-| GUI is a local web window, not Swing | `sf gui` serves the same crawl engine, tabs, filters, grid and detail panel on `127.0.0.1` and opens a browser. It is not a native Swing window: no dock icon, no native menus, no right-click tree. |
+| GUI is a local web window, not Swing | `sf gui` serves a React + shadcn/ui interface from the binary on `127.0.0.1`: crawl control with live progress and stop, overview charts, every tab and filter as a grid of the tab's export columns, the per-URL panel, the issue list, report and bulk-export downloads and the saved crawls. It is not a native Swing window: no dock icon, no native menus, no right-click tree, and rows appear when a crawl ends rather than while it runs. The crawl settings it offers are 18 of the profile's keys; the rest need a configuration file on the command line. |
+| An issue's count and its tab can disagree | The issue list counts every URL carrying a filter's tag (`Crawl::issue_counts`), while a tab lists only the URLs that tab accepts. `Security: HTTP URLs` read 37 in the issue list and 32 rows in the Security tab on the same crawl, because the tag is also written on resources the tab does not list. The window shows both numbers as the engine gives them. |
+| `Blocked by Robots.txt` (Response Codes) is never tagged | A blocked internal URL carries `RESPONSE_CODE_INTERNAL_BLOCKED`, and nothing writes the tab's general `RESPONSE_CODE_BLOCKED`, so that filter reads 0 beside `Internal Blocked by Robots.txt: 1`. |
 | 17 axe rules not firing-verified | 78 of 95 produce a violation in real Chrome over a generated fixture matrix, and `axe_live.rs` re-runs that matrix in CI on every push. The other 17 break down as 11 that axe only ever reports as "incomplete" (its `reviewOnFail`/`isViolation:false` design, e.g. video captions, server-side image maps) and 6 for which no fixture produced anything but a pass. |
 | Connector clients verified without credentials | PSI is pinned against a captured 429 and a real success payload. GSC and GA4 are verified against a local server for URL, bearer token, request body, field mapping and the refresh-token exchange, and the unconnected path is asserted to make no request at all. What no test covers is a successful round trip against Google itself, which needs a real client. |
 | Storage | SQLite + `crawl.json.gz`, not the embedded Derby database the original uses. |
@@ -1161,11 +1163,40 @@ a fixture exposed:
     (`%2f%2a` -> `%2F%2A`) without re-normalising unrelated URLs. Verified for both
     `UrlRewritingConfig::default()` directly and an end-to-end default crawl in
     `url_rewriting_transforms_urls_before_crawl` (`crates/sfcore/tests/config_honoured.rs`).
+73. **An external URL was crawled, not just checked.** `crawlExternalLinks` is "Check External
+    Links": the URL is requested so its response can be reported. The links and resources found
+    on that external page were queued like any internal page's, so a crawl requested another
+    site's scripts and continued from every external page it reached. Measured on a fixture: a
+    page linking to one external URL also requested that URL's `/partner.js` and
+    `/partner-deeper`. Links are now recorded and queued for internal pages only
+    (`an_external_page_is_checked_and_its_own_links_are_not_followed`); a `nofollow` external
+    link was already left alone and the same test pins that.
+74. **The desktop grid showed twelve fields this port chose, for every tab.** The export of the
+    same tab wrote the tab's own columns, so the screen and the CSV disagreed. The grid is now
+    `exports::tab_rows`, paged, sorted and searched on the server; numbers sort as numbers
+    (a text sort put 100 before 9) and empty cells sort last in both directions.
+75. **`sf ui --host` printed the address and bound another.** The flag defaulted to `0.0.0.0`,
+    the banner repeated it, and the server always listened on `127.0.0.1`. The host is honoured
+    now and defaults to the loopback address, because the interface has no login.
+76. **"URLs with at least one issue" counted every URL.** The window's status line counted pages
+    whose tag list was not empty, and every page carries its tab-population tags
+    (`INTERNAL_ALL`, `RESPONSE_CODE_ALL`). It counts pages with a registered issue now.
+77. **A crawl could not be stopped.** `crawl::run_until` takes a stop flag: once set, the queue
+    is dropped, the requests in flight finish and the pages fetched so far are analysed like a
+    complete crawl (`a_running_crawl_refuses_a_second_and_stops_on_request`).
+78. **Two temporary directories with the same name were one directory.** `TempDir::new` named
+    its directory after the caller's label and the process id, so two live values with one
+    label shared a path and each removed it under the other: two tests using one helper, or
+    two export downloads at once. Each value now has a path of its own.
+79. **The desktop tests could drive each other's server.** Each test picked a free port number
+    and let the server bind it afterwards; another test could take the port in between, and
+    the first then read that test's crawl. The listener is bound once and handed to the server.
 
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The
-  information, tabs, filters and detail panel mirror the original; the window chrome does not.
+  tabs, filters, columns and detail panel carry the original's information; the layout is its
+  own (a sidebar of views rather than a tab strip over a lower window) and so is the chrome.
 - CLI flags, filter keys, report names, column names and MCP tool names match the
   original, so scripts and agent integrations port unchanged.
 - Spelling and grammar checking requires a LanguageTool `/v2/check` server configured via
