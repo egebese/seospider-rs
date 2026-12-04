@@ -1275,3 +1275,57 @@ async fn store_hreflang_decides_whether_the_hreflang_annotations_are_kept() {
         "with storeHreflang off the Hreflang tab has nothing to show"
     );
 }
+
+/// "Unique Inlinks % of Total" is this URL's share of the crawl's unique inlinks.
+///
+/// The share, not the page's own unique/total row ratio: `/target` is linked from three pages
+/// but four times, so a row ratio would say 75% where the column means 50% (3 of the 6 unique
+/// inlinks in the crawl).
+#[tokio::test]
+async fn unique_inlink_percent_is_the_share_of_the_crawl_total() {
+    let page = |links: &str| format!("{HEAD}{links}</body></html>").into_bytes();
+    let site: Site = vec![
+        (
+            "/",
+            "text/html",
+            page("<a href=\"/a\">a</a><a href=\"/b\">b</a><a href=\"/c\">c</a>"),
+        ),
+        (
+            "/a",
+            "text/html",
+            page("<a href=\"/target\">1</a><a href=\"/target\">2</a>"),
+        ),
+        ("/b", "text/html", page("<a href=\"/target\">t</a>")),
+        ("/c", "text/html", page("<a href=\"/target\">t</a>")),
+        (
+            "/target",
+            "text/html",
+            page("<p>target page with some words in it</p>"),
+        ),
+    ];
+    let (crawl, _) = crawl_with(site, |_| {}).await;
+    let target = crawl
+        .pages
+        .iter()
+        .find(|p| p.address.ends_with("/target"))
+        .expect("target crawled");
+    assert_eq!(target.unique_inlinks, 3, "three distinct sources");
+    let rows = crawl
+        .links
+        .iter()
+        .filter(|l| l.to.ends_with("/target"))
+        .count();
+    assert_eq!(rows, 4, "four link rows point at the target");
+    let total: u32 = crawl
+        .pages
+        .iter()
+        .filter(|p| p.is_internal && p.kind == sfcore::model::ContentKind::Html)
+        .map(|p| p.unique_inlinks)
+        .sum();
+    assert_eq!(total, 6, "a, b and c carry one each, the target three");
+    assert!(
+        (target.inlink_pct - 50.0).abs() < 0.01,
+        "3 of 6 is 50%, got {}",
+        target.inlink_pct
+    );
+}

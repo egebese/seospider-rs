@@ -278,7 +278,6 @@ pub struct Page {
     pub indexability: Indexability,
     pub indexability_status: Option<String>,
     pub follow: bool,
-    pub nofollow_reason: Option<String>,
     // seo elements
     pub titles: Vec<String>,
     pub title_width: Option<u32>,
@@ -456,7 +455,6 @@ impl Page {
             indexability: Indexability::Unknown,
             indexability_status: None,
             follow: true,
-            nofollow_reason: None,
             titles: Vec::new(),
             title_width: None,
             title_occurrences: 0,
