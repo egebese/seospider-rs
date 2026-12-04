@@ -285,8 +285,7 @@ async fn server_gone(client: &reqwest::Client, base: &str) {
 #[tokio::test]
 async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
     let _serial = HOME_LOCK.lock().await;
-    let home = std::env::temp_dir().join(format!("sf-mcp-store-{}", std::process::id()));
-    std::fs::create_dir_all(&home).expect("mkdir");
+    let home = sfcore::tempdir::TempDir::new("mcp-store");
     let home_str = home.to_string_lossy().to_string();
     // The store path is read from this variable, and the server we spawn inherits it.
     let _home = HomeOverride::to(&home_str);
@@ -525,7 +524,6 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
     );
 
     drop(store);
-    let _ = std::fs::remove_dir_all(&home);
 }
 
 /// `--allowed-directory` must accept a target inside it even when the path is not there yet,
@@ -538,17 +536,15 @@ async fn a_saved_crawl_can_be_loaded_and_queried_through_mcp() {
 #[tokio::test]
 async fn the_allowed_directory_accepts_a_new_file_inside_it_and_refuses_one_outside() {
     let _serial = HOME_LOCK.lock().await;
-    let base = std::env::temp_dir().join(format!("sf-mcp-allow-{}", std::process::id()));
+    let base = sfcore::tempdir::TempDir::new("mcp-allow");
     let inside = base.join("inside");
     let outside = base.join("outside");
     for d in [&inside, &outside] {
-        let _ = std::fs::remove_dir_all(d);
         std::fs::create_dir_all(d).expect("mkdir");
     }
 
     // A crawl to load, so the tools have something to export.
     let home = base.join("home");
-    std::fs::create_dir_all(&home).expect("mkdir");
     let _home_guard = HomeOverride::to(&home.to_string_lossy());
     let page = sfcore::model::Page {
         address: "https://example.com/a".into(),
@@ -700,7 +696,6 @@ async fn the_allowed_directory_accepts_a_new_file_inside_it_and_refuses_one_outs
     child.kill().await.ok();
     let _ = child.wait().await;
     drop(store);
-    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// `sf_load_crawl` must be confined like every write tool.
@@ -710,11 +705,10 @@ async fn the_allowed_directory_accepts_a_new_file_inside_it_and_refuses_one_outs
 #[tokio::test]
 async fn sf_load_crawl_cannot_read_a_path_outside_the_allowed_directory() {
     let _serial = HOME_LOCK.lock().await;
-    let base = std::env::temp_dir().join(format!("sf-mcp-read-{}", std::process::id()));
+    let base = sfcore::tempdir::TempDir::new("mcp-read");
     let inside = base.join("inside");
     let outside = base.join("outside");
     for d in [&inside, &outside] {
-        let _ = std::fs::remove_dir_all(d);
         std::fs::create_dir_all(d).expect("mkdir");
     }
 
@@ -744,7 +738,6 @@ async fn sf_load_crawl_cannot_read_a_path_outside_the_allowed_directory() {
     sfcore::store::save_crawl_file(&make_crawl("outside"), &outside_file).expect("save outside");
 
     let home = base.join("home");
-    std::fs::create_dir_all(&home).expect("mkdir");
     let _home_guard = HomeOverride::to(&home.to_string_lossy());
 
     let port = free_port();
@@ -816,7 +809,6 @@ async fn sf_load_crawl_cannot_read_a_path_outside_the_allowed_directory() {
 
     child.kill().await.ok();
     let _ = child.wait().await;
-    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// `sf_crawl` takes the arguments the original documents: `crawl_url`, `config_path`,
@@ -828,9 +820,7 @@ async fn sf_load_crawl_cannot_read_a_path_outside_the_allowed_directory() {
 #[tokio::test]
 async fn sf_crawl_reads_the_origins_crawl_arguments() {
     let _serial = HOME_LOCK.lock().await;
-    let dir = std::env::temp_dir().join(format!("sf-mcp-args-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("mcp-args");
     let junk = dir.join("notes.json");
     std::fs::write(&junk, r#"{"hello":1}"#).expect("write");
     let profile = dir.join("profile.json");
@@ -878,8 +868,6 @@ async fn sf_crawl_reads_the_origins_crawl_arguments() {
         applied.contains("unknown variant"),
         "the profile's crawlConfig must reach the loader, not just the file: {applied}"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `config_path` and `auth_config_path` are caller-supplied paths, so they must obey
@@ -891,11 +879,10 @@ async fn sf_crawl_reads_the_origins_crawl_arguments() {
 #[tokio::test]
 async fn the_crawl_file_arguments_cannot_read_outside_the_allowed_directory() {
     let _serial = HOME_LOCK.lock().await;
-    let base = std::env::temp_dir().join(format!("sf-mcp-fileargs-{}", std::process::id()));
+    let base = sfcore::tempdir::TempDir::new("mcp-fileargs");
     let inside = base.join("inside");
     let outside = base.join("outside");
     for d in [&inside, &outside] {
-        let _ = std::fs::remove_dir_all(d);
         std::fs::create_dir_all(d).expect("mkdir");
     }
     std::fs::write(
@@ -906,7 +893,6 @@ async fn the_crawl_file_arguments_cannot_read_outside_the_allowed_directory() {
     std::fs::write(inside.join("ok.json"), r#"{"crawlConfig":{"threads":3}}"#)
         .expect("write inside");
     let home = base.join("home");
-    std::fs::create_dir_all(&home).expect("mkdir");
 
     let port = free_port();
     let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sf-mcp"))
@@ -1030,7 +1016,6 @@ async fn the_crawl_file_arguments_cannot_read_outside_the_allowed_directory() {
     );
 
     let _ = child.start_kill();
-    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// Every argument that names a file must be resolved against `--allowed-directory`.

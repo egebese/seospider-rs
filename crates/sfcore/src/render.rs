@@ -287,26 +287,30 @@ pub async fn render(cfg: &SpiderConfig, url: &str, screenshot_to: Option<&Path>)
     if !cfg.enable_console_log {
         return result;
     }
+    // Chrome's own process stderr is not the page's console. A headless macOS Chrome prints
+    // `CVDisplayLinkCreateWithCGDisplay failed` and similar diagnostics no page can influence;
+    // counting them as JavaScript errors flagged `JAVASCRIPT_PAGES_WITH_JS_ERRORS` on a page
+    // that contains no script at all. A page's own output arrives over DevTools
+    // (`Runtime.consoleAPICalled`), which is the `render_page` path. Anything matched here is
+    // reported as a render note, never as a page error.
     for line in stderr.lines() {
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
+        // Everything on this stream is the browser process talking, so none of it becomes a
+        // page error or warning. The classification is kept only to place the line in a
+        // category; the page's own output comes from DevTools.
         let lower = line.to_ascii_lowercase();
         if lower.contains("error") || lower.contains("uncaught") || lower.contains("failed to load")
         {
-            result.errors.push(line.to_string());
+            result.console.push(line.to_string());
         } else if lower.contains("warning") {
             result.warnings.push(line.to_string());
         } else if lower.contains("info") {
             result.info.push(line.to_string());
         } else if lower.contains("debug") {
             result.debug.push(line.to_string());
-        }
-    }
-    if let Some(path) = screenshot_to {
-        if let Ok(bytes) = std::fs::read(path) {
-            result.screenshot = Some(bytes);
         }
     }
     result

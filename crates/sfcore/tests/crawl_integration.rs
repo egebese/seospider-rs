@@ -158,8 +158,7 @@ async fn crawls_analyses_and_exports() {
     assert!(!counts.is_empty());
     assert!(counts.keys().all(|k| spec::issue(k).is_some()));
 
-    let dir = std::env::temp_dir().join(format!("sf-test-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = sfcore::tempdir::TempDir::new("test");
     let path =
         exports::export_tab(&c, &cfg, "Internal", "All", OutFormat::Csv, &dir).expect("export");
     let text = std::fs::read_to_string(&path).unwrap();
@@ -168,7 +167,6 @@ async fn crawls_analyses_and_exports() {
     let issue_path = exports::run_bulk_export(&c, &cfg, "all_issues", OutFormat::Csv, &dir)
         .expect("issues export");
     assert!(std::fs::read_to_string(issue_path).unwrap().lines().count() > 1);
-    let _ = std::fs::remove_dir_all(&dir);
 
     let brief = sfcore::brief::build(&c, &cfg);
     assert!(brief.markdown.contains("## Priority issues"));
@@ -177,12 +175,7 @@ async fn crawls_analyses_and_exports() {
     assert!(html.contains("const DATA = "));
     assert!(html.contains("Copy AI brief"));
 
-    let report = sfcore::reports::generate(
-        &c,
-        &cfg,
-        "issues_overview",
-        OutFormat::Json,
-        &std::env::temp_dir(),
-    );
+    let report =
+        sfcore::reports::generate(&c, &cfg, "issues_overview", OutFormat::Json, dir.path());
     assert!(report.is_ok());
 }

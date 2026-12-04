@@ -161,8 +161,13 @@ fn skip_empty_removes_only_exports_without_rows() {
         }
     });
 
+    // Each case gets its own directory, removed by the guard even if an assertion fails. These
+    // used to be three hardcoded `/tmp/sf-skip-empty-*` paths shared with every other run.
+    let off = sfcore::tempdir::TempDir::new("skip-empty-off");
+    let on = sfcore::tempdir::TempDir::new("skip-empty-on");
+    let keep = sfcore::tempdir::TempDir::new("skip-empty-keep");
+
     let run = |dir: &str, extra: &[&str]| {
-        let _ = std::fs::remove_dir_all(dir);
         let url = format!("http://127.0.0.1:{port}/");
         let mut cmd = Command::new(binary());
         cmd.args([
@@ -193,7 +198,6 @@ fn skip_empty_removes_only_exports_without_rows() {
 
     // A populated tab, for the "must not be deleted" half of the assertion below.
     let run_with_tab = |dir: &str, tab: &str, extra: &[&str]| {
-        let _ = std::fs::remove_dir_all(dir);
         let url = format!("http://127.0.0.1:{port}/");
         let mut cmd = Command::new(binary());
         cmd.args([
@@ -222,28 +226,28 @@ fn skip_empty_removes_only_exports_without_rows() {
             .unwrap_or_default()
     };
 
-    let without = run("/tmp/sf-skip-empty-off", &[]);
+    let without = run(&off.path().to_string_lossy(), &[]);
     assert!(
         without.iter().any(|n| n.contains("images")),
         "without --skip-empty the empty export must still be written, got {without:?}"
     );
 
-    let with = run("/tmp/sf-skip-empty-on", &["--skip-empty"]);
+    let with = run(&on.path().to_string_lossy(), &["--skip-empty"]);
     assert!(
         !with.iter().any(|n| n.contains("images")),
         "--skip-empty must delete the header-only export, got {with:?}"
     );
 
     // And a populated export survives the same flag: the check is "no rows", not "no export".
-    let populated = run_with_tab("/tmp/sf-skip-empty-keep", "internal:All", &["--skip-empty"]);
+    let populated = run_with_tab(
+        &keep.path().to_string_lossy(),
+        "internal:All",
+        &["--skip-empty"],
+    );
     assert!(
         populated.iter().any(|n| n.contains("internal")),
         "--skip-empty must keep an export that has rows, got {populated:?}"
     );
-
-    let _ = std::fs::remove_dir_all("/tmp/sf-skip-empty-off");
-    let _ = std::fs::remove_dir_all("/tmp/sf-skip-empty-on");
-    let _ = std::fs::remove_dir_all("/tmp/sf-skip-empty-keep");
 }
 
 /// A one-page site on a background thread, so the test needs no runtime.
@@ -275,8 +279,7 @@ fn serve_one_page() -> String {
 #[test]
 fn headless_runs_in_silent_mode_and_still_exports() {
     let base = serve_one_page();
-    let dir = std::env::temp_dir().join(format!("sf-headless-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = sfcore::tempdir::TempDir::new("headless");
     let quiet_dir = dir.join("headless");
     let loud_dir = dir.join("normal");
 
@@ -317,7 +320,6 @@ fn headless_runs_in_silent_mode_and_still_exports() {
         quiet_dir.join("internal_all.csv").exists(),
         "--headless must still write the export, it only silences the output"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `autoAnalyse` decides whether a CLI crawl produces the cross-page findings.
@@ -328,9 +330,7 @@ fn headless_runs_in_silent_mode_and_still_exports() {
 #[test]
 fn auto_analyse_governs_the_cli_analysis_pass() {
     let base = serve_one_page();
-    let dir = std::env::temp_dir().join(format!("sf-autoanalyse-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("autoanalyse");
     let profile = dir.join("analysis.json");
     std::fs::write(&profile, r#"{"duplicateConfig":{"autoAnalyse":true}}"#).expect("write");
 
@@ -366,8 +366,6 @@ fn auto_analyse_governs_the_cli_analysis_pass() {
         "autoAnalyse on scores the links: {}",
         read_score(&on)
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `--output-folder` is the crawl's output directory, and `report` used to ignore it.
@@ -376,9 +374,7 @@ fn auto_analyse_governs_the_cli_analysis_pass() {
 /// path inside the repository and left a second `crawloverview.html` there.
 #[test]
 fn the_report_subcommand_writes_into_the_output_folder() {
-    let dir = std::env::temp_dir().join(format!("sf-report-out-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("report-out");
 
     let mut crawl = sfcore::model::Crawl {
         pages: vec![sfcore::model::Page {
@@ -425,6 +421,4 @@ fn the_report_subcommand_writes_into_the_output_folder() {
         written.exists(),
         "the printed report does not exist: {printed}"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }

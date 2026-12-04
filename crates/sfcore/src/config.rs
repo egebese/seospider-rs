@@ -489,9 +489,19 @@ pub struct SpiderConfig {
     pub render_wait_mode: RenderWaitMode,
     pub ajax_timeout_millis: u64,
     pub render_window: RenderWindow,
+    /// `allowRenderScreenShots`: a screenshot of each rendered page, for the Rendered Page tab
+    /// and `sf_get_url_screenshot`.
+    #[serde(rename = "allowRenderScreenShots")]
     pub enable_screenshots: bool,
+    /// `storeChromeConsoleLog`: Chrome's console messages and JavaScript errors per page.
+    #[serde(rename = "storeChromeConsoleLog")]
     pub enable_console_log: bool,
+    /// `flattenShadowDomHtml`: shadow DOM content joins the rendered HTML.
+    #[serde(rename = "flattenShadowDomHtml")]
     pub flatten_shadow_dom_html: bool,
+    /// `flattenIframeHtml`: inlines each iframe's document. The distribution applies it only
+    /// while `flattenShadowDomHtml` is on, and so does this port.
+    #[serde(rename = "flattenIframeHtml")]
     pub flatten_iframes: bool,
     pub render_timeout_millis: u64,
 

@@ -109,9 +109,7 @@ async fn the_axe_matrix_still_produces_every_pinned_violation() {
         return;
     }
 
-    let dir = std::env::temp_dir().join(format!("sf-axe-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("temp dir");
+    let dir = sfcore::tempdir::TempDir::new("axe");
     generate_matrix(&dir);
 
     let manifest: serde_json::Value = serde_json::from_str(
@@ -121,7 +119,7 @@ async fn the_axe_matrix_still_produces_every_pinned_violation() {
     let count = manifest.as_object().map(|o| o.len()).unwrap_or(0);
     assert!(count >= 90, "matrix generated only {count} pages");
 
-    let base = serve_dir(dir.clone()).await;
+    let base = serve_dir(dir.to_path_buf()).await;
     let urls: Vec<String> = (0..count).map(|i| format!("{base}/r{i:03}.html")).collect();
     let cfg = sfcore::config::SpiderConfig {
         start_urls: urls,
@@ -145,8 +143,6 @@ async fn the_axe_matrix_still_produces_every_pinned_violation() {
         .collect();
     let missing: Vec<&String> = expected.difference(&fired).collect();
     let added: Vec<&String> = fired.difference(&expected).collect();
-
-    let _ = std::fs::remove_dir_all(&dir);
 
     assert!(
         missing.is_empty(),

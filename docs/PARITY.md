@@ -888,6 +888,31 @@ a fixture exposed:
     write rather than before it: the file is ready when the call returns, and the status says
     `succeeded`.
 
+38. Rendering ignored the distribution's own key names. `allowRenderScreenShots`,
+    `storeChromeConsoleLog`, `flattenShadowDomHtml` and `flattenIframeHtml` were spelled
+    `enableScreenshots` / `enableConsoleLog` / `flattenShadowDom` / `flattenIframes`, so a real
+    profile's screenshot and console settings were dropped without a word: measured, a RENDER
+    crawl with `allowRenderScreenShots` produced no screenshot at all. The names match now, and
+    `flattenIframeHtml` only applies while `flattenShadowDomHtml` is on, as documented.
+
+39. A screenshot requested with `allowRenderScreenShots` produced nothing even with the key
+    read, because it went down the one-shot `--dump-dom` path. Measured: Chrome asked for both
+    `--dump-dom` and `--screenshot` in one invocation returns no DOM and no PNG. A screenshot now
+    uses the DevTools path, which returns both from one visit; measured after the fix, 9 KB of
+    PNG and the rendered HTML.
+
+40. Chrome's own process stderr was collected as the page's JavaScript errors. A headless
+    macOS Chrome prints `CVDisplayLinkCreateWithCGDisplay failed`, so a page containing no script
+    at all carried four "JavaScript errors" and fired `JAVASCRIPT_PAGES_WITH_JS_ERRORS`. Stderr
+    describes the browser process and stays out of `errors`; the page's own output arrives over
+    DevTools.
+
+41. Every rendered crawl left scratch directories behind, one `sf-rendered-*` per crawl, and
+    a fixed `sf-rendered` before that. The screenshot path is the hash of the URL, so two crawls of
+    the same URL overwrote each other's capture. The directory is now per crawl, created only when
+    a screenshot is wanted, and removed when the crawl finishes. Measured after the fix: zero
+    directories left by a full suite, and the screenshot still stored on the page.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The

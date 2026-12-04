@@ -55,8 +55,7 @@ fn an_uncompressed_crawl_over_the_cap_is_refused() {
 /// A normal crawl still round-trips through the file format.
 #[test]
 fn a_real_crawl_round_trips() {
-    let dir = std::env::temp_dir().join(format!("sf-crawl-bounds-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = sfcore::tempdir::TempDir::new("crawl-bounds");
     let path = dir.join("crawl.json.gz");
 
     let mut crawl = sfcore::model::Crawl::default();
@@ -67,8 +66,6 @@ fn a_real_crawl_round_trips() {
     let loaded = store::load_crawl_file(&path).expect("a crawl we just wrote failed to load");
     assert_eq!(loaded.meta.name, "bounds");
     assert_eq!(loaded.meta.start_urls, vec!["https://example.com/"]);
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The public cap is the documented one.
@@ -84,9 +81,7 @@ fn the_public_cap_is_stated() {
 /// so that branch could never be reached.
 #[test]
 fn a_directory_containing_a_crawl_is_resolved() {
-    let dir = std::env::temp_dir().join(format!("sf-resolve-dir-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("resolve-dir");
 
     let mut crawl = sfcore::model::Crawl::default();
     crawl.meta.name = "in-dir".into();
@@ -107,16 +102,12 @@ fn a_directory_containing_a_crawl_is_resolved() {
     let missing = dir.join("nope");
     let err = store::resolve_crawl(&missing.to_string_lossy()).expect_err("a missing path loaded");
     assert!(err.contains("no crawl found"), "was: {err}");
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A plain `crawl.json` inside a directory is found too.
 #[test]
 fn a_directory_with_an_uncompressed_crawl_is_resolved() {
-    let dir = std::env::temp_dir().join(format!("sf-resolve-json-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("resolve-json");
 
     let mut crawl = sfcore::model::Crawl::default();
     crawl.meta.name = "plain".into();
@@ -126,6 +117,4 @@ fn a_directory_with_an_uncompressed_crawl_is_resolved() {
 
     let loaded = store::resolve_crawl(&dir.to_string_lossy()).expect("not resolved");
     assert_eq!(loaded.meta.name, "plain");
-
-    let _ = std::fs::remove_dir_all(&dir);
 }

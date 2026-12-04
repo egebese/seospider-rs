@@ -27,4 +27,5 @@ pub mod sheets;
 pub mod sitemap;
 pub mod spec;
 pub mod store;
+pub mod tempdir;
 pub mod urls;

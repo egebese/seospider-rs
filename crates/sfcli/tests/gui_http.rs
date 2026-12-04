@@ -265,8 +265,7 @@ async fn the_images_tab_lists_image_pages_like_the_export_does() {
     crawl.meta.name = "gui".into();
     crawl.meta.start_urls = vec!["https://example.com/".into()];
 
-    let dir = std::env::temp_dir().join(format!("sf-gui-open-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("gui-open");
     let file = dir.join("crawl.json.gz");
     sfcore::store::save_crawl_file(&crawl, &file).expect("save crawl");
 
@@ -320,7 +319,6 @@ async fn the_images_tab_lists_image_pages_like_the_export_does() {
         "an unresolved filter must select nothing"
     );
 
-    let _ = std::fs::remove_dir_all(&dir);
     drop(state);
 }
 
@@ -363,8 +361,7 @@ async fn the_sitemaps_tab_shows_the_file_for_file_filters_and_pages_for_url_filt
     crawl.meta.start_urls = vec!["https://example.com/in-sitemap".into()];
     sfcore::issues::analyze(&mut crawl, &sfcore::config::SpiderConfig::default());
 
-    let dir = std::env::temp_dir().join(format!("sf-gui-sitemaps-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("gui-sitemaps");
     let file = dir.join("crawl.json.gz");
     sfcore::store::save_crawl_file(&crawl, &file).expect("save crawl");
 
@@ -438,7 +435,6 @@ async fn the_sitemaps_tab_shows_the_file_for_file_filters_and_pages_for_url_filt
         rows[0]["address"]
     );
 
-    let _ = std::fs::remove_dir_all(&dir);
     drop(state);
 }
 
@@ -486,8 +482,7 @@ async fn every_tab_counter_matches_the_rows_its_filter_shows() {
     // The tags come from the analyser, exactly as a crawl leaves them.
     sfcore::issues::analyze(&mut crawl, &sfcore::config::SpiderConfig::default());
 
-    let dir = std::env::temp_dir().join(format!("sf-gui-counts-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("gui-counts");
     let file = dir.join("crawl.json.gz");
     sfcore::store::save_crawl_file(&crawl, &file).expect("save crawl");
 
@@ -562,7 +557,6 @@ async fn every_tab_counter_matches_the_rows_its_filter_shows() {
         "the Security tab counts the HTML page, not the image the tag is also written on"
     );
 
-    let _ = std::fs::remove_dir_all(&dir);
     drop(state);
 }
 
@@ -606,8 +600,7 @@ async fn the_detail_panel_hides_the_tab_population_tags() {
     crawl.meta.start_urls = vec!["https://example.com/".into()];
     sfcore::issues::analyze(&mut crawl, &sfcore::config::SpiderConfig::default());
 
-    let dir = std::env::temp_dir().join(format!("sf-gui-issues-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("gui-issues");
     let file = dir.join("crawl.json.gz");
     sfcore::store::save_crawl_file(&crawl, &file).expect("save crawl");
 
@@ -656,6 +649,5 @@ async fn the_detail_panel_hides_the_tab_population_tags() {
         "the image's own finding was lost: {image_issues:?}"
     );
 
-    let _ = std::fs::remove_dir_all(&dir);
     drop(state);
 }

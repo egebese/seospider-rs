@@ -37,15 +37,17 @@ fn crawl(name: &str, started: &str, pages: Vec<Page>) -> Crawl {
 
 fn render(previous: &Crawl, current: &Crawl) -> String {
     // A per-call unique directory: both tests write a report and run in parallel, so a
-    // name derived only from the process would let one delete the other's output.
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("sf-diff-report-{}-{seq}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    // name derived only from the process would let one delete the other's output. The guard
+    // removes it when this function returns, after the report has been read.
+    let dir = sfcore::tempdir::TempDir::new(&format!("diff-report-{}", next_directory()));
     let path = reports::crawl_diff(previous, current, &dir).expect("render comparison");
-    let html = std::fs::read_to_string(&path).expect("read report");
-    let _ = std::fs::remove_dir_all(&dir);
-    html
+    std::fs::read_to_string(&path).expect("read report")
+}
+
+/// A distinct name per call, so two tests running at once never share a directory.
+fn next_directory() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 #[test]

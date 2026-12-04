@@ -60,8 +60,7 @@ async fn resize_to_content_captures_the_whole_page() {
         return;
     }
     let url = serve_tall().await;
-    let dir = std::env::temp_dir().join(format!("sf-resize-test-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = sfcore::tempdir::TempDir::new("resize-test");
     let path = dir.join("tall.png");
     let _ = std::fs::remove_file(&path);
 
@@ -87,20 +86,17 @@ async fn resize_to_content_captures_the_whole_page() {
         height > 4000,
         "the capture is {height} px tall for an ~8000 px page"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The screenshot directory is created before the renderer writes into it.
 #[tokio::test]
 async fn the_screenshot_directory_is_created() {
-    let base = std::env::temp_dir().join(format!("sf-shotdir-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
+    let base = sfcore::tempdir::TempDir::new("shotdir");
     // Nothing creates this today except the crawl; assert the helper's contract directly.
     let path = sfcore::render::screenshot_path(&base, "https://example.com/a");
     assert_eq!(
         path.parent(),
-        Some(base.as_path()),
+        Some(base.path()),
         "the screenshot path should sit inside the directory it was given"
     );
     assert!(path.extension().is_some_and(|e| e == "png"));

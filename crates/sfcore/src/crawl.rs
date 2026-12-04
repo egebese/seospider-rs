@@ -213,12 +213,15 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                 let mut ex = extract::parse(&html, &base, &cfg);
                                 apply_custom(&cfg, &html, &mut ex);
                                 if cfg.crawler_mode == CrawlerMode::Render {
-                                    let dir = std::env::temp_dir().join("sf-rendered");
-                                    // The directory is where the renderer writes, so it has
-                                    // to exist first: nothing created it, and the write failed
-                                    // silently.
-                                    let _ = std::fs::create_dir_all(&dir);
+                                    // One directory per crawl. A fixed `sf-rendered` shared by
+                                    // every run meant two crawls of the same URL wrote the same
+                                    // `<md5(url)>.png` and each overwrote the other's screenshot.
+                                    let dir = render_dir(&cfg);
+                                    // The directory only exists when there is a screenshot to
+                                    // write: creating it unconditionally left an empty
+                                    // `sf-rendered-*` behind on every crawl.
                                     let shot = if cfg.enable_screenshots {
+                                        let _ = std::fs::create_dir_all(&dir);
                                         Some(render::screenshot_path(&dir, &task.url))
                                     } else {
                                         None
@@ -227,7 +230,13 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                     // which the one-shot `--dump-dom` path cannot act on: Chrome
                                     // sizes its screenshot to the window, so a tall page is cut.
                                     // That case runs over DevTools instead.
-                                    let mut rendered = if cfg.render_window.resize_to_content {
+                                    // `--dump-dom` and `--screenshot` cannot run in one Chrome
+                                    // invocation: measured, asking for both produced no DOM and
+                                    // no PNG. A screenshot therefore needs the DevTools path,
+                                    // which returns the DOM and the capture from one visit.
+                                    let mut rendered = if cfg.render_window.resize_to_content
+                                        || cfg.enable_screenshots
+                                    {
                                         render::render_with_resize(&cfg, &task.url, shot.as_deref())
                                             .await
                                     } else {
@@ -236,7 +245,12 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                     // `flattenIframes` inlines the child documents' markup; with
                                     // it off the iframe stays an element and its content is not
                                     // extracted here. The function existed and was never called.
-                                    if cfg.flatten_iframes && !rendered.html.is_empty() {
+                                    // `flattenIframeHtml` only applies while `flattenShadowDomHtml`
+                                    // is on, which is what the distribution documents.
+                                    if cfg.flatten_shadow_dom_html
+                                        && cfg.flatten_iframes
+                                        && !rendered.html.is_empty()
+                                    {
                                         rendered.html = render::flatten_iframes(&rendered.html, 1);
                                     }
                                     // A render that produced nothing is not a clean page. The
@@ -409,6 +423,12 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
         errors: state.errors,
     };
     finalize(&mut crawl, cfg.as_ref());
+    // The renderer writes its screenshots to a scratch directory, and the crawl already keeps
+    // each one on its page as base64. Removing the directory here means a run leaves nothing
+    // behind, which the previous fixed `sf-rendered` directory never did.
+    if cfg.crawler_mode == CrawlerMode::Render && cfg.enable_screenshots {
+        let _ = std::fs::remove_dir_all(render_dir(cfg.as_ref()));
+    }
     crawl.meta.finished_at = Some(chrono::Local::now().to_rfc3339());
     crawl.meta.duration_ms = started.elapsed().as_millis() as u64;
     report(Progress {
@@ -687,6 +707,18 @@ fn handle_sitemap(
 /// response as HTML when neither its Content-Type header nor a meta tag in it gives a type. A
 /// declared type is never overridden." A declared type always wins, so this only widens the
 /// last resort, where we currently guess from the URL extension.
+/// The directory a crawl keeps its rendered screenshots in.
+///
+/// Named after the crawl's own output folder, so two crawls never share a file: the screenshot
+/// name is the hash of the URL, and a shared directory made that hash collide across runs.
+fn render_dir(cfg: &SpiderConfig) -> std::path::PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    cfg.output_folder.hash(&mut hasher);
+    cfg.start_urls.hash(&mut hasher);
+    std::env::temp_dir().join(format!("sf-rendered-{:x}", hasher.finish()))
+}
+
 fn classify(content_type: &Option<String>, url: &str, assume_html: bool) -> ContentKind {
     if let Some(ct) = content_type {
         let ct = ct.to_ascii_lowercase();

@@ -527,9 +527,7 @@ fn sitemap_issue_filters_select_pages_not_sitemap_files() {
     let cfg = SpiderConfig::default();
     // The orphan tag is written by the analyser, the same step a crawl runs before exporting.
     sfcore::issues::analyze(&mut crawl, &cfg);
-    let dir = std::env::temp_dir().join(format!("sf-sitemap-tab-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("sitemap-tab");
 
     let run = |filter: &str, stem: &str| {
         let path = sfcore::exports::export_tab(
@@ -602,8 +600,6 @@ fn sitemap_issue_filters_select_pages_not_sitemap_files() {
         !orphans.iter().any(|r| r.contains("sitemap.xml")),
         "a sitemap file leaked into a page filter: {orphans:?}"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Every filter a tab advertises resolves, whether it is named by its key or by its label.

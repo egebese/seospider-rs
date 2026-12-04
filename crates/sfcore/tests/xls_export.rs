@@ -42,9 +42,7 @@ fn xls_is_a_recognised_export_format() {
 
 #[test]
 fn an_xls_export_is_a_cfb_container_that_reads_back() {
-    let dir = std::env::temp_dir().join(format!("sf-xls-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("xls");
 
     let path = export_tab(
         &fixture_crawl(),
@@ -83,8 +81,6 @@ fn an_xls_export_is_a_cfb_container_that_reads_back() {
         addresses.iter().any(|a| a.contains("example.com/")),
         "the page addresses were not written: {addresses:?}"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Both BIFF8 limits are enforced, and enforced by *our* writer rather than by the library.
@@ -94,9 +90,7 @@ fn an_xls_export_is_a_cfb_container_that_reads_back() {
 /// could pass with the guard removed.
 #[test]
 fn the_column_limit_is_refused_by_our_writer() {
-    let dir = std::env::temp_dir().join(format!("sf-xls-cols-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("xls-cols");
     let path = dir.join("wide.xls");
 
     // One column past the limit.
@@ -116,16 +110,12 @@ fn the_column_limit_is_refused_by_our_writer() {
         .map(|i| format!("Column{i}"))
         .collect();
     sfcore::exports::write_xls(&path, &at_limit, &[]).expect("256 columns should be accepted");
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The row limit counts the header, as the format does: 65,536 rows total.
 #[test]
 fn the_row_limit_is_refused_by_our_writer() {
-    let dir = std::env::temp_dir().join(format!("sf-xls-rows-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let dir = sfcore::tempdir::TempDir::new("xls-rows");
     let path = dir.join("tall.xls");
 
     // One data row past what the header leaves.

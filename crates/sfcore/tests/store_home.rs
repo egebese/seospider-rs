@@ -97,13 +97,7 @@ fn a_saved_crawl_is_listed_and_reloadable() {
     //
     // A directory unique to this call, without touching the environment: `Store::open` takes
     // the database path, so the test never needs `SEO_SPIDER_HOME`.
-    let tmp = std::env::temp_dir().join(format!(
-        "sf-store-{}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).expect("mkdir");
+    let tmp = sfcore::tempdir::TempDir::new("store");
     let db_path = tmp.join(store::DB_FILENAME);
 
     let page = sfcore::model::Page {
@@ -156,5 +150,4 @@ fn a_saved_crawl_is_listed_and_reloadable() {
     );
 
     drop(db);
-    let _ = std::fs::remove_dir_all(&tmp);
 }

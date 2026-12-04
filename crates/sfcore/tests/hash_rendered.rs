@@ -38,7 +38,7 @@ const PAGE: &str = r#"<!doctype html><html><head><title>Hash fixture page title<
 async fn standard_mode_hashes_the_served_bytes() {
     let url = serve(PAGE).await;
     let cfg = SpiderConfig {
-        start_urls: vec![url],
+        start_urls: vec![url.clone()],
         threads: 1,
         crawler_mode: CrawlerMode::Standard,
         extract_hash_value: true,
@@ -101,7 +101,9 @@ async fn render_mode_hashes_the_rendered_html() {
 async fn a_failed_render_is_reported_on_the_page() {
     let _serial = ENV_LOCK.lock().await;
     // A file that exists but is not a browser: `find_browser` accepts it, the run fails.
-    let fake = std::env::temp_dir().join(format!("sf-not-a-browser-{}", std::process::id()));
+    // `SF_CHROME` names a file, so the fixture is a file inside a guarded directory.
+    let fake_dir = sfcore::tempdir::TempDir::new("not-a-browser");
+    let fake = fake_dir.join("not-a-browser");
     std::fs::write(&fake, b"not a browser").expect("write");
     #[cfg(unix)]
     {
@@ -138,5 +140,119 @@ async fn a_failed_render_is_reported_on_the_page() {
     assert!(
         errors.iter().any(|e| e.starts_with("render:")),
         "a failed render must be reported on the page, got JS errors: {errors:?}"
+    );
+}
+
+/// The rendering switches use the distribution's own key names.
+///
+/// They were `enableScreenshots` / `enableConsoleLog` / `flattenIframes`, none of which the
+/// original writes, so a real profile's screenshot and console-log settings were silently
+/// dropped: measured, a RENDER crawl with `allowRenderScreenShots` produced no screenshot at all.
+#[test]
+fn the_distribution_rendering_keys_are_honoured() {
+    let load = |json: &str| {
+        let mut cfg = SpiderConfig::default();
+        let value: serde_json::Value = serde_json::from_str(json).expect("json");
+        // Through the profile loader, which is the path a saved `.seospider` file takes.
+        cfg.merge_config_file("fixture", &value).expect("merge");
+        cfg
+    };
+
+    let on = load(
+        r#"{"crawlConfig":{"crawlerMode":"RENDER","allowRenderScreenShots":true,
+           "storeChromeConsoleLog":true,"flattenShadowDomHtml":true,"flattenIframeHtml":true}}"#,
+    );
+    assert!(on.enable_screenshots, "allowRenderScreenShots was dropped");
+    assert!(on.enable_console_log, "storeChromeConsoleLog was dropped");
+    assert!(
+        on.flatten_shadow_dom_html,
+        "flattenShadowDomHtml was dropped"
+    );
+    assert!(on.flatten_iframes, "flattenIframeHtml was dropped");
+
+    let off = load(r#"{"crawlConfig":{"allowRenderScreenShots":false}}"#);
+    assert!(!off.enable_screenshots, "the default must be off");
+
+    // The distribution's `flattenIframeHtml` nests inside `flattenShadowDomHtml`, and its value
+    // alone must not turn iframe flattening on.
+    let nested = load(r#"{"crawlConfig":{"flattenIframeHtml":true,"flattenShadowDomHtml":false}}"#);
+    assert!(nested.flatten_iframes, "the flag itself is recorded");
+    assert!(!nested.flatten_shadow_dom_html, "the parent stays off");
+}
+
+/// A render with screenshots on must produce a screenshot, and only a real page error counts.
+///
+/// Two faults met here. `--dump-dom` and `--screenshot` cannot run in one Chrome invocation
+/// (measured: asking for both produced no DOM and no PNG), so the screenshot switch silently
+/// produced nothing. And Chrome's own process stderr - `CVDisplayLinkCreateWithCGDisplay failed`
+/// on a headless Mac - was collected as the page's JavaScript errors, which flagged
+/// `JAVASCRIPT_PAGES_WITH_JS_ERRORS` on a page containing no script.
+///
+/// Skipped when no browser is installed, like the other render tests.
+#[tokio::test]
+async fn a_screenshot_render_produces_a_png_and_no_phantom_js_errors() {
+    if sfcore::render::find_browser().is_none() {
+        eprintln!("SKIPPED: no Chrome/Chromium binary");
+        return;
+    }
+    let _serial = ENV_LOCK.lock().await;
+    let url = serve(PAGE).await;
+    let cfg = SpiderConfig {
+        start_urls: vec![url.clone()],
+        threads: 1,
+        crawler_mode: CrawlerMode::Render,
+        enable_screenshots: true,
+        enable_console_log: true,
+        ..SpiderConfig::default()
+    };
+    let crawl = crawl::run(cfg, CrawlMode::Spider, None).await;
+    let page = crawl.pages.first().expect("a page");
+
+    // The one-shot `--dump-dom` path is the one that read Chrome's stderr, and it is still
+    // reachable with `resizeToContent` and screenshots both off. It must not report a page error
+    // either.
+    let plain = crawl::run(
+        SpiderConfig {
+            start_urls: vec![url.clone()],
+            threads: 1,
+            crawler_mode: CrawlerMode::Render,
+            enable_screenshots: false,
+            enable_console_log: true,
+            ..SpiderConfig::default()
+        },
+        CrawlMode::Spider,
+        None,
+    )
+    .await;
+    let plain_js = plain.pages[0]
+        .js
+        .as_ref()
+        .expect("the dump-dom render recorded JavaScript state");
+    assert!(
+        plain_js.errors.is_empty(),
+        "the --dump-dom path turned browser stderr into page errors: {:?}",
+        plain_js.errors
+    );
+
+    let js = page
+        .js
+        .as_ref()
+        .expect("the render recorded JavaScript state");
+    assert!(
+        js.screenshot.as_deref().is_some_and(|s| !s.is_empty()),
+        "allowRenderScreenShots produced no screenshot"
+    );
+    assert!(
+        js.errors.is_empty(),
+        "the page has no script, so it cannot have JavaScript errors: {:?}",
+        js.errors
+    );
+    assert!(
+        !page
+            .issues
+            .iter()
+            .any(|i| i == "JAVASCRIPT_PAGES_WITH_JS_ERRORS"),
+        "a browser's own stderr must not flag the page: {:?}",
+        page.issues
     );
 }
