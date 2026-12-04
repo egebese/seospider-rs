@@ -2,7 +2,7 @@
 //! images, forms and structured data it reports.
 
 use crate::content;
-use crate::model::{FormInfo, HreflangEntry, ImageRow, JsInfo, SocialMeta};
+use crate::model::{FormInfo, HreflangEntry, ImageRow, JsInfo, LanguageError, SocialMeta};
 use crate::urls;
 use scraper::{Html, Selector};
 use std::collections::{BTreeMap, BTreeSet};
@@ -148,6 +148,10 @@ pub struct Extraction {
     pub iframes_missing_title: u32,
     pub iframe_count: u32,
     pub microdata: Vec<(String, Vec<String>)>,
+    pub spelling_errors: u32,
+    pub grammar_errors: u32,
+    pub language_errors: Vec<LanguageError>,
+    pub checked_language: Option<String>,
     /// Lowercased opening tags present in the *served* markup.
     pub source_missing: Vec<String>,
     pub source_head_count: u32,

@@ -305,6 +305,20 @@ pub async fn run(cfg: SpiderConfig, mode: CrawlMode, progress: Option<ProgressFn
                                         ex.set_js(js);
                                     }
                                 }
+                                if cfg.spelling_and_grammar_active() {
+                                    let outcome = crate::spelling::check_page(
+                                        &ex.titles,
+                                        &ex.meta_descriptions,
+                                        &ex.text,
+                                        ex.html_lang.as_deref(),
+                                        &cfg,
+                                    )
+                                    .await;
+                                    ex.spelling_errors = outcome.spelling_errors;
+                                    ex.grammar_errors = outcome.grammar_errors;
+                                    ex.language_errors = outcome.errors;
+                                    ex.checked_language = Some(outcome.language);
+                                }
                                 Some(ex)
                             } else {
                                 None
@@ -1624,9 +1638,14 @@ fn apply_extraction(
         page.words_per_sentence = Some(words / crate::content::sentence_count(&ex.text) as f64);
     }
     page.lorem_ipsum_count = crate::content::lorem_ipsum_count(&ex.text);
+    page.spelling_errors = ex.spelling_errors;
+    page.grammar_errors = ex.grammar_errors;
+    page.total_language_errors = ex.spelling_errors.saturating_add(ex.grammar_errors);
+    page.language_errors = ex.language_errors.clone();
     page.language = Some(
         ex.html_lang
             .clone()
+            .or_else(|| ex.checked_language.clone())
             .unwrap_or_else(|| "unknown".to_string()),
     );
     if hashes(cfg) || cfg.enable_near_duplicates {

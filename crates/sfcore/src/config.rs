@@ -55,6 +55,191 @@ pub enum SpellingGrammarMode {
     Manual,
 }
 
+/// `IgnoreWordsConfig`: words and phrases the spell check accepts, one per line,
+/// keyed by the language code a page is checked in (`languageModeData`).
+/// Case-sensitive, except that a lowercase word also accepts its capitalised form.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IgnoreWordsConfig {
+    #[serde(rename = "ignoreWords")]
+    pub ignore_words: BTreeMap<String, String>,
+}
+
+impl<'de> Deserialize<'de> for IgnoreWordsConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let mut map = BTreeMap::new();
+        match value {
+            serde_json::Value::Object(obj) => {
+                // Distribution shape: `{"ignoreWords": {"en-US": "foo\nbar"}}` (or `"ignore_words"`).
+                let inner = obj
+                    .get("ignoreWords")
+                    .or_else(|| obj.get("ignore_words"))
+                    .and_then(|v| v.as_object());
+                let source = inner.unwrap_or(&obj);
+                for (lang, val) in source {
+                    if let Some(s) = val.as_str() {
+                        map.insert(lang.clone(), s.to_string());
+                    } else if let Some(arr) = val.as_array() {
+                        let joined = arr
+                            .iter()
+                            .filter_map(|v| v.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        map.insert(lang.clone(), joined);
+                    }
+                }
+            }
+            serde_json::Value::Array(arr) => {
+                let joined = arr
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if !joined.is_empty() {
+                    map.insert("*".into(), joined);
+                }
+            }
+            serde_json::Value::String(s) if !s.is_empty() => {
+                map.insert("*".into(), s);
+            }
+            _ => {}
+        }
+        Ok(Self { ignore_words: map })
+    }
+}
+
+impl IgnoreWordsConfig {
+    /// True if `word` is accepted for `language`.
+    ///
+    /// Matches `IgnoreWordsConfig.java`: case-sensitive, except that an all-lowercase
+    /// entry also accepts its capitalised form (first character uppercased).
+    pub fn ignores(&self, language: &str, word: &str) -> bool {
+        if self.ignore_words.is_empty() || word.is_empty() {
+            return false;
+        }
+        let lang_lower = language.to_ascii_lowercase().replace('_', "-");
+        let base_lang = lang_lower.split('-').next().unwrap_or(&lang_lower);
+        for (key, lines) in &self.ignore_words {
+            let key_norm = key.to_ascii_lowercase().replace('_', "-");
+            let applies = key == "*" || key_norm == lang_lower || key_norm == base_lang;
+            if !applies {
+                continue;
+            }
+            for entry in lines.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                if word == entry {
+                    return true;
+                }
+                if entry.chars().all(|c| !c.is_uppercase()) && is_capitalised_form(word, entry) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+fn is_capitalised_form(word: &str, lower_entry: &str) -> bool {
+    let mut w_chars = word.chars();
+    let mut e_chars = lower_entry.chars();
+    let (Some(wf), Some(ef)) = (w_chars.next(), e_chars.next()) else {
+        return false;
+    };
+    let expected_first: String = ef.to_uppercase().collect();
+    if wf.to_string() != expected_first {
+        return false;
+    }
+    w_chars.as_str() == e_chars.as_str()
+}
+
+/// `LanguageModeData`: `AUTO` uses each page's `<html lang>` (falling back to `languageCode`);
+/// `MANUAL` checks every page in `languageCode`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LanguageModeData {
+    pub language_mode: SpellingGrammarMode,
+    pub language_code: String,
+}
+
+impl Default for LanguageModeData {
+    fn default() -> Self {
+        Self {
+            language_mode: SpellingGrammarMode::Auto,
+            language_code: "en-US".into(),
+        }
+    }
+}
+
+/// `LanguageToolConfig`: spelling and grammar settings (`languageToolConfig`).
+/// Both `spellCheckEnabled` and `grammarCheckEnabled` are off by default.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LanguageToolConfig {
+    pub spell_check_enabled: bool,
+    pub grammar_check_enabled: bool,
+    pub ignore_words: IgnoreWordsConfig,
+    pub disabled_grammar_rules: BTreeMap<String, Vec<String>>,
+    pub language_mode_data: LanguageModeData,
+}
+
+impl Default for LanguageToolConfig {
+    fn default() -> Self {
+        let mut disabled = BTreeMap::new();
+        disabled.insert(
+            "en-GB".into(),
+            vec![
+                "OXFORD_SPELLING_GRAM".into(),
+                "OXFORD_SPELLING_Z_NOT_S".into(),
+            ],
+        );
+        Self {
+            spell_check_enabled: false,
+            grammar_check_enabled: false,
+            ignore_words: IgnoreWordsConfig::default(),
+            disabled_grammar_rules: disabled,
+            language_mode_data: LanguageModeData::default(),
+        }
+    }
+}
+
+impl LanguageToolConfig {
+    /// True if `rule_id` is disabled for `language` (checks exact language, base language, and `*`).
+    pub fn is_rule_disabled(&self, language: &str, rule_id: &str) -> bool {
+        let lang_lower = language.to_ascii_lowercase().replace('_', "-");
+        let base_lang = lang_lower.split('-').next().unwrap_or(&lang_lower);
+        for (key, rules) in &self.disabled_grammar_rules {
+            let key_norm = key.to_ascii_lowercase().replace('_', "-");
+            if (key == "*" || key_norm == lang_lower || key_norm == base_lang)
+                && rules.iter().any(|r| r.eq_ignore_ascii_case(rule_id))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// All disabled rule IDs applicable to `language`.
+    pub fn disabled_rules_for(&self, language: &str) -> Vec<String> {
+        let lang_lower = language.to_ascii_lowercase().replace('_', "-");
+        let base_lang = lang_lower.split('-').next().unwrap_or(&lang_lower);
+        let mut out = Vec::new();
+        for (key, rules) in &self.disabled_grammar_rules {
+            let key_norm = key.to_ascii_lowercase().replace('_', "-");
+            if key == "*" || key_norm == lang_lower || key_norm == base_lang {
+                for r in rules {
+                    if !out.contains(r) {
+                        out.push(r.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum StorageMode {
@@ -609,6 +794,8 @@ pub struct SpiderConfig {
     pub green_web_host: bool,
     pub spelling_and_grammar_mode: SpellingGrammarMode,
     pub spelling_and_grammar_language: String,
+    #[serde(rename = "languageToolConfig")]
+    pub language_tool_config: LanguageToolConfig,
 
     // ---------- preferences ----------
     // Thresholds the distribution does not expose as settings live in
@@ -816,6 +1003,7 @@ impl Default for SpiderConfig {
             green_web_host: false,
             spelling_and_grammar_mode: SpellingGrammarMode::Disabled,
             spelling_and_grammar_language: "en".into(),
+            language_tool_config: LanguageToolConfig::default(),
 
             max_url_length_chars: 115,
             low_content_word_count: 200,
@@ -1027,6 +1215,7 @@ pub fn category_keys(category: &str) -> Vec<String> {
             "nearDuplicate",
             "onlyIndexableForDuplicates",
             "spelling",
+            "languageToolConfig",
             "includeHiddenContent",
         ],
         "preferences" => &[
@@ -1133,7 +1322,7 @@ impl SpiderConfig {
         // A profile written by the original has a `configVersion` and one object per section.
         // Keying the shape off `crawlConfig` alone refused a file that configured only custom
         // rules or another section, and then read none of them.
-        const SECTIONS: [&str; 17] = [
+        const SECTIONS: [&str; 18] = [
             "crawlConfig",
             "internalUrlConfig",
             "customExtractionConfig",
@@ -1151,6 +1340,7 @@ impl SpiderConfig {
             "filterWatermarkConfig",
             "linksFilterConfig",
             "urlRewritingConfig",
+            "languageToolConfig",
         ];
         let state =
             map.contains_key("configVersion") || SECTIONS.iter().any(|s| map.contains_key(*s));
@@ -1276,6 +1466,12 @@ impl SpiderConfig {
                 serde_json::Value::Object(rw.clone()),
             );
         }
+        if let Some(lt) = map.get("languageToolConfig").and_then(|v| v.as_object()) {
+            section.insert(
+                "languageToolConfig".into(),
+                serde_json::Value::Object(lt.clone()),
+            );
+        }
 
         let mut custom: Vec<(&str, serde_json::Value)> = Vec::new();
         if let Some(v) = custom_list("customExtractionConfig", "filters") {
@@ -1388,6 +1584,33 @@ impl SpiderConfig {
             }
             Err(e) => Err(format!("invalid configuration: {e}")),
         }
+    }
+
+    /// Whether spelling checking is enabled for crawled HTML pages.
+    pub fn spell_check_active(&self) -> bool {
+        if self.language_tool_config.spell_check_enabled
+            || self.language_tool_config.grammar_check_enabled
+        {
+            self.language_tool_config.spell_check_enabled
+        } else {
+            self.spelling_and_grammar_mode != SpellingGrammarMode::Disabled
+        }
+    }
+
+    /// Whether grammar checking is enabled for crawled HTML pages.
+    pub fn grammar_check_active(&self) -> bool {
+        if self.language_tool_config.spell_check_enabled
+            || self.language_tool_config.grammar_check_enabled
+        {
+            self.language_tool_config.grammar_check_enabled
+        } else {
+            self.spelling_and_grammar_mode != SpellingGrammarMode::Disabled
+        }
+    }
+
+    /// Whether either spelling or grammar checking is enabled.
+    pub fn spelling_and_grammar_active(&self) -> bool {
+        self.spell_check_active() || self.grammar_check_active()
     }
 
     /// Whether an issue filter key is suppressed by `issueOverrides`.

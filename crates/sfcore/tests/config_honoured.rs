@@ -2029,6 +2029,27 @@ fn spider_config_defaults_match_distribution_constructors() {
     assert!(!d.url_rewriting.convert_to_https);
     assert_eq!(d.url_rewriting.www_mode, AddRemoveMode::AsLinked);
     assert_eq!(d.url_rewriting.trailing_slash_mode, AddRemoveMode::AsLinked);
+
+    // --- LanguageToolConfig ---
+    assert!(!d.language_tool_config.spell_check_enabled);
+    assert!(!d.language_tool_config.grammar_check_enabled);
+    assert!(!d.spelling_and_grammar_active());
+    assert!(d.language_tool_config.ignore_words.ignore_words.is_empty());
+    assert_eq!(
+        d.language_tool_config.disabled_grammar_rules.get("en-GB"),
+        Some(&vec![
+            "OXFORD_SPELLING_GRAM".to_string(),
+            "OXFORD_SPELLING_Z_NOT_S".to_string(),
+        ])
+    );
+    assert_eq!(
+        d.language_tool_config.language_mode_data.language_mode,
+        sfcore::config::SpellingGrammarMode::Auto
+    );
+    assert_eq!(
+        d.language_tool_config.language_mode_data.language_code,
+        "en-US"
+    );
 }
 
 #[test]

@@ -527,3 +527,72 @@ fn cli_does_not_clobber_config_booleans_and_honours_database_path() {
         "respectNoindex from --config was clobbered by omitted --respect-noindex"
     );
 }
+
+#[test]
+fn cli_spelling_flag_populates_language_errors_and_reports() {
+    let dir = sfcore::tempdir::TempDir::new("cli-spelling");
+    let base = serve_pages(vec![
+        (
+            "/",
+            r#"<!doctype html><html lang="en-US"><head><title>Home Page</title></head>
+               <body><p>Welcome to our site.</p>
+               <a href="/bad">Bad Page</a></body></html>"#,
+        ),
+        (
+            "/bad",
+            r#"<!doctype html><html lang="en-US"><head><title>Welcme Home</title></head>
+               <body><p>We recieve orders and saw a apple on the the desk.</p></body></html>"#,
+        ),
+    ]);
+
+    let out = dir.join("out");
+    let run = Command::new(binary())
+        .args([
+            "--crawl",
+            &base,
+            "--spelling",
+            "--save-crawl",
+            "--output-folder",
+            &out.to_string_lossy(),
+            "--bulk-export",
+            "all_spelling_errors,all_grammar_errors",
+            "--save-report",
+            "language_error",
+        ])
+        .output()
+        .expect("run sf --spelling");
+    assert!(
+        run.status.success(),
+        "sf --spelling failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    let crawl = sfcore::store::load_crawl_file(&out.join("crawl.json.gz")).expect("load crawl");
+    let bad = crawl
+        .by_url(&format!("{base}bad"))
+        .expect("/bad page must be crawled");
+    assert_eq!(bad.spelling_errors, 2, "errors: {:?}", bad.language_errors);
+    assert_eq!(bad.grammar_errors, 2, "errors: {:?}", bad.language_errors);
+    assert!(bad
+        .issues
+        .iter()
+        .any(|i| i == "CONTENT_LANGUAGE_ERRORS_MISSPELT"));
+    assert!(bad
+        .issues
+        .iter()
+        .any(|i| i == "CONTENT_LANGUAGE_ERRORS_GRAMMAR"));
+
+    let spelling_csv = std::fs::read_to_string(out.join("all_spelling_errors.csv"))
+        .expect("all_spelling_errors.csv");
+    assert!(spelling_csv.contains("/bad"));
+    assert!(spelling_csv.contains("recieve -> receive"));
+
+    let grammar_csv = std::fs::read_to_string(out.join("all_grammar_errors.csv"))
+        .expect("all_grammar_errors.csv");
+    assert!(grammar_csv.contains("/bad"));
+    assert!(grammar_csv.contains("EN_A_VS_AN"));
+
+    let report_csv =
+        std::fs::read_to_string(out.join("language_error.csv")).expect("language_error.csv");
+    assert!(report_csv.contains(&format!("{base}bad,2,2,4,en-US")));
+}

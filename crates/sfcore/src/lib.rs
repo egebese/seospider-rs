@@ -27,6 +27,7 @@ pub mod segments;
 pub mod sheets;
 pub mod sitemap;
 pub mod spec;
+pub mod spelling;
 pub mod store;
 pub mod tempdir;
 pub mod urls;

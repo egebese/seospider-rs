@@ -1872,22 +1872,68 @@ pub fn bulk_rows(crawl: &Crawl, cfg: &SpiderConfig, name: &str) -> Result<Report
             (cols, rows)
         }
         "all_spelling_errors" => {
-            let cols = vec!["Address".into(), "Spelling Errors".into()];
+            let cols = vec![
+                "Address".into(),
+                "Spelling Errors".into(),
+                "Language".into(),
+                "Errors".into(),
+            ];
             let rows = crawl
                 .pages
                 .iter()
                 .filter(|p| p.spelling_errors > 0)
-                .map(|p| vec![p.address.clone(), p.spelling_errors.to_string()])
+                .map(|p| {
+                    let details = p
+                        .language_errors
+                        .iter()
+                        .filter(|e| e.kind == crate::model::LanguageErrorKind::Spelling)
+                        .map(|e| match &e.suggestion {
+                            Some(s) => format!("{} -> {} ({})", e.text, s, e.source),
+                            None => format!("{} ({})", e.text, e.source),
+                        })
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    vec![
+                        p.address.clone(),
+                        p.spelling_errors.to_string(),
+                        p.language.clone().unwrap_or_default(),
+                        details,
+                    ]
+                })
                 .collect();
             (cols, rows)
         }
         "all_grammar_errors" => {
-            let cols = vec!["Address".into(), "Grammar Errors".into()];
+            let cols = vec![
+                "Address".into(),
+                "Grammar Errors".into(),
+                "Language".into(),
+                "Errors".into(),
+            ];
             let rows = crawl
                 .pages
                 .iter()
                 .filter(|p| p.grammar_errors > 0)
-                .map(|p| vec![p.address.clone(), p.grammar_errors.to_string()])
+                .map(|p| {
+                    let details = p
+                        .language_errors
+                        .iter()
+                        .filter(|e| e.kind == crate::model::LanguageErrorKind::Grammar)
+                        .map(|e| match &e.suggestion {
+                            Some(s) => {
+                                format!("{} -> {} [{}] ({})", e.text, s, e.rule_id, e.source)
+                            }
+                            None => format!("{} [{}] ({})", e.text, e.rule_id, e.source),
+                        })
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    vec![
+                        p.address.clone(),
+                        p.grammar_errors.to_string(),
+                        p.language.clone().unwrap_or_default(),
+                        details,
+                    ]
+                })
                 .collect();
             (cols, rows)
         }

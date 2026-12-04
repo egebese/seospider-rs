@@ -249,6 +249,26 @@ pub struct AiRow {
     pub relevance_score: Option<f64>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LanguageErrorKind {
+    Spelling,
+    Grammar,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageError {
+    pub kind: LanguageErrorKind,
+    pub rule_id: String,
+    pub text: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+    /// Page area where the error appeared: `"Title"`, `"Meta Description"`, or `"Content"`.
+    pub source: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Page {
@@ -344,6 +364,8 @@ pub struct Page {
     pub spelling_errors: u32,
     pub grammar_errors: u32,
     pub total_language_errors: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub language_errors: Vec<LanguageError>,
     pub language: Option<String>,
     // links
     pub unique_inlinks: u32,
@@ -520,6 +542,7 @@ impl Page {
             spelling_errors: 0,
             grammar_errors: 0,
             total_language_errors: 0,
+            language_errors: Vec::new(),
             language: None,
             unique_inlinks: 0,
             unique_js_inlinks: 0,
