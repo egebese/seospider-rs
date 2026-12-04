@@ -741,9 +741,13 @@ impl Default for SpiderConfig {
             crawl_per_depth_limit: 10_000,
             limit_per_subdomain: false,
             per_subdomain_limit: 1_000,
-            max_url_length: 5_000,
+            // Constructor defaults in `SpiderCrawlConfig` (25.2.0): `mMaxURLLength = 10000`,
+            // `mMaxPageSizeBytes = 50_000_000`, `mMaxRedirects = 10` (the legacy Java `readObject`
+            // fallback was 5 for pre-upgrade binary profiles, while fresh configs default to 10),
+            // `mMaxLinks = 10000`.
+            max_url_length: 10_000,
             max_page_size_bytes: 50_000_000,
-            max_redirects_to_follow: 5,
+            max_redirects_to_follow: 10,
             max_links_per_url: 10_000,
 
             threads: 5,

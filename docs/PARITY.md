@@ -1076,6 +1076,11 @@ a fixture exposed:
     immediately, retrying only when stderr indicates a bind conflict (`hash_rendered` dropped
     from ~96s to ~1.4s).
 
+68. `SpiderConfig::default()` diverged from `SpiderCrawlConfig`'s constructor on `maxURLLength`
+    (`5_000` vs `10_000`) and `maxRedirects` (`5` vs `10`; `5` was only the Java `readObject`
+    fallback for legacy binary profiles). Both now match the 25.2.0 constructor defaults
+    (`10_000` and `10`), and `config_honoured` asserts the default limits explicitly.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The

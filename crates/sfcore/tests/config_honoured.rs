@@ -1420,6 +1420,11 @@ fn distribution_config_keys_sections_and_aliases_all_land() {
     });
 
     let mut cfg = SpiderConfig::default();
+    assert_eq!(cfg.max_url_length, 10_000);
+    assert_eq!(cfg.max_page_size_bytes, 50_000_000);
+    assert_eq!(cfg.max_redirects_to_follow, 10);
+    assert_eq!(cfg.max_links_per_url, 10_000);
+    assert_eq!(cfg.threads, 5);
     cfg.merge_config_file("profile.seospiderconfig", &profile)
         .expect("real profile loads");
 
