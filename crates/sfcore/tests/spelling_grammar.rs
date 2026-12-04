@@ -1369,3 +1369,85 @@ async fn duplicate_titles_and_meta_descriptions_only_check_primary_values() {
         ]
     );
 }
+
+#[tokio::test]
+async fn languagetool_utf16_offsets_with_emojis_extract_exact_text_and_respect_ignore_words() {
+    // LanguageTool's /v2/check serializes Java RuleMatch.getFromPos()/getToPos(),
+    // which are UTF-16 code-unit offsets and lengths (each astral emoji = 2 units).
+    let lt_app = Router::new().route(
+        "/v2/check",
+        post(|Form(params): Form<HashMap<String, String>>| async move {
+            let text = params.get("text").cloned().unwrap_or_default();
+            let mut matches = Vec::new();
+            for (typo, replacement) in [("recieve", "receive"), ("seperate", "separate")] {
+                if let Some(byte_pos) = text.find(typo) {
+                    let utf16_offset = text[..byte_pos].encode_utf16().count();
+                    let utf16_len = typo.encode_utf16().count();
+                    matches.push(serde_json::json!({
+                        "message": "Possible spelling mistake found.",
+                        "offset": utf16_offset,
+                        "length": utf16_len,
+                        "replacements": [{ "value": replacement }],
+                        "rule": {
+                            "id": "MORFOLOGIK_RULE_EN_US",
+                            "issueType": "misspelling",
+                            "category": { "id": "TYPOS" }
+                        }
+                    }));
+                }
+            }
+            Json(serde_json::json!({ "matches": matches }))
+        }),
+    );
+    let lt_url = serve(lt_app).await;
+
+    // Two astral emojis (🚀🔥 = 4 UTF-16 units, 2 Unicode scalars) precede both typos,
+    // plus an astral emoji in the title. With scalar-based slicing, `recieve` would slice
+    // two characters too far right ("cieve an"), breaking both `error.text` and `ignore_words`.
+    let site_app = Router::new().route(
+        "/",
+        get(|| async {
+            Html(
+                r#"<!doctype html><html lang="en-US"><head>
+<title>🎉 Launch recieve</title>
+</head><body>
+<p>🚀🔥 We recieve updates and keep seperate logs.</p>
+</body></html>"#,
+            )
+        }),
+    );
+    let base = serve(site_app).await;
+
+    let mut cfg = SpiderConfig {
+        start_urls: vec![base.clone()],
+        ..Default::default()
+    };
+    cfg.language_tool_config.spell_check_enabled = true;
+    cfg.language_tool_config.grammar_check_enabled = false;
+    cfg.language_tool_config.server_url = Some(lt_url);
+    cfg.language_tool_config
+        .ignore_words
+        .ignore_words
+        .insert("en-US".into(), "recieve".into());
+
+    let c = crawl::run(cfg, CrawlMode::Spider, None).await;
+    assert!(c.errors.is_empty(), "errors: {:?}", c.errors);
+    let page = c.by_url(&format!("{base}/")).expect("home page");
+
+    // `recieve` after `🎉` (Title) and after `🚀🔥` (Content) must both be extracted as
+    // `"recieve"` and suppressed by `ignore_words`; only `seperate` remains with exact text.
+    assert_eq!(
+        page.spelling_errors,
+        Some(1),
+        "errors: {:?}",
+        page.language_errors
+    );
+    assert_eq!(page.total_language_errors, Some(1));
+    assert_eq!(page.language_errors.len(), 1);
+    assert_eq!(page.language_errors[0].source, "Content");
+    assert_eq!(page.language_errors[0].text, "seperate");
+    assert_eq!(
+        page.language_errors[0].suggestion.as_deref(),
+        Some("separate")
+    );
+}

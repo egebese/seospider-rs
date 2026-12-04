@@ -472,7 +472,7 @@ async fn check_via_languagetool(
             if segment_errors.is_capped() {
                 break;
             }
-            let matched = slice_by_chars(text, m.offset, m.length);
+            let matched = slice_by_utf16(text, m.offset, m.length);
             let is_spelling = m.rule.issue_type.eq_ignore_ascii_case("misspelling")
                 || m.rule.category.id.eq_ignore_ascii_case("TYPOS")
                 || m.rule.id.starts_with("MORFOLOGIK_RULE")
@@ -542,8 +542,54 @@ async fn check_via_languagetool(
     Ok(outcome)
 }
 
-fn slice_by_chars(text: &str, offset: usize, length: usize) -> String {
-    text.chars().skip(offset).take(length).collect()
+/// Slices `text` using Java UTF-16 code-unit `offset` and `length`, matching
+/// LanguageTool's `/v2/check` JSON (`RuleMatch.getFromPos()` / `getToPos()`).
+///
+/// Any astral Unicode character (U+10000..=U+10FFFF, e.g. emoji) occupies 2
+/// UTF-16 code units in Java strings. If a malformed offset or end index lands
+/// strictly inside a surrogate pair, the boundary is clamped cleanly to valid
+/// UTF-8 scalar boundaries without panicking.
+fn slice_by_utf16(text: &str, offset: usize, length: usize) -> String {
+    if length == 0 {
+        return String::new();
+    }
+    let end_u16 = offset.saturating_add(length);
+    let mut u16_pos = 0usize;
+    let mut start_byte: Option<usize> = None;
+    let mut end_byte: Option<usize> = None;
+
+    for (byte_idx, ch) in text.char_indices() {
+        let ch_u16 = ch.len_utf16();
+        let next_u16 = u16_pos + ch_u16;
+
+        if start_byte.is_none() && next_u16 > offset {
+            start_byte = Some(if u16_pos < offset {
+                byte_idx + ch.len_utf8()
+            } else {
+                byte_idx
+            });
+        }
+
+        if next_u16 >= end_u16 {
+            end_byte = Some(if end_u16 < next_u16 {
+                byte_idx
+            } else {
+                byte_idx + ch.len_utf8()
+            });
+            break;
+        }
+
+        u16_pos = next_u16;
+    }
+
+    let Some(start) = start_byte else {
+        return String::new();
+    };
+    let end = end_byte.unwrap_or(text.len());
+    if start >= end {
+        return String::new();
+    }
+    text[start..end].to_string()
 }
 
 // ============================================================================
@@ -2065,5 +2111,39 @@ mod tests {
             res.errors
         );
         assert_eq!(res.errors[0].rule_id, "ENGLISH_WORD_REPEAT_RULE");
+    }
+
+    #[test]
+    fn slice_by_utf16_handles_astral_chars_and_boundaries() {
+        // Pure ASCII
+        assert_eq!(slice_by_utf16("hello world", 6, 5), "world");
+        assert_eq!(slice_by_utf16("hello", 0, 0), "");
+
+        // Astral emoji before match: '🚀' = 2 UTF-16 code units, ' ' = 1 -> "recieve" starts at 3.
+        let text = "🚀 recieve";
+        assert_eq!(slice_by_utf16(text, 3, 7), "recieve");
+
+        // Multiple astral chars + BMP non-ASCII ('é' = 1 UTF-16 unit, '中' = 1 UTF-16 unit).
+        let mixed = "🚀🔥 café 中文 seperate!";
+        let byte_pos = mixed.find("seperate").unwrap();
+        let u16_off = mixed[..byte_pos].encode_utf16().count();
+        let u16_len = "seperate".encode_utf16().count();
+        assert_eq!(slice_by_utf16(mixed, u16_off, u16_len), "seperate");
+
+        // Match containing or equal to an astral char.
+        assert_eq!(slice_by_utf16("a🚀b", 1, 2), "🚀");
+        assert_eq!(slice_by_utf16("a🚀b", 0, 4), "a🚀b");
+
+        // Mid-surrogate boundaries must never panic and clamp to valid scalar boundaries.
+        assert_eq!(slice_by_utf16("🚀abc", 1, 3), "ab");
+        assert_eq!(slice_by_utf16("🚀", 0, 1), "");
+        assert_eq!(slice_by_utf16("🚀", 1, 1), "");
+        assert_eq!(slice_by_utf16("a🚀b", 0, 2), "a");
+
+        // Out-of-bounds and saturating overflow.
+        assert_eq!(slice_by_utf16("🚀ab", 2, 100), "ab");
+        assert_eq!(slice_by_utf16("🚀ab", 10, 2), "");
+        assert_eq!(slice_by_utf16("🚀ab", usize::MAX, 5), "");
+        assert_eq!(slice_by_utf16("🚀ab", 0, usize::MAX), "🚀ab");
     }
 }
