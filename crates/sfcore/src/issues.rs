@@ -25,6 +25,9 @@ struct PageSnap {
 struct Ctx {
     snaps: Vec<PageSnap>,
     inlinks: HashMap<String, Vec<LinkRow>>,
+    /// URLs with at least one hyperlink pointing at them. `inlinks` also holds stylesheets,
+    /// images and PDFs, which are inlinks for the count but not what "unlinked" means.
+    hyperlink_targets: std::collections::HashSet<String>,
     outlinks: HashMap<String, Vec<LinkRow>>,
     pages: HashMap<String, usize>,
     title_counts: HashMap<String, usize>,
@@ -94,14 +97,21 @@ fn severity_filters(issues: &[String]) -> Vec<String> {
 }
 
 fn build_ctx(crawl: &Crawl, cfg: SpiderConfig) -> Ctx {
+    let mut hyperlink_targets: std::collections::HashSet<String> = Default::default();
     let mut inlinks: HashMap<String, Vec<LinkRow>> = HashMap::new();
     let mut outlinks: HashMap<String, Vec<LinkRow>> = HashMap::new();
+    // Every link type counts. Restricting this to `Hyperlink` left a stylesheet, image or PDF
+    // with two inlinks reporting zero, because its links are `CSS`/`Image`/`PDF`:
+    // `style.css` had two CSS links pointing at it and `unique_inlinks` was 0.
     for l in &crawl.links {
-        if l.link_type_eq_hyperlink() || l.link_type == "Hyperlink" || l.link_type == "Uncrawlable"
-        {
-            inlinks.entry(l.to.clone()).or_default().push(l.clone());
-            outlinks.entry(l.from.clone()).or_default().push(l.clone());
+        if l.to.is_empty() {
+            continue;
         }
+        if l.link_type == "Hyperlink" || l.link_type == "Uncrawlable" {
+            hyperlink_targets.insert(l.to.clone());
+        }
+        inlinks.entry(l.to.clone()).or_default().push(l.clone());
+        outlinks.entry(l.from.clone()).or_default().push(l.clone());
     }
     let mut pages = HashMap::new();
     let mut title_counts = HashMap::new();
@@ -254,6 +264,7 @@ fn build_ctx(crawl: &Crawl, cfg: SpiderConfig) -> Ctx {
     Ctx {
         snaps,
         inlinks,
+        hyperlink_targets,
         outlinks,
         pages,
         title_counts,
@@ -272,12 +283,6 @@ fn build_ctx(crawl: &Crawl, cfg: SpiderConfig) -> Ctx {
         hreflang_of,
         near_dup,
         cfg,
-    }
-}
-
-impl LinkRow {
-    fn link_type_eq_hyperlink(&self) -> bool {
-        self.link_type == "Hyperlink"
     }
 }
 
@@ -919,9 +924,7 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
             "CANONICALS_UNLINKED",
             target
                 .as_ref()
-                .map(|t| {
-                    t != &page.address && ctx.inlinks.get(t).map(|v| v.is_empty()).unwrap_or(true)
-                })
+                .map(|t| t != &page.address && !ctx.hyperlink_targets.contains(t))
                 .unwrap_or(false),
         );
     }
@@ -944,6 +947,9 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
                     if !(200..300).contains(&tp.status_code) {
                         non_200 = true;
                     }
+                    // "URLs contained in rel=next/prev are not linked to across the website":
+                    // any link to the target counts here, which is the inlink count itself.
+                    // `NOT_IN_ANCHOR` below is the narrower question, about a hyperlink.
                     if tp.unique_inlinks == 0 {
                         unlinked = true;
                     }
@@ -951,12 +957,16 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
                         non_indexable = true;
                     }
                 }
+                // "Not in anchor" is about a hyperlink: a stylesheet or image pointing at the
+                // paginated URL does not put it in an anchor.
                 let linked = ctx
                     .outlinks
                     .get(&page.address)
                     .map(|outs| {
                         outs.iter().any(|l| {
-                            resolve_against(&page.address, &l.to).as_deref() == Some(t.as_str())
+                            (l.link_type == "Hyperlink" || l.link_type == "Uncrawlable")
+                                && resolve_against(&page.address, &l.to).as_deref()
+                                    == Some(t.as_str())
                         })
                     })
                     .unwrap_or(false);
@@ -2134,9 +2144,15 @@ fn page_issues(page: &Page, ctx: &Ctx) -> Vec<String> {
         "SITEMAPS_IN_MULTIPLE_SITEMAPS",
         page.sitemap_count > 1,
     );
-    if page.discovery == crate::model::Discovery::Sitemap && page.unique_inlinks == 0 && marketing {
-        push(&mut out, "SITEMAPS_ORPHAN_URL", true);
-    }
+    push(
+        &mut out,
+        "SITEMAPS_ORPHAN_URL",
+        // "Only in a sitemap, not discovered during the crawl": a stylesheet link does not make
+        // a page discovered, so this asks about hyperlinks rather than the inlink count.
+        page.discovery == crate::model::Discovery::Sitemap
+            && !ctx.hyperlink_targets.contains(&page.address)
+            && marketing,
+    );
 
     // ---------- analytics / search console ----------
     if page.ai.is_some() && marketing {

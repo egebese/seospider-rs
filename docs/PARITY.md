@@ -483,6 +483,16 @@ These were not discoverable from the CLI surface; they needed the shipped byteco
     in the second stream gets its text. Fixture: `[/Contents [4 0 R 5 0 R]]` with the run only in
     object 5.
 
+72. **Inlinks counted hyperlinks only.** `build_ctx` put a link in the inlink map only when its
+    type was `Hyperlink` or `Uncrawlable`, so a stylesheet with two CSS links pointing at it
+    reported `Unique Inlinks = 0`, and every `unique_inlinks == 0` predicate inherited the error.
+    Measured: `style.css` had two `CSS` links to it and reported 0. Every link type counts now.
+    Two predicates that mean "no *hyperlink* points here" - `CANONICALS_UNLINKED` and
+    `PAGINATION_PAGINATION_NOT_IN_ANCHOR` - read a separate hyperlink set, so widening the count
+    did not change what those questions ask. `PAGINATION_UNLINKED_PAGINATION_URLS` keeps using the
+    count, which is what its registry description defines ("URLs contained in rel=next/prev are
+    not linked to across the website").
+
 ## Bugs the behavioural tests found
 
 Each of these passed a string-presence check while being dead, or was wrong in a way only
