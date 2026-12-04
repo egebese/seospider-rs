@@ -508,7 +508,19 @@ pub async fn render_over_devtools(
     // `Page.captureScreenshot` already passes `captureBeyondViewport: true`; what changes is the
     // layout metrics the page reports (viewport-relative CSS, lazy-loading thresholds).
     if cfg.render_window.resize_to_content {
-        let _ = resize_to_content_with(&mut target, &configured, configured.width).await;
+        // A resize that fails is a setting that did not take effect. Swallowing it here left
+        // `resizeToContent` silently faked: measured with a forced failure, the result carried no
+        // error and the engine viewport stayed at the configured 500x645, which reads exactly
+        // like a render where the setting was honoured on a short page.
+        if let Err(e) = resize_to_content_with(&mut target, &configured, configured.width).await {
+            let html = target.html().await;
+            target.close().await;
+            return RenderResult {
+                html,
+                error: Some(resize_error(&e)),
+                ..Default::default()
+            };
+        }
     }
     let actual_viewport = read_viewport(&mut target).await;
     let mut result = RenderResult {
@@ -589,6 +601,14 @@ pub async fn apply_viewport(
         )
         .await?;
     Ok(())
+}
+
+/// The message a failed `resizeToContent` becomes.
+///
+/// Named and separated so the mapping is assertable: a discarded failure made the setting
+/// silently faked, and the branch that produces it cannot be reached from a live browser.
+pub fn resize_error(cause: &str) -> String {
+    format!("resizeToContent: {cause}")
 }
 
 /// Read back the viewport the engine is using.

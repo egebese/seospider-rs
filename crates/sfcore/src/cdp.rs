@@ -311,8 +311,16 @@ impl Target {
         self.send("Page.enable", Value::Null).await?;
         self.send("Runtime.enable", Value::Null).await?;
         self.send("Log.enable", Value::Null).await.ok();
-        self.send("Page.navigate", serde_json::json!({"url": url}))
+        // `Page.navigate` answers with `errorText` when it could not reach the URL. Ignoring it
+        // made an unreachable host look like a successful render: Chrome then shows its own
+        // "this site cannot be reached" page, and that became the page's DOM with no error, so a
+        // broken crawl reported clean HTML.
+        let navigation = self
+            .send("Page.navigate", serde_json::json!({"url": url}))
             .await?;
+        if let Some(error) = navigation.get("errorText").and_then(|v| v.as_str()) {
+            return Err(format!("navigation failed: {error}"));
+        }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
         loop {
             if let Some(pos) = self.events.iter().position(|e| {

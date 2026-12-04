@@ -966,6 +966,22 @@ a fixture exposed:
     removed the tree while Chrome was still closing into it, leaving an `sf-render-*` directory
     behind. It retries the removal briefly now.
 
+52. A failed `resizeToContent` was discarded. With the failure forced, the render reported no
+    error and the engine viewport stayed at the configured 500x645 - the same evidence a resize
+    that worked on a short page leaves, so the setting could be faked silently. It is a render
+    error now, naming the setting.
+
+53. A navigation that could not be reached was reported as a successful render. `Page.navigate`
+    answers with `errorText` when it cannot reach the URL; that was ignored, so Chrome's own
+    "this site cannot be reached" page became the page's DOM with no error. Measured against the
+    discard port: `error: None`, 185 KB of HTML, and the configured viewport. The crawl now
+    records the failure.
+
+54. The screenshot test's short page could not prove the resize ran. Measured, a short page
+    reports 500x645 with `resizeToContent` both on and off; only a tall one differs (500x4016).
+    The test uses a 4,000 px fixture, asserts the unresized run stays short, and injecting a
+    short page fails it with `did not grow the viewport on a 4,000 px page: (500, 645, true)`.
+
 ## Deliberate differences
 
 - The GUI is served rather than native: `sf gui` opens a local window in your browser. The
