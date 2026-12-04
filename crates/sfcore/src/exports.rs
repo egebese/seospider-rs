@@ -1232,6 +1232,24 @@ pub fn write_rows(
 }
 
 /// Columns + rows for one tab/filter, without writing a file (used by Sheets export).
+/// The Sitemaps filters that select sitemap *files* rather than pages.
+///
+/// Routing by `stat` got this wrong in both directions: `SITEMAPS_URLS_IN_SITEMAP` is a `STAT`
+/// filter and listed the sitemap file instead of the URLs inside it, while
+/// `SITEMAPS_OVER_50K_URLS` and `SITEMAPS_OVER_50_MB` are issue filters whose subject is the
+/// file, so they were routed to pages and could never select anything. The key decides.
+const SITEMAP_FILE_FILTERS: [&str; 3] = [
+    "SITEMAPS_ALL",
+    "SITEMAPS_OVER_50K_URLS",
+    "SITEMAPS_OVER_50_MB",
+];
+
+fn sitemap_filter_selects_pages(filter_key: &str) -> bool {
+    !SITEMAP_FILE_FILTERS
+        .iter()
+        .any(|k| k.eq_ignore_ascii_case(filter_key))
+}
+
 pub fn tab_rows(
     crawl: &Crawl,
     cfg: &SpiderConfig,
@@ -1273,13 +1291,20 @@ pub fn tab_rows(
     // showed a page at all.
     let sitemap_filter_selects_pages = filter_key
         .as_deref()
-        .and_then(spec::filter)
-        .map(|f| !f.filter_key.ends_with("_ALL") && f.stat.eq_ignore_ascii_case("ISSUE"))
+        .map(sitemap_filter_selects_pages)
         .unwrap_or(false);
     if tab == "sitemaps" && !sitemap_filter_selects_pages {
+        // The two limit filters are about the file: "XML Sitemap with over 50k URLs" selects the
+        // sitemap that is over the limit, not every sitemap and not a page.
+        let wanted = |sm: &crate::model::SitemapRow| match filter_key.as_deref() {
+            Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50K_URLS") => sm.over_url_limit,
+            Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50_MB") => sm.over_size_limit,
+            _ => true,
+        };
         let rows: Vec<Vec<String>> = crawl
             .sitemaps
             .iter()
+            .filter(|sm| wanted(sm))
             .map(|sm| {
                 columns
                     .iter()
@@ -1387,13 +1412,18 @@ pub fn export_tab(
     // See `tab_rows`: the Sitemaps issue filters select pages, not sitemap files.
     let sitemap_filter_selects_pages = filter_key
         .as_deref()
-        .and_then(spec::filter)
-        .map(|f| !f.filter_key.ends_with("_ALL") && f.stat.eq_ignore_ascii_case("ISSUE"))
+        .map(sitemap_filter_selects_pages)
         .unwrap_or(false);
     let rows: Vec<Vec<String>> = if tab == "sitemaps" && !sitemap_filter_selects_pages {
+        let wanted = |sm: &crate::model::SitemapRow| match filter_key.as_deref() {
+            Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50K_URLS") => sm.over_url_limit,
+            Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50_MB") => sm.over_size_limit,
+            _ => true,
+        };
         crawl
             .sitemaps
             .iter()
+            .filter(|sm| wanted(sm))
             .map(|sm| {
                 columns
                     .iter()

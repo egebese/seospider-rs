@@ -483,13 +483,15 @@ fn a_start_url_is_not_an_orphan() {
 
 #[test]
 fn sitemap_issue_filters_select_pages_not_sitemap_files() {
-    // The Sitemaps tab mixes two kinds of filter: `All` and `URLs in Sitemap` list the sitemap
-    // files, while `Orphan URLs`, `URLs not in Sitemap` and the others select pages - their tags
-    // are written onto pages by the analyser. Listing sitemap files for every filter meant those
-    // four could never show a page.
+    // The Sitemaps tab mixes two kinds of filter: `All` (and the two limit filters) list the
+    // sitemap files, while every other one selects pages - their tags are written onto pages by
+    // the analyser. `URLs in Sitemap` is a `STAT` filter, so routing by `stat` listed the file
+    // instead of the URLs inside it; the key decides now.
     use sfcore::model::{ContentKind, Crawl, Discovery, Indexability, Page, SitemapRow};
-    let page = |address: &str, discovery: Discovery, inlinks: u32| Page {
+    let page = |address: &str, discovery: Discovery, inlinks: u32, in_sitemap: bool| Page {
         address: address.to_string(),
+        in_sitemap,
+        sitemap_count: u32::from(in_sitemap),
         content_type: Some("text/html".into()),
         status_code: 200,
         status: "OK".into(),
@@ -503,9 +505,14 @@ fn sitemap_issue_filters_select_pages_not_sitemap_files() {
     };
     let mut crawl = Crawl {
         pages: vec![
-            page("https://example.com/", Discovery::Start, 0),
+            page("https://example.com/", Discovery::Start, 0, false),
             // Only reached through the sitemap, linked from nowhere.
-            page("https://example.com/only-in-sitemap", Discovery::Sitemap, 0),
+            page(
+                "https://example.com/only-in-sitemap",
+                Discovery::Sitemap,
+                0,
+                true,
+            ),
         ],
         sitemaps: vec![SitemapRow {
             url: "https://example.com/sitemap.xml".into(),
@@ -550,11 +557,33 @@ fn sitemap_issue_filters_select_pages_not_sitemap_files() {
     assert_eq!(all.len(), 1, "All must list the one sitemap file");
     assert!(all[0].contains("sitemap.xml"), "All listed {:?}", all[0]);
 
+    // `URLs in Sitemap` lists the URLs the sitemap contains, never the file.
     let in_sitemap = run("URLs in Sitemap", "in_sitemap");
     assert_eq!(
         in_sitemap.len(),
         1,
-        "URLs in Sitemap lists the sitemap file"
+        "URLs in Sitemap must list the page inside it, was {in_sitemap:?}"
+    );
+    assert!(
+        in_sitemap[0].contains("only-in-sitemap"),
+        "URLs in Sitemap listed {:?}",
+        in_sitemap[0]
+    );
+    assert!(
+        !in_sitemap.iter().any(|r| r.contains("sitemap.xml")),
+        "the sitemap file leaked into a URL filter: {in_sitemap:?}"
+    );
+
+    let not_in = run("URLs not in Sitemap", "not_in");
+    assert_eq!(
+        not_in.len(),
+        1,
+        "URLs not in Sitemap must list the page the file omits, was {not_in:?}"
+    );
+    assert!(
+        not_in[0].contains("https://example.com/,") || not_in[0].contains("https://example.com/\""),
+        "URLs not in Sitemap listed {:?}",
+        not_in[0]
     );
 
     // A page-style filter lists pages, and the sitemap XML must not appear among them.
@@ -1421,4 +1450,92 @@ fn the_custom_slot_filters_select_the_pages_their_slot_matched() {
     expect("CUSTOM_EXTRACTOR_2", &["second"]);
     expect("CUSTOM_FILTER_1", &["first"]);
     expect("CUSTOM_FILTER_2", &["second"]);
+}
+
+/// The Sitemaps tab mixes two kinds of row: sitemap files and the URLs inside them.
+///
+/// Routing by the filter's `stat` got both directions wrong. `URLS_IN_SITEMAP` is a `STAT`
+/// filter, so it listed the sitemap file instead of the URLs it contains, while
+/// `OVER_50K_URLS` and `OVER_50_MB` are issue filters whose subject is the file, so they were
+/// routed to pages and could never select anything. This test goes through `tab_rows`, the path
+/// an export actually takes, rather than calling `rows_for_filter` directly.
+#[test]
+fn the_sitemaps_tab_routes_each_filter_to_its_own_kind_of_row() {
+    use sfcore::model::{ContentKind, Crawl, Indexability, Page, SitemapRow};
+
+    let page = |address: &str, in_sitemap: bool| {
+        let mut p = Page::new(address);
+        p.kind = ContentKind::Html;
+        p.is_internal = true;
+        p.status_code = 200;
+        p.indexability = Indexability::Indexable;
+        p.in_sitemap = in_sitemap;
+        p.sitemap_count = u32::from(in_sitemap);
+        p
+    };
+    let mut crawl = Crawl {
+        pages: vec![
+            page("https://example.com/in", true),
+            page("https://example.com/linked", false),
+        ],
+        ..Crawl::default()
+    };
+    crawl.sitemaps = vec![
+        SitemapRow {
+            url: "https://example.com/small.xml".into(),
+            status_code: 200,
+            urls_count: 2,
+            ..SitemapRow::default()
+        },
+        SitemapRow {
+            url: "https://example.com/big.xml".into(),
+            status_code: 200,
+            urls_count: 60_000,
+            over_url_limit: true,
+            over_size_limit: true,
+            ..SitemapRow::default()
+        },
+    ];
+    let cfg = sfcore::config::SpiderConfig::default();
+    sfcore::issues::analyze(&mut crawl, &cfg);
+
+    let addresses = |filter: &str| {
+        let (_stem, _columns, rows) =
+            sfcore::exports::tab_rows(&crawl, &cfg, "Sitemaps", filter).expect("sitemaps tab");
+        let mut out: Vec<String> = rows
+            .into_iter()
+            .map(|r| r[0].rsplit('/').next().unwrap_or("").to_string())
+            .collect();
+        out.sort();
+        out
+    };
+
+    // The URL filters list URLs, not the file they came from.
+    assert_eq!(
+        addresses("SITEMAPS_URLS_IN_SITEMAP"),
+        vec!["in".to_string()],
+        "URLs in Sitemap must list the URLs"
+    );
+    assert_eq!(
+        addresses("SITEMAPS_NOT_IN_SITEMAP"),
+        vec!["linked".to_string()],
+        "URLs not in Sitemap must list the missing URL"
+    );
+
+    // The file filters list files, and the limit filters apply their own predicate.
+    assert_eq!(
+        addresses("SITEMAPS_ALL"),
+        vec!["big.xml".to_string(), "small.xml".to_string()],
+        "All lists every sitemap file"
+    );
+    assert_eq!(
+        addresses("SITEMAPS_OVER_50K_URLS"),
+        vec!["big.xml".to_string()],
+        "only the file over the URL limit"
+    );
+    assert_eq!(
+        addresses("SITEMAPS_OVER_50_MB"),
+        vec!["big.xml".to_string()],
+        "only the file over the size limit"
+    );
 }
