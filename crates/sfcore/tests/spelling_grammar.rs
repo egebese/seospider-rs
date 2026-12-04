@@ -919,12 +919,13 @@ async fn external_languagetool_http_endpoint_integrates_end_to_end() {
 
     assert_eq!(outcome.spelling_errors, 1, "errors: {:?}", outcome.errors);
     assert_eq!(outcome.grammar_errors, 1, "errors: {:?}", outcome.errors);
-    assert_eq!(outcome.errors[0].text, "baddword");
-    assert_eq!(outcome.errors[0].source, "Title");
-    assert_eq!(outcome.errors[0].suggestion.as_deref(), Some("bad word"));
-    assert_eq!(outcome.errors[1].text, "an dog");
-    assert_eq!(outcome.errors[1].rule_id, "EN_A_VS_AN");
-    assert_eq!(outcome.errors[1].source, "Content");
+    // Order matches id704034140: Content -> Meta Description -> Title.
+    assert_eq!(outcome.errors[0].text, "an dog");
+    assert_eq!(outcome.errors[0].rule_id, "EN_A_VS_AN");
+    assert_eq!(outcome.errors[0].source, "Content");
+    assert_eq!(outcome.errors[1].text, "baddword");
+    assert_eq!(outcome.errors[1].source, "Title");
+    assert_eq!(outcome.errors[1].suggestion.as_deref(), Some("bad word"));
 
     let recorded = seen.lock().unwrap();
     assert_eq!(recorded.len(), 2);
@@ -1057,7 +1058,7 @@ document.getElementById("copy").textContent = "This artical describes a apple.";
 }
 
 #[tokio::test]
-async fn languagetool_caps_page_errors_at_max_preserving_source_order() {
+async fn languagetool_caps_each_source_segment_at_max_in_content_meta_title_order() {
     use sfcore::spelling::MAX_LANGUAGE_ERRORS;
 
     fn make_segment_and_matches(
@@ -1097,43 +1098,49 @@ async fn languagetool_caps_page_errors_at_max_preserving_source_order() {
         (text, matches)
     }
 
-    // 1. Cross-segment cap: 5 Title (plus 1 ignored) + 5 Meta Description (plus 1 disabled rule)
-    //    + 450 Content (plus 10 ignored at front) -> capped at 400 total in Title -> Meta -> Content order.
-    let title_tokens = vec![
-        ("ignoreme".to_string(), true, None),
-        ("title0".to_string(), true, None),
-        ("title1".to_string(), false, None),
-        ("title2".to_string(), true, None),
-        ("title3".to_string(), false, None),
-        ("title4".to_string(), true, None),
-    ];
-    let meta_tokens = vec![
-        (
-            "disabledmeta".to_string(),
-            false,
-            Some("SOME_DISABLED_RULE"),
-        ),
-        ("meta0".to_string(), true, None),
-        ("meta1".to_string(), true, None),
-        ("meta2".to_string(), false, None),
-        ("meta3".to_string(), true, None),
-        ("meta4".to_string(), true, None),
-    ];
+    // 1. Per-segment 400 cap in id704034140 order (Content -> Meta Description -> Title):
+    //    Each source exceeds 400 matches (plus ignored words / disabled rules at the front).
+    //    Every source must be requested (reaching 400 in Content must NOT skip Meta or Title),
+    //    each is independently capped at 400, yielding 1200 errors total in
+    //    Content (0..400) -> Meta Description (400..800) -> Title (800..1200) order.
     let mut content_tokens = Vec::with_capacity(460);
     for _ in 0..10 {
         content_tokens.push(("ignoreme".to_string(), true, None));
     }
     for i in 0..450 {
+        // Alternating spelling/grammar -> 200 spelling + 200 grammar in first 400.
         content_tokens.push((format!("content{i}"), i % 2 == 0, None));
     }
 
-    let (title_text, title_matches) = make_segment_and_matches("title", &title_tokens);
-    let (meta_text, meta_matches) = make_segment_and_matches("meta", &meta_tokens);
-    let (content_text, content_matches) = make_segment_and_matches("content", &content_tokens);
+    let mut meta_tokens = Vec::with_capacity(455);
+    for _ in 0..5 {
+        meta_tokens.push((
+            "disabledmeta".to_string(),
+            false,
+            Some("SOME_DISABLED_RULE"),
+        ));
+    }
+    for i in 0..450 {
+        // All grammar -> 0 spelling + 400 grammar in first 400.
+        meta_tokens.push((format!("meta{i}"), false, None));
+    }
 
-    let title_key = title_text.clone();
-    let meta_key = meta_text.clone();
+    let mut title_tokens = Vec::with_capacity(455);
+    for _ in 0..5 {
+        title_tokens.push(("ignoreme".to_string(), true, None));
+    }
+    for i in 0..450 {
+        // All spelling -> 400 spelling + 0 grammar in first 400.
+        title_tokens.push((format!("title{i}"), true, None));
+    }
+
+    let (content_text, content_matches) = make_segment_and_matches("content", &content_tokens);
+    let (meta_text, meta_matches) = make_segment_and_matches("meta", &meta_tokens);
+    let (title_text, title_matches) = make_segment_and_matches("title", &title_tokens);
+
     let content_key = content_text.clone();
+    let meta_key = meta_text.clone();
+    let title_key = title_text.clone();
     let requests: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let requests_cl = requests.clone();
 
@@ -1141,21 +1148,21 @@ async fn languagetool_caps_page_errors_at_max_preserving_source_order() {
         "/v2/check",
         post(move |Form(params): Form<HashMap<String, String>>| {
             let requests_cl = requests_cl.clone();
-            let title_key = title_key.clone();
-            let meta_key = meta_key.clone();
             let content_key = content_key.clone();
-            let title_matches = title_matches.clone();
-            let meta_matches = meta_matches.clone();
+            let meta_key = meta_key.clone();
+            let title_key = title_key.clone();
             let content_matches = content_matches.clone();
+            let meta_matches = meta_matches.clone();
+            let title_matches = title_matches.clone();
             async move {
                 let text = params.get("text").cloned().unwrap_or_default();
                 requests_cl.lock().unwrap().push(text.clone());
-                let matches = if text == title_key {
-                    title_matches
+                let matches = if text == content_key {
+                    content_matches
                 } else if text == meta_key {
                     meta_matches
-                } else if text == content_key {
-                    content_matches
+                } else if text == title_key {
+                    title_matches
                 } else {
                     Vec::new()
                 };
@@ -1177,8 +1184,8 @@ async fn languagetool_caps_page_errors_at_max_preserving_source_order() {
         .insert("en-US".into(), vec!["SOME_DISABLED_RULE".into()]);
 
     let outcome = sfcore::spelling::check_page_with_endpoint(
-        &[title_text],
-        &[meta_text],
+        std::slice::from_ref(&title_text),
+        std::slice::from_ref(&meta_text),
         &content_text,
         Some("en-US"),
         &cfg,
@@ -1187,112 +1194,56 @@ async fn languagetool_caps_page_errors_at_max_preserving_source_order() {
     .await
     .expect("LanguageTool request succeeds");
 
-    assert_eq!(outcome.errors.len(), MAX_LANGUAGE_ERRORS);
+    // All three sources must be queried in Content -> Meta Description -> Title order.
+    {
+        let seen_requests = requests.lock().unwrap();
+        assert_eq!(seen_requests.len(), 3);
+        assert_eq!(seen_requests[0], content_text);
+        assert_eq!(seen_requests[1], meta_text);
+        assert_eq!(seen_requests[2], title_text);
+    }
+
+    // 400 per segment * 3 segments = 1200 total errors.
+    assert_eq!(outcome.errors.len(), 3 * MAX_LANGUAGE_ERRORS);
     assert_eq!(
         (outcome.spelling_errors + outcome.grammar_errors) as usize,
-        MAX_LANGUAGE_ERRORS
+        3 * MAX_LANGUAGE_ERRORS
     );
-    // Title: 3 spelling + 2 grammar; Meta: 4 spelling + 1 grammar;
-    // Content (first 390 non-ignored, alternating starting with spelling): 195 spelling + 195 grammar.
-    assert_eq!(outcome.spelling_errors, 3 + 4 + 195);
-    assert_eq!(outcome.grammar_errors, 2 + 1 + 195);
+    // Content: 200 spelling + 200 grammar; Meta: 0 spelling + 400 grammar; Title: 400 spelling + 0 grammar.
+    assert_eq!(outcome.spelling_errors, 200 + 400);
+    assert_eq!(outcome.grammar_errors, 200 + 400);
 
-    // Source order strictly preserved: Title (0..5), Meta Description (5..10), Content (10..400).
-    assert!(outcome.errors[0..5].iter().all(|e| e.source == "Title"));
-    assert!(outcome.errors[5..10]
+    // Source order strictly preserved: Content (0..400), Meta Description (400..800), Title (800..1200).
+    assert!(outcome.errors[0..400].iter().all(|e| e.source == "Content"));
+    assert!(outcome.errors[400..800]
         .iter()
         .all(|e| e.source == "Meta Description"));
-    assert!(outcome.errors[10..400]
+    assert!(outcome.errors[800..1200]
         .iter()
-        .all(|e| e.source == "Content"));
-    assert_eq!(outcome.errors[0].text, "title0");
-    assert_eq!(outcome.errors[4].text, "title4");
-    assert_eq!(outcome.errors[5].text, "meta0");
-    assert_eq!(outcome.errors[9].text, "meta4");
-    assert_eq!(outcome.errors[10].text, "content0");
-    assert_eq!(outcome.errors[399].text, "content389");
+        .all(|e| e.source == "Title"));
+    assert_eq!(outcome.errors[0].text, "content0");
+    assert_eq!(outcome.errors[399].text, "content399");
+    assert_eq!(outcome.errors[400].text, "meta0");
+    assert_eq!(outcome.errors[799].text, "meta399");
+    assert_eq!(outcome.errors[800].text, "title0");
+    assert_eq!(outcome.errors[1199].text, "title399");
     assert!(outcome.errors.iter().all(|e| e.text != "ignoreme"));
     assert!(outcome
         .errors
         .iter()
         .all(|e| e.rule_id != "SOME_DISABLED_RULE"));
-    assert_eq!(requests.lock().unwrap().len(), 3);
 
-    // 2. When earlier segments already reach 400 errors, later segments are not even requested.
-    let big_title_tokens: Vec<_> = (0..200)
-        .map(|i| (format!("bigtitle{i}"), true, None))
-        .collect();
-    let big_meta_tokens: Vec<_> = (0..250)
-        .map(|i| (format!("bigmeta{i}"), false, None))
-        .collect();
-    let (big_title_text, big_title_matches) =
-        make_segment_and_matches("bigtitle", &big_title_tokens);
-    let (big_meta_text, big_meta_matches) = make_segment_and_matches("bigmeta", &big_meta_tokens);
-
-    let early_requests: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let early_requests_cl = early_requests.clone();
-    let big_title_key = big_title_text.clone();
-    let big_meta_key = big_meta_text.clone();
-
-    let early_lt_app = Router::new().route(
-        "/v2/check",
-        post(move |Form(params): Form<HashMap<String, String>>| {
-            let early_requests_cl = early_requests_cl.clone();
-            let big_title_key = big_title_key.clone();
-            let big_meta_key = big_meta_key.clone();
-            let big_title_matches = big_title_matches.clone();
-            let big_meta_matches = big_meta_matches.clone();
-            async move {
-                let text = params.get("text").cloned().unwrap_or_default();
-                early_requests_cl.lock().unwrap().push(text.clone());
-                let matches = if text == big_title_key {
-                    big_title_matches
-                } else if text == big_meta_key {
-                    big_meta_matches
-                } else {
-                    panic!("Content segment should not be queried once 400-error cap is reached");
-                };
-                Json(serde_json::json!({ "matches": matches }))
-            }
-        }),
-    );
-    let early_lt_url = serve(early_lt_app).await;
-
-    let early_outcome = sfcore::spelling::check_page_with_endpoint(
-        &[big_title_text],
-        &[big_meta_text],
-        "Unused content with baddword.",
-        Some("en-US"),
-        &cfg,
-        Some(&early_lt_url),
-    )
-    .await
-    .expect("LanguageTool request succeeds");
-
-    assert_eq!(early_outcome.errors.len(), MAX_LANGUAGE_ERRORS);
-    assert_eq!(early_outcome.spelling_errors, 200);
-    assert_eq!(early_outcome.grammar_errors, 200);
-    assert!(early_outcome.errors[0..200]
-        .iter()
-        .all(|e| e.source == "Title"));
-    assert!(early_outcome.errors[200..400]
-        .iter()
-        .all(|e| e.source == "Meta Description"));
-    assert_eq!(early_outcome.errors[399].text, "bigmeta199");
-    assert_eq!(
-        early_requests.lock().unwrap().len(),
-        2,
-        "must skip Content HTTP call after cap is hit"
-    );
-
-    // 3. Opt-in offline heuristic respects the exact same 400-error cap.
-    let many_typos = std::iter::repeat_n("seperate", 450)
+    // 2. Opt-in offline heuristic respects the exact same per-segment 400 cap and source order.
+    let many_content_typos = std::iter::repeat_n("seperate", 450)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let many_meta_typos = std::iter::repeat_n("occured", 450)
         .collect::<Vec<_>>()
         .join(" ");
     let offline_outcome = sfcore::spelling::check_page_with_options(
         &["recieve".into()],
-        &[],
-        &many_typos,
+        &[many_meta_typos],
+        &many_content_typos,
         Some("en-US"),
         &cfg,
         None,
@@ -1300,14 +1251,17 @@ async fn languagetool_caps_page_errors_at_max_preserving_source_order() {
     )
     .await
     .expect("opt-in heuristic succeeds for en-US");
-    assert_eq!(offline_outcome.errors.len(), MAX_LANGUAGE_ERRORS);
+    assert_eq!(offline_outcome.errors.len(), 2 * MAX_LANGUAGE_ERRORS + 1);
     assert_eq!(
         (offline_outcome.spelling_errors + offline_outcome.grammar_errors) as usize,
-        MAX_LANGUAGE_ERRORS
+        2 * MAX_LANGUAGE_ERRORS + 1
     );
-    assert_eq!(offline_outcome.errors[0].source, "Title");
-    assert_eq!(offline_outcome.errors[0].text, "recieve");
-    assert!(offline_outcome.errors[1..400]
+    assert!(offline_outcome.errors[0..400]
         .iter()
-        .all(|e| e.source == "Content"));
+        .all(|e| e.source == "Content" && e.text == "seperate"));
+    assert!(offline_outcome.errors[400..800]
+        .iter()
+        .all(|e| e.source == "Meta Description" && e.text == "occured"));
+    assert_eq!(offline_outcome.errors[800].source, "Title");
+    assert_eq!(offline_outcome.errors[800].text, "recieve");
 }

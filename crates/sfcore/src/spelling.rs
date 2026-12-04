@@ -20,15 +20,17 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-/// Maximum number of language (spelling + grammar) errors recorded per page.
+/// Maximum number of language (spelling + grammar) errors recorded per source
+/// segment (`Content`, `Meta Description`, `Title`).
 ///
 /// Mirrors Screaming Frog's `MAX_LANGUAGE_ERRORS = 400` truncation in
-/// `uk.co.screamingfrog.seospider.languagetool.id1274404172`, applied page-wide
-/// across Title, Meta Description, and Content in source order so oversized
-/// responses cannot inflate memory/work or diverge in counts.
+/// `uk.co.screamingfrog.seospider.languagetool.id1274404172`, applied
+/// independently inside each `id523839099` check invoked by `id704034140` in
+/// `Content` -> `Meta Description` -> `Title` order (so a page can hold up to
+/// `3 * MAX_LANGUAGE_ERRORS = 1200` errors across all three sources).
 pub const MAX_LANGUAGE_ERRORS: usize = 400;
 
-/// Outcome of checking one page's title, meta description and content area.
+/// Outcome of checking one page's content area, meta description and title.
 #[derive(Debug, Clone, Default)]
 pub struct CheckOutcome {
     pub language: String,
@@ -37,7 +39,16 @@ pub struct CheckOutcome {
     pub errors: Vec<LanguageError>,
 }
 
-impl CheckOutcome {
+/// Per-source accumulator mirroring `id1274404172` (`LanguageErrors`),
+/// truncated at [`MAX_LANGUAGE_ERRORS`] before merging into [`CheckOutcome`].
+#[derive(Default)]
+struct SegmentErrors {
+    spelling_errors: u32,
+    grammar_errors: u32,
+    errors: Vec<LanguageError>,
+}
+
+impl SegmentErrors {
     fn is_capped(&self) -> bool {
         self.errors.len() >= MAX_LANGUAGE_ERRORS
     }
@@ -52,6 +63,14 @@ impl CheckOutcome {
         }
         self.errors.push(error);
         true
+    }
+}
+
+impl CheckOutcome {
+    fn merge_segment(&mut self, segment: SegmentErrors) {
+        self.spelling_errors += segment.spelling_errors;
+        self.grammar_errors += segment.grammar_errors;
+        self.errors.extend(segment.errors);
     }
 }
 
@@ -298,19 +317,9 @@ pub async fn check_page_with_options(
         }
     }
 
+    // Evaluation & merge order mirrors `id704034140.id(...)`:
+    // Content -> Meta Description -> Title.
     let mut segments: Vec<(&'static str, &str)> = Vec::new();
-    for t in titles {
-        let t = t.trim();
-        if !t.is_empty() {
-            segments.push(("Title", t));
-        }
-    }
-    for d in meta_descriptions {
-        let d = d.trim();
-        if !d.is_empty() {
-            segments.push(("Meta Description", d));
-        }
-    }
     let mut body_text = content.trim();
     for t in titles {
         let t = t.trim();
@@ -322,6 +331,18 @@ pub async fn check_page_with_options(
     }
     if !body_text.is_empty() {
         segments.push(("Content", body_text));
+    }
+    for d in meta_descriptions {
+        let d = d.trim();
+        if !d.is_empty() {
+            segments.push(("Meta Description", d));
+        }
+    }
+    for t in titles {
+        let t = t.trim();
+        if !t.is_empty() {
+            segments.push(("Title", t));
+        }
     }
 
     if segments.is_empty() {
@@ -418,9 +439,18 @@ async fn check_via_languagetool(
         ..Default::default()
     };
 
+    let mut current_source: Option<&'static str> = None;
+    let mut segment_errors = SegmentErrors::default();
+
     for &(source, text) in segments {
-        if outcome.is_capped() {
-            break;
+        if current_source != Some(source) {
+            if current_source.is_some() {
+                outcome.merge_segment(std::mem::take(&mut segment_errors));
+            }
+            current_source = Some(source);
+        }
+        if segment_errors.is_capped() {
+            continue;
         }
         let mut form: Vec<(&str, &str)> = vec![("text", text), ("language", language)];
         if !disabled_param.is_empty() {
@@ -439,7 +469,7 @@ async fn check_via_languagetool(
         let body: LtResponse = resp.json().await.map_err(|e| e.to_string())?;
 
         for m in body.matches {
-            if outcome.is_capped() {
+            if segment_errors.is_capped() {
                 break;
             }
             let matched = slice_by_chars(text, m.offset, m.length);
@@ -459,7 +489,7 @@ async fn check_via_languagetool(
                 {
                     continue;
                 }
-                outcome.push_error(LanguageError {
+                segment_errors.push_error(LanguageError {
                     kind: LanguageErrorKind::Spelling,
                     rule_id: if m.rule.id.is_empty() {
                         "MORFOLOGIK_RULE".into()
@@ -486,7 +516,7 @@ async fn check_via_languagetool(
                 {
                     continue;
                 }
-                outcome.push_error(LanguageError {
+                segment_errors.push_error(LanguageError {
                     kind: LanguageErrorKind::Grammar,
                     rule_id: if m.rule.id.is_empty() {
                         "GRAMMAR_RULE".into()
@@ -504,6 +534,9 @@ async fn check_via_languagetool(
                 });
             }
         }
+    }
+    if current_source.is_some() {
+        outcome.merge_segment(segment_errors);
     }
 
     Ok(outcome)
@@ -537,17 +570,29 @@ fn check_segments_offline(
         ..Default::default()
     };
 
+    let mut current_source: Option<&'static str> = None;
+    let mut segment_errors = SegmentErrors::default();
+
     for &(source, text) in segments {
-        if outcome.is_capped() {
-            break;
+        if current_source != Some(source) {
+            if current_source.is_some() {
+                outcome.merge_segment(std::mem::take(&mut segment_errors));
+            }
+            current_source = Some(source);
+        }
+        if segment_errors.is_capped() {
+            continue;
         }
         let tokens = tokenize_words(text);
         if check_spelling {
-            check_spelling_tokens(&tokens, language, source, cfg, &mut outcome);
+            check_spelling_tokens(&tokens, language, source, cfg, &mut segment_errors);
         }
-        if check_grammar && !outcome.is_capped() {
-            check_grammar_segment(text, &tokens, language, source, cfg, &mut outcome);
+        if check_grammar && !segment_errors.is_capped() {
+            check_grammar_segment(text, &tokens, language, source, cfg, &mut segment_errors);
         }
+    }
+    if current_source.is_some() {
+        outcome.merge_segment(segment_errors);
     }
 
     outcome
@@ -685,7 +730,7 @@ fn check_spelling_tokens(
     language: &str,
     source: &str,
     cfg: &SpiderConfig,
-    outcome: &mut CheckOutcome,
+    outcome: &mut SegmentErrors,
 ) {
     let english = is_english(language);
     let is_us = language.eq_ignore_ascii_case("en-US");
@@ -902,7 +947,7 @@ fn check_grammar_segment(
     language: &str,
     source: &str,
     cfg: &SpiderConfig,
-    outcome: &mut CheckOutcome,
+    outcome: &mut SegmentErrors,
 ) {
     let english = is_english(language);
     let french = is_french(language);
