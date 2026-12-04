@@ -851,6 +851,13 @@ a fixture exposed:
     own selection rule and its own label resolver: it selected pages for every Sitemaps filter,
     so `All` showed an empty grid and a zero count while the CSV export listed the file. It uses
     `find_filter_key` and `sitemap_files_for_filter` now, and the file filters count the files.
+    The tab counters were also raw issue-tag counts, which made them disagree with the grids the
+    same window shows: `Validation`, `Mobile` and `AI` read `0` against three rows because their
+    `All` filter has no tag, and `Missing Alt Text` read `2` against one image row because the
+    analyser writes that tag on the embedding page too, while `HTTP` read `10` against seven
+    because it is written on resources the Security tab never lists. The counters now ask the
+    grid's own rule and respect tab membership, and a test asserts counter == rows for every
+    filter of every tab.
 
 ## Deliberate differences
 

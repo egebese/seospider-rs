@@ -227,7 +227,7 @@ pub fn is_tab_population_filter(filter_key: &str) -> bool {
 }
 
 /// Whether a page belongs in a tab at all, independent of any filter.
-fn tab_accepts(tab: &str, page: &crate::model::Page) -> bool {
+pub fn tab_accepts(tab: &str, page: &crate::model::Page) -> bool {
     use crate::model::ContentKind;
     match tab {
         "internal" => page.is_internal,

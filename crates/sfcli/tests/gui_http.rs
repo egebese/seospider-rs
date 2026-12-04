@@ -441,3 +441,127 @@ async fn the_sitemaps_tab_shows_the_file_for_file_filters_and_pages_for_url_filt
     let _ = std::fs::remove_dir_all(&dir);
     drop(state);
 }
+
+/// A tab's counter must equal the number of rows its filter shows.
+///
+/// Counting raw issue tags broke that in two ways: `IMAGES_MISSING_ALT_TEXT` is written on the
+/// embedding HTML page as well as on the image page, so the Images tab read `2` against a
+/// one-row grid, and `SECURITY_HTTP` is written on resources the Security tab never lists, so it
+/// read `10` against seven.
+#[tokio::test]
+async fn every_tab_counter_matches_the_rows_its_filter_shows() {
+    use sfcore::model::{ContentKind, Crawl, Discovery, Indexability, Page};
+
+    let (state, base) = start().await;
+
+    let page = |address: &str, kind: ContentKind, content_type: &str| Page {
+        address: address.to_string(),
+        content_type: Some(content_type.to_string()),
+        status_code: 200,
+        status: "OK".into(),
+        kind,
+        discovery: Discovery::Link,
+        is_internal: true,
+        indexability: Indexability::Indexable,
+        titles: vec!["A title long enough to be analysed".into()],
+        ..Page::default()
+    };
+    let mut html = page("https://example.com/", ContentKind::Html, "text/html");
+    // One image with `alt=""`: the analyser tags the embedding page *and* the image page, which
+    // is what made the raw tag count read two.
+    html.images = vec![sfcore::model::ImageRow {
+        src: "https://example.com/x.png".into(),
+        alt: Some(String::new()),
+        ..sfcore::model::ImageRow::default()
+    }];
+    let mut crawl = Crawl {
+        pages: vec![
+            html,
+            page("https://example.com/x.png", ContentKind::Image, "image/png"),
+        ],
+        ..Crawl::default()
+    };
+    crawl.meta.name = "gui".into();
+    crawl.meta.start_urls = vec!["https://example.com/".into()];
+    // The tags come from the analyser, exactly as a crawl leaves them.
+    sfcore::issues::analyze(&mut crawl, &sfcore::config::SpiderConfig::default());
+
+    let dir = std::env::temp_dir().join(format!("sf-gui-counts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let file = dir.join("crawl.json.gz");
+    sfcore::store::save_crawl_file(&crawl, &file).expect("save crawl");
+
+    let opened = post_json(
+        &format!("{base}/api/open"),
+        &serde_json::json!({ "path": file.to_string_lossy() }).to_string(),
+    )
+    .await
+    .expect("open request");
+    assert!(opened.contains("\"loaded\":true"), "open failed: {opened}");
+
+    let state_json = json_of(
+        &reqwest_like_get(&format!("{base}/api/state"))
+            .await
+            .expect("state"),
+    );
+    let mut mismatches: Vec<String> = Vec::new();
+    for tab in state_json["tabs"].as_array().expect("tabs") {
+        let key = tab["key"].as_str().expect("tab key");
+        for filter in tab["filters"].as_array().expect("filters") {
+            let fkey = filter["key"].as_str().expect("filter key");
+            let grid = json_of(
+                &reqwest_like_get(&format!(
+                    "{base}/api/tab?tab={key}&filter={fkey}&limit=5000"
+                ))
+                .await
+                .expect("tab rows"),
+            );
+            let rows = grid["rows"].as_array().map(|a| a.len()).unwrap_or(0);
+            let counted = filter["count"].as_u64().unwrap_or(0) as usize;
+            if rows != counted {
+                mismatches.push(format!("{key}/{fkey}: counter {counted}, grid {rows}"));
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "counters disagree with their grids:\n{}",
+        mismatches.join("\n")
+    );
+
+    // Pin the two that were wrong, so a raw-tag count cannot come back.
+    let images = json_of(
+        &reqwest_like_get(&format!("{base}/api/state"))
+            .await
+            .expect("state"),
+    );
+    let count_of = |tab: &str, filter: &str| {
+        images["tabs"]
+            .as_array()
+            .expect("tabs")
+            .iter()
+            .find(|t| t["key"] == tab)
+            .and_then(|t| {
+                t["filters"]
+                    .as_array()
+                    .expect("filters")
+                    .iter()
+                    .find(|f| f["key"] == filter)
+                    .and_then(|f| f["count"].as_u64())
+            })
+            .expect("a filter count")
+    };
+    assert_eq!(
+        count_of("images", "missing_alt_text"),
+        1,
+        "the image page counts once, not once for the embedding page too"
+    );
+    assert_eq!(
+        count_of("security", "http"),
+        1,
+        "the Security tab counts the HTML page, not the image the tag is also written on"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(state);
+}

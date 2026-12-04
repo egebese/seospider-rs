@@ -139,6 +139,12 @@ async fn api_state(State(state): State<Shared>) -> Response {
                                 && !sfcore::exports::sitemap_filter_selects_pages(&k)
                             {
                                 sfcore::exports::sitemap_files_for_filter(crawl, Some(&k)).len()
+                            } else if sfcore::exports::is_tab_population_filter(&k) {
+                                // A whole-tab filter has no tag on any page either: counting
+                                // tags read `0` while its grid listed the whole tab
+                                // (Validation, Mobile and AI all showed 0 against 3 rows).
+                                // Ask the grid's own rule instead.
+                                sfcore::exports::rows_for_filter(crawl, &t.name, Some(&k)).len()
                             } else {
                                 counts.get(&k).copied().unwrap_or(0)
                             }
@@ -483,6 +489,16 @@ fn filter_counts(crawl: &Crawl) -> BTreeMap<String, usize> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for page in &crawl.pages {
         for key in &page.issues {
+            // A tag is a row only in the tab that owns it, and only when that tab accepts the
+            // page. `IMAGES_MISSING_ALT_TEXT` is written on the embedding HTML page as well as on
+            // the image page, and `SECURITY_HTTP` on resources the Security tab never lists, so
+            // counting raw tags read `2` against a one-row Images grid and `10` against seven.
+            let Some(filter) = spec::filter(key) else {
+                continue;
+            };
+            if !sfcore::exports::tab_accepts(&filter.tab, page) {
+                continue;
+            }
             *counts.entry(key.clone()).or_insert(0) += 1;
         }
     }
