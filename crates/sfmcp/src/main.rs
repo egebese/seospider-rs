@@ -674,53 +674,14 @@ impl Server {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
                 // The export is written in the background and the caller follows it through
-                // `sf_task_status`, which is what this tool's description promises. Writing it
-                // inline returned only after the whole file was on disk.
-                let task_id = format!(
-                    "export-{}",
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis())
-                        .unwrap_or(0)
-                );
-                let started = chrono::Local::now().to_rfc3339();
-                let state = self.state.clone();
-                {
-                    let mut st = state.lock().await;
-                    st.task = TaskState {
-                        id: task_id.clone(),
-                        kind: "export_seo_element_urls".into(),
-                        status: "running".into(),
-                        started: started.clone(),
-                        ..TaskState::default()
-                    };
+                // `sf_task_status`, which is what this tool's description promises.
+                let mut meta = self
+                    .spawn_write("export_seo_element_urls", path, lines, Some(total))
+                    .await;
+                if let Some(obj) = meta.as_object_mut() {
+                    obj.insert("sample".into(), sample.unwrap_or(Value::Null));
                 }
-                let written = path.clone();
-                tokio::spawn(async move {
-                    let outcome = tokio::fs::write(&written, lines).await;
-                    let mut st = state.lock().await;
-                    match outcome {
-                        Ok(()) => {
-                            st.task.status = "succeeded".into();
-                            st.task.result = Some(json!({
-                                "exported": written.display().to_string(),
-                                "rows": total,
-                            }));
-                        }
-                        Err(e) => {
-                            st.task.status = "failed".into();
-                            st.task.error = Some(e.to_string());
-                        }
-                    }
-                });
-
-                Ok(json!({
-                    "taskId": task_id,
-                    "status": "running",
-                    "exported": path.display().to_string(),
-                    "rows": total,
-                    "sample": sample,
-                }))
+                Ok(meta)
             }
             "sf_list_bulk_exports" => Ok(json!(exports::bulk_export_names()
                 .iter()
