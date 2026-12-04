@@ -323,3 +323,121 @@ async fn the_images_tab_lists_image_pages_like_the_export_does() {
     let _ = std::fs::remove_dir_all(&dir);
     drop(state);
 }
+
+/// The Sitemaps tab holds two kinds of row, and the GUI used to pick only pages.
+///
+/// Its own resolver and selection rule meant `All` (and the two limit filters) showed an empty
+/// tab while the CSV export listed the sitemap file, because a sitemap file is not a page and
+/// carries no tag.
+#[tokio::test]
+async fn the_sitemaps_tab_shows_the_file_for_file_filters_and_pages_for_url_filters() {
+    use sfcore::model::{ContentKind, Crawl, Discovery, Indexability, Page, SitemapRow};
+
+    let (state, base) = start().await;
+
+    let mut crawl = Crawl {
+        pages: vec![Page {
+            address: "https://example.com/in-sitemap".into(),
+            content_type: Some("text/html".into()),
+            status_code: 200,
+            status: "OK".into(),
+            kind: ContentKind::Html,
+            discovery: Discovery::Sitemap,
+            is_internal: true,
+            indexability: Indexability::Indexable,
+            in_sitemap: true,
+            sitemap_count: 1,
+            titles: vec!["A title long enough to be analysed".into()],
+            ..Page::default()
+        }],
+        sitemaps: vec![SitemapRow {
+            url: "https://example.com/sitemap.xml".into(),
+            status_code: 200,
+            urls_count: 1,
+            size_bytes: 200,
+            ..SitemapRow::default()
+        }],
+        ..Crawl::default()
+    };
+    crawl.meta.name = "gui".into();
+    crawl.meta.start_urls = vec!["https://example.com/in-sitemap".into()];
+    sfcore::issues::analyze(&mut crawl, &sfcore::config::SpiderConfig::default());
+
+    let dir = std::env::temp_dir().join(format!("sf-gui-sitemaps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let file = dir.join("crawl.json.gz");
+    sfcore::store::save_crawl_file(&crawl, &file).expect("save crawl");
+
+    let opened = post_json(
+        &format!("{base}/api/open"),
+        &serde_json::json!({ "path": file.to_string_lossy() }).to_string(),
+    )
+    .await
+    .expect("open request");
+    assert!(opened.contains("\"loaded\":true"), "open failed: {opened}");
+
+    let all = json_of(
+        &reqwest_like_get(&format!("{base}/api/tab?tab=sitemaps&filter=all"))
+            .await
+            .expect("sitemaps tab"),
+    );
+    let rows = all["rows"].as_array().expect("rows");
+    assert_eq!(
+        rows.len(),
+        1,
+        "All must list the sitemap file, was {rows:?}"
+    );
+    assert_eq!(
+        rows[0]["address"].as_str().unwrap_or(""),
+        "https://example.com/sitemap.xml"
+    );
+
+    // The tab list must count the file, not report zero because no page carries the tag.
+    let tabs = json_of(
+        &reqwest_like_get(&format!("{base}/api/state"))
+            .await
+            .expect("state"),
+    );
+    let sitemaps = tabs["tabs"]
+        .as_array()
+        .expect("tabs")
+        .iter()
+        .find(|t| t["key"] == "sitemaps")
+        .expect("the sitemaps tab");
+    let file_filter = sitemaps["filters"]
+        .as_array()
+        .expect("filters")
+        .iter()
+        .find(|f| f["key"] == "all")
+        .expect("the All filter");
+    assert_eq!(
+        file_filter["count"].as_u64(),
+        Some(1),
+        "the file count is wrong"
+    );
+
+    let in_sitemap = json_of(
+        &reqwest_like_get(&format!(
+            "{base}/api/tab?tab=sitemaps&filter=urls_in_sitemap"
+        ))
+        .await
+        .expect("in-sitemap filter"),
+    );
+    let rows = in_sitemap["rows"].as_array().expect("rows");
+    assert_eq!(
+        rows.len(),
+        1,
+        "URLs in Sitemap must list the URL, was {rows:?}"
+    );
+    assert!(
+        rows[0]["address"]
+            .as_str()
+            .unwrap_or("")
+            .ends_with("in-sitemap"),
+        "URLs in Sitemap listed {:?}",
+        rows[0]["address"]
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(state);
+}

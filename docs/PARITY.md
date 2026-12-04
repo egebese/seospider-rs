@@ -847,7 +847,10 @@ a fixture exposed:
     actually over the limit. The MCP exporter and the CSV path also built sitemap rows with
     separate copies of the same mapping, and the MCP one filled five columns against the other's
     ten; both reach `sitemap_file_rows` now. `sf_export_seo_element_urls` goes through
-    `tab_rows`, so the tab decides what a row is for MCP too.
+    `tab_rows`, so the tab decides what a row is for MCP too. The desktop interface carried its
+    own selection rule and its own label resolver: it selected pages for every Sitemaps filter,
+    so `All` showed an empty grid and a zero count while the CSV export listed the file. It uses
+    `find_filter_key` and `sitemap_files_for_filter` now, and the file filters count the files.
 
 ## Deliberate differences
 

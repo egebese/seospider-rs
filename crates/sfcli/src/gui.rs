@@ -131,8 +131,18 @@ async fn api_state(State(state): State<Shared>) -> Response {
                 .map(|f| FilterView {
                     key: f.key.clone(),
                     label: f.label.clone(),
-                    count: resolve_filter_key(&t.name, &f.key)
-                        .and_then(|k| counts.get(&k).copied())
+                    count: sfcore::exports::find_filter_key(&t.name, &f.key)
+                        .map(|k| {
+                            // The Sitemaps tab's file filters have no page tag to count, so
+                            // they would always read zero.
+                            if t.name == "sitemaps"
+                                && !sfcore::exports::sitemap_filter_selects_pages(&k)
+                            {
+                                sfcore::exports::sitemap_files_for_filter(crawl, Some(&k)).len()
+                            } else {
+                                counts.get(&k).copied().unwrap_or(0)
+                            }
+                        })
                         .unwrap_or(0),
                 })
                 .collect(),
@@ -215,7 +225,12 @@ async fn api_tab(State(state): State<Shared>, Query(q): Query<TabQuery>) -> Resp
 
     let tab = q.tab.clone().unwrap_or_else(|| "internal".into());
     let want_filter = q.filter.clone().filter(|f| !f.is_empty());
-    let page_filter_key = want_filter.as_deref().map(|f| resolve_filter_key(&tab, f));
+    // The same resolver the CLI uses for `--export-tabs`: it knows the enum keys, the tab's
+    // labels and the label-key slugs. The GUI's own copy knew only the last two, so a tab whose
+    // "All" filter is registered under a key it did not derive showed an empty grid.
+    let page_filter_key = want_filter
+        .as_deref()
+        .map(|f| sfcore::exports::find_filter_key(&tab, f));
     let needle = q.search.unwrap_or_default().to_lowercase();
     let limit = q.limit.unwrap_or(1000);
 
@@ -223,6 +238,58 @@ async fn api_tab(State(state): State<Shared>, Query(q): Query<TabQuery>) -> Resp
     // lacked the tab-population fallback: `images:All` looked for an `IMAGES_ALL` tag that no
     // page carries, so a crawl with an image in it showed an empty Images tab while the CSV
     // export listed it.
+    //
+    // The Sitemaps tab holds two kinds of row: `All` and the two limit filters select sitemap
+    // files, everything else selects the URLs inside them. Selecting pages for all of it made
+    // those three show an empty tab.
+    let sitemap_files = tab == "sitemaps"
+        && match &page_filter_key {
+            None => true,
+            Some(Some(key)) => !sfcore::exports::sitemap_filter_selects_pages(key),
+            Some(None) => false,
+        };
+    if sitemap_files {
+        // An unresolved filter selects nothing rather than every file.
+        let key = page_filter_key.clone().flatten();
+        let rows: Vec<Row> = sfcore::exports::sitemap_files_for_filter(crawl, key.as_deref())
+            .into_iter()
+            .filter(|sm| needle.is_empty() || sm.url.to_lowercase().contains(&needle))
+            .take(limit)
+            .map(|sm| Row {
+                address: sm.url.clone(),
+                content_type: Some(if sm.is_index {
+                    "Sitemap Index".to_string()
+                } else {
+                    "XML Sitemap".to_string()
+                }),
+                status_code: sm.status_code,
+                status: sfcore::fetch::reason_phrase(sm.status_code.max(0) as u16),
+                indexability: if sm.status_code == 200 {
+                    "Indexable".to_string()
+                } else {
+                    "Non-Indexable".to_string()
+                },
+                indexability_status: None,
+                crawl_depth: 0,
+                title: None,
+                word_count: None,
+                issues: Vec::new(),
+                content_kind: if sm.is_index {
+                    "Sitemap Index".to_string()
+                } else {
+                    "XML Sitemap".to_string()
+                },
+                unique_inlinks: 0,
+            })
+            .collect();
+        return Json(serde_json::json!({
+            "tab": tab,
+            "filter": want_filter,
+            "count": rows.len(),
+            "rows": rows,
+        }))
+        .into_response();
+    }
     let selected: Vec<&sfcore::model::Page> = match &page_filter_key {
         // An unresolved filter selects nothing rather than everything: showing the whole tab
         // for a filter that does not exist would be a lie.
@@ -258,21 +325,6 @@ async fn api_tab(State(state): State<Shared>, Query(q): Query<TabQuery>) -> Resp
         "rows": rows,
     }))
     .into_response()
-}
-
-/// Map `tab.<tab>.filter.<name>` to the filter key a page carries.
-fn resolve_filter_key(tab: &str, filter: &str) -> Option<String> {
-    if filter == "all" {
-        return spec::filter_by_label_key(&format!("tab.{tab}.filter.all"))
-            .map(|f| f.filter_key.clone());
-    }
-    let label_key = format!("tab.{tab}.filter.{filter}");
-    spec::filter_by_label_key(&label_key)
-        .map(|f| f.filter_key.clone())
-        .or_else(|| {
-            // `issue_behaviour`-style keys are already resolved keys.
-            sfcore::spec::issue(filter).map(|_| filter.to_string())
-        })
 }
 
 async fn api_page(State(state): State<Shared>, Query(q): Query<PageQuery>) -> Response {

@@ -1275,15 +1275,8 @@ fn sitemap_file_rows(
 ) -> Vec<Vec<String>> {
     // The two limit filters are about the file: "XML Sitemap with over 50k URLs" selects the
     // sitemap that is over the limit, not every sitemap and not a page.
-    let wanted = |sm: &crate::model::SitemapRow| match filter_key {
-        Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50K_URLS") => sm.over_url_limit,
-        Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50_MB") => sm.over_size_limit,
-        _ => true,
-    };
-    crawl
-        .sitemaps
-        .iter()
-        .filter(|sm| wanted(sm))
+    sitemap_files_for_filter(crawl, filter_key)
+        .into_iter()
         .map(|sm| sitemap_cells(sm, columns))
         .collect()
 }
@@ -1300,10 +1293,23 @@ const SITEMAP_FILE_FILTERS: [&str; 3] = [
     "SITEMAPS_OVER_50_MB",
 ];
 
-fn sitemap_filter_selects_pages(filter_key: &str) -> bool {
+pub fn sitemap_filter_selects_pages(filter_key: &str) -> bool {
     !SITEMAP_FILE_FILTERS
         .iter()
         .any(|k| k.eq_ignore_ascii_case(filter_key))
+}
+
+/// The sitemap files a Sitemaps filter selects, for callers that render them their own way.
+pub fn sitemap_files_for_filter<'a>(
+    crawl: &'a Crawl,
+    filter_key: Option<&str>,
+) -> Vec<&'a crate::model::SitemapRow> {
+    let wanted = |sm: &&crate::model::SitemapRow| match filter_key {
+        Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50K_URLS") => sm.over_url_limit,
+        Some(k) if k.eq_ignore_ascii_case("SITEMAPS_OVER_50_MB") => sm.over_size_limit,
+        _ => true,
+    };
+    crawl.sitemaps.iter().filter(wanted).collect()
 }
 
 pub fn tab_rows(
